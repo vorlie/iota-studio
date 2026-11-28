@@ -42,7 +42,7 @@ export const DOCS_NAV: DocsNavItem[] = [
   {
     title: 'Elements & MVars',
     href: '/docs/elements/',
-    summary: 'All 14 layer types, SoundKeys bands, and all 26 MVar audio-reactive signal modes.',
+    summary: 'All 15 layer types, SoundKeys bands, and all 26 MVar audio-reactive signal modes.',
   },
   {
     title: 'Custom GLSL Shaders',
@@ -63,6 +63,11 @@ export const DOCS_NAV: DocsNavItem[] = [
     title: 'Building & Architecture',
     href: '/docs/building/',
     summary: 'System requirements, tech stack, module layout, Windows/Linux/Wasm builds, tests, and installers.',
+  },
+  {
+    title: 'Contributing & Codebase',
+    href: '/docs/contributing/',
+    summary: 'Contributor workflow, module map, extension recipes (effects, shaders, templates), and CI checks.',
   },
 ];
 

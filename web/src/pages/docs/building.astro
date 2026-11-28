@@ -15,15 +15,19 @@ const treeText = `.
 │   ├── rhi/          # Backend-agnostic Rendering Hardware Interface (IRenderDevice)
 │   ├── rhi_gl45/     # Desktop OpenGL 4.5 Core backend (RGBA8 & RGBA16F targets, float readback)
 │   ├── rhi_webgl2/   # Browser WebGL2 / GLES 3.0 backend with HDR16F + GLSL ES 3.00 transpiler
-│   ├── engine/       # GPU scene composer, HDR Bloom/Tonemap, ParticleSystem, ShakeEffect, FontAtlasCache
+│   ├── engine/       # GPU scene composer, HDR Bloom/Tonemap, ParticleSystem, ShakeEffect, TwitchEffect, FontAtlasCache
 │   ├── export/       # Deterministic fixed-timestep offscreen renderer -> FFmpeg MP4 video exporter
 │   ├── discord/      # Optional Discord Social SDK Rich Presence integration
 │   └── mcp/          # Shared MCP tool registry, schemas, and Named Pipe / Unix Socket IPC
-├── assets/fonts/     # Bundled Noto Sans & Noto Sans Mono fonts for WebAssembly preloading
+├── assets/
+│   ├── fonts/        # Bundled Noto Sans & Noto Sans Mono fonts for WebAssembly preloading
+│   └── templates/    # manifest.json + cleaned starter .iota templates (lazy-fetched on Web)
+├── docs/             # ARCHITECTURE.md (codebase & extension guide), MCP.md, CROSS_PLATFORM_AUDIT.md
 ├── installer/        # Windows Inno Setup 6 scripts & build_installer.ps1
 ├── packaging/        # Linux release bundler (tar.gz / AppImage) and Arch Linux PKGBUILD
-├── tests/            # Automated doctest suite (DSP, SoundKeys, ParticleSystem, ShakeEffect, IO, GL4.5)
-└── web/              # Multi-page Astro 5 + Tailwind CSS v4 website, GLSL Palette Manager & Web Studio`;
+├── tests/            # Automated doctest suite (DSP, SoundKeys, ParticleSystem, Shake, Twitch, IO, GL4.5)
+├── web/              # Multi-page Astro 5 + Tailwind CSS v4 website, GLSL Palette Manager & Web Studio
+└── CONTRIBUTING.md   # Contributor guidelines, coding invariants, and CI verification checklist`;
 
 const stack = [
   ['Language & Build', 'C++20, CMake 3.24+, Ninja (CMakePresets.json), MSVC x64 (Windows) / GCC & Clang (Linux) / Emscripten 7.0+ (Web)'],
@@ -172,9 +176,10 @@ cd packaging/arch && makepkg -si`}</code></pre>
 cmake --preset wasm-emscripten-release
 cmake --build --preset wasm-emscripten-release --target iota_studio
 
-# Stage Wasm output into Astro and build/preview the full site:
-mkdir -p web/public/studio
+# Stage Wasm output + templates into Astro and build/preview the full site:
+mkdir -p web/public/studio/templates
 cp build/wasm-release/apps/studio/iota_studio.{js,wasm,data} web/public/studio/
+cp assets/templates/* web/public/studio/templates/
 pnpm --dir web install
 pnpm --dir web run dev       # http://localhost:4321/iota-studio/`}</code></pre>
   </section>

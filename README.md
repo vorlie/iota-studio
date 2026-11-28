@@ -67,7 +67,7 @@ cmake --build --preset wasm-emscripten-release --target iota_studio
 ```text
 ├── apps/        # iota_studio desktop/Wasm editor & opt-in iota_mcp stdio server
 ├── libs/        # core, model, preset_io, dsp, audio, rhi, rhi_gl45, rhi_webgl2, engine, export, discord, mcp
-├── assets/      # Application icons and bundled fonts for WebAssembly preloading
+├── assets/      # Application icons, bundled fonts (Wasm), and starter templates
 ├── installer/   # Windows Inno Setup 6 scripts & build_installer.ps1
 ├── packaging/   # Linux release tarball/AppImage bundler & Arch PKGBUILD
 ├── tests/       # Automated doctest suite
@@ -76,5 +76,6 @@ cmake --build --preset wasm-emscripten-release --target iota_studio
 
 ## Documentation & License
 
-- [Online Documentation Hub](https://vorlie.github.io/iota-studio/docs/) — Elements & 26 MVar modes, Custom GLSL Shaders, Linux/Wayland notes, Building & Architecture, and [MCP Reference](docs/MCP.md)
+- [Online Documentation Hub](https://vorlie.github.io/iota-studio/docs/) — Elements & 26 MVar modes, Custom GLSL Shaders, Linux/Wayland notes, Building & Architecture, Contributing guide, and [MCP Reference](docs/MCP.md)
+- **Contributing & Codebase Docs:** See [CONTRIBUTING.md](CONTRIBUTING.md) and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for dev workflow, architecture, and extension recipes
 - Licensed under **GPL-3.0-or-later** — see [LICENSE](LICENSE).
