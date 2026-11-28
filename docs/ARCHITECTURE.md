@@ -1,4 +1,4 @@
-# Iota Studio — Architecture & Codebase Guide
+# Iota Studio - Architecture & Codebase Guide
 
 This document explains how Iota Studio is structured, how a frame flows from audio samples to OpenGL 4.5 / WebGL2 pixels, and how to add new elements, shaders, MVar modes, or starter templates without breaking desktop, WebAssembly, MCP, or automated tests.
 
