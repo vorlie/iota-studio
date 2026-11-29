@@ -1,0 +1,27 @@
+# To display the perf.data header info, please use --header/--header-only options.
+#
+#
+# Total Lost Samples: 0
+#
+# Samples: 2K of event 'cpu/cycles/P'
+# Event count (approx.): 51367857497
+#
+# Overhead       Samples  Shared Object                 Symbol                                                                                                                                                                                                                                                                                                                 IPC   [IPC Coverage]
+# ........  ............  ............................  .....................................................................................................................................................................................................................................................................................................................  ....................
+#
+    79.87%          2240  iota_studio                   [.] iota::dsp::AudioAnalyzer::process(iota::dsp::AudioFrameInput const&)                                                                                                                                                                                                                                               -      -            
+     3.88%           111  iota_studio                   [.] iota::engine::SceneRenderer::Impl::renderSegment(iota::model::PropertyEntry const&, std::vector<iota::engine::(anonymous namespace)::ShapePoint, std::allocator<iota::engine::(anonymous namespace)::ShapePoint> > const&, std::vector<float, std::allocator<float> > const&, float, bool, iota::core::BlendMode)  -      -            
+     3.34%            97  iota_studio                   [.] iota::engine::SceneRenderer::Impl::renderBarsElement(iota::model::Project const&, int, int, iota::model::Element const&, iota::dsp::MVarEvalContext const&, int, iota::engine::RenderFrameStats*)                                                                                                                  -      -            
+     1.90%            54  libm.so.6                     [.] lroundf32                                                                                                                                                                                                                                                                                                          -      -            
+     1.27%            36  iota_studio                   [.] iota::engine::(anonymous namespace)::buildShapePathPoints(iota::model::PropertyEntry const*, iota::core::RectF, int, std::vector<iota::engine::(anonymous namespace)::ShapePoint, std::allocator<iota::engine::(anonymous namespace)::ShapePoint> >&) [clone .lto_priv.0]                                          -      -            
+     1.02%            29  iota_studio                   [.] unsigned int& std::vector<unsigned int, std::allocator<unsigned int> >::emplace_back<unsigned int>(unsigned int&&) [clone .isra.0]                                                                                                                                                                                 -      -            
+     0.69%            11  libc.so.6                     [.] 0x000000000017694e                                                                                                                                                                                                                                                                                                 -      -            
+     0.57%            16  libc.so.6                     [.] 0x0000000000176940                                                                                                                                                                                                                                                                                                 -      -            
+     0.56%            16  libc.so.6                     [.] 0x000000000017693b                                                                                                                                                                                                                                                                                                 -      -            
+     0.54%            15  libc.so.6                     [.] 0x0000000000176945                                                                                                                                                                                                                                                                                                 -      -            
+     0.31%             9  libc.so.6                     [.] 0x0000000000176937                                                                                                                                                                                                                                                                                                 -      -            
+
+
+#
+# (Tip: Compare performance results with: perf diff [<old file> <new file>])
+#

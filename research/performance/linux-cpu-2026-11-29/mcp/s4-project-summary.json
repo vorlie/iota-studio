@@ -1,0 +1,578 @@
+{
+  "can_redo": false,
+  "can_undo": true,
+  "compositions": [
+    {
+      "composition_index": 0,
+      "element_count": 13,
+      "elements": [
+        {
+          "element_index": 0,
+          "name": "Sound Keys (Beat & Energy)",
+          "runtime_id": 1006,
+          "soloed": false,
+          "type": "SoundKeys",
+          "visible": true
+        },
+        {
+          "element_index": 1,
+          "name": "Audio Feed 1 - White (Front)",
+          "runtime_id": -1,
+          "soloed": false,
+          "type": "AudioProvider",
+          "visible": true
+        },
+        {
+          "element_index": 2,
+          "name": "Audio Feed 2 - Ice Cyan",
+          "runtime_id": -1,
+          "soloed": false,
+          "type": "AudioProvider",
+          "visible": true
+        },
+        {
+          "element_index": 3,
+          "name": "Audio Feed 3 - Sky Blue",
+          "runtime_id": -1,
+          "soloed": false,
+          "type": "AudioProvider",
+          "visible": true
+        },
+        {
+          "element_index": 4,
+          "name": "Audio Feed 4 - Royal Blue",
+          "runtime_id": 1020,
+          "soloed": false,
+          "type": "AudioProvider",
+          "visible": true
+        },
+        {
+          "element_index": 5,
+          "name": "Audio Feed 5 - Periwinkle",
+          "runtime_id": 1034,
+          "soloed": false,
+          "type": "AudioProvider",
+          "visible": true
+        },
+        {
+          "element_index": 6,
+          "name": "Audio Feed 6 - Violet",
+          "runtime_id": 1035,
+          "soloed": false,
+          "type": "AudioProvider",
+          "visible": true
+        },
+        {
+          "element_index": 7,
+          "name": "Audio Feed 7 - Lavender",
+          "runtime_id": 1036,
+          "soloed": false,
+          "type": "AudioProvider",
+          "visible": true
+        },
+        {
+          "element_index": 8,
+          "name": "Audio Feed 8 - Magenta Pink",
+          "runtime_id": 1037,
+          "soloed": false,
+          "type": "AudioProvider",
+          "visible": true
+        },
+        {
+          "element_index": 9,
+          "name": "Audio Feed 9 - Soft Pink (Back)",
+          "runtime_id": 1038,
+          "soloed": false,
+          "type": "AudioProvider",
+          "visible": true
+        },
+        {
+          "element_index": 10,
+          "name": "Main Scene + Camera Shake",
+          "runtime_id": 1006,
+          "soloed": false,
+          "type": "ShakeEffect",
+          "visible": false
+        },
+        {
+          "element_index": 11,
+          "name": "Static Scene Preview (No Shake)",
+          "runtime_id": 1023,
+          "soloed": true,
+          "type": "Image",
+          "visible": true
+        },
+        {
+          "element_index": 12,
+          "name": "Post FX - Film Grain",
+          "runtime_id": 1025,
+          "soloed": false,
+          "type": "CustomShader",
+          "visible": false
+        }
+      ],
+      "name": "Final Output"
+    },
+    {
+      "composition_index": 1,
+      "element_count": 3,
+      "elements": [
+        {
+          "element_index": 0,
+          "name": "Spectrum Glow Blur",
+          "runtime_id": 740,
+          "soloed": false,
+          "type": "BlurEffect",
+          "visible": true
+        },
+        {
+          "element_index": 1,
+          "name": "Center Black Circle",
+          "runtime_id": 1006,
+          "soloed": false,
+          "type": "Image",
+          "visible": true
+        },
+        {
+          "element_index": 2,
+          "name": "Center Logo",
+          "runtime_id": 757,
+          "soloed": false,
+          "type": "Image",
+          "visible": true
+        }
+      ],
+      "name": "Spectrum Glow & Logo"
+    },
+    {
+      "composition_index": 2,
+      "element_count": 1,
+      "elements": [
+        {
+          "element_index": 0,
+          "name": "Scaled Spectrum & Logo (90%)",
+          "runtime_id": 728,
+          "soloed": false,
+          "type": "Image",
+          "visible": true
+        }
+      ],
+      "name": "Spectrum & Logo (Scaled)"
+    },
+    {
+      "composition_index": 3,
+      "element_count": 1,
+      "elements": [
+        {
+          "element_index": 0,
+          "name": "Horizontal Mirror (Spectrum)",
+          "runtime_id": 729,
+          "soloed": false,
+          "type": "MirrorEffect",
+          "visible": true
+        }
+      ],
+      "name": "Spectrum Mirror"
+    },
+    {
+      "composition_index": 4,
+      "element_count": 9,
+      "elements": [
+        {
+          "element_index": 0,
+          "name": "Ring 9 - Soft Pink (Back)",
+          "runtime_id": 1033,
+          "soloed": false,
+          "type": "Bars",
+          "visible": true
+        },
+        {
+          "element_index": 1,
+          "name": "Ring 8 - Magenta Pink",
+          "runtime_id": 1032,
+          "soloed": false,
+          "type": "Bars",
+          "visible": true
+        },
+        {
+          "element_index": 2,
+          "name": "Ring 7 - Lavender",
+          "runtime_id": 1031,
+          "soloed": false,
+          "type": "Bars",
+          "visible": true
+        },
+        {
+          "element_index": 3,
+          "name": "Ring 6 - Violet",
+          "runtime_id": 1030,
+          "soloed": false,
+          "type": "Bars",
+          "visible": true
+        },
+        {
+          "element_index": 4,
+          "name": "Ring 5 - Periwinkle",
+          "runtime_id": 1029,
+          "soloed": false,
+          "type": "Bars",
+          "visible": true
+        },
+        {
+          "element_index": 5,
+          "name": "Ring 4 - Royal Blue",
+          "runtime_id": 1019,
+          "soloed": false,
+          "type": "Bars",
+          "visible": true
+        },
+        {
+          "element_index": 6,
+          "name": "Ring 3 - Sky Blue",
+          "runtime_id": 731,
+          "soloed": false,
+          "type": "Bars",
+          "visible": true
+        },
+        {
+          "element_index": 7,
+          "name": "Ring 2 - Ice Cyan",
+          "runtime_id": 732,
+          "soloed": false,
+          "type": "Bars",
+          "visible": true
+        },
+        {
+          "element_index": 8,
+          "name": "Ring 1 - White (Front)",
+          "runtime_id": 733,
+          "soloed": false,
+          "type": "Bars",
+          "visible": true
+        }
+      ],
+      "name": "Spectrum Rings (9-Color)"
+    },
+    {
+      "composition_index": 5,
+      "element_count": 2,
+      "elements": [
+        {
+          "element_index": 0,
+          "name": "Soft Glow Particles",
+          "runtime_id": 1013,
+          "soloed": false,
+          "type": "Particles",
+          "visible": true
+        },
+        {
+          "element_index": 1,
+          "name": "Starburst Particles",
+          "runtime_id": 1040,
+          "soloed": false,
+          "type": "Particles",
+          "visible": true
+        }
+      ],
+      "name": "Particles & Photo BG"
+    },
+    {
+      "composition_index": 6,
+      "element_count": 1,
+      "elements": [
+        {
+          "element_index": 0,
+          "name": "Twitch",
+          "runtime_id": 1061,
+          "soloed": false,
+          "type": "TwitchEffect",
+          "visible": true
+        }
+      ],
+      "name": "Twitch"
+    },
+    {
+      "composition_index": 7,
+      "element_count": 10,
+      "elements": [
+        {
+          "element_index": 0,
+          "name": "Image",
+          "runtime_id": 1062,
+          "soloed": true,
+          "type": "Image",
+          "visible": true
+        },
+        {
+          "element_index": 1,
+          "name": "BG Shader - Liquid Flow (Alt)",
+          "runtime_id": 1026,
+          "soloed": false,
+          "type": "CustomShader",
+          "visible": false
+        },
+        {
+          "element_index": 2,
+          "name": "BG Shader - Fluid Gradient",
+          "runtime_id": 1028,
+          "soloed": false,
+          "type": "CustomShader",
+          "visible": false
+        },
+        {
+          "element_index": 3,
+          "name": "BG Shader - AudioNebula",
+          "runtime_id": 1042,
+          "soloed": false,
+          "type": "CustomShader",
+          "visible": false
+        },
+        {
+          "element_index": 4,
+          "name": "shader_1.glsl",
+          "runtime_id": 1006,
+          "soloed": false,
+          "type": "CustomShader",
+          "visible": false
+        },
+        {
+          "element_index": 5,
+          "name": "BG Shader - Water Droplets (Alt)",
+          "runtime_id": 1024,
+          "soloed": false,
+          "type": "CustomShader",
+          "visible": false
+        },
+        {
+          "element_index": 6,
+          "name": "Particles Overlay",
+          "runtime_id": 1039,
+          "soloed": true,
+          "type": "Image",
+          "visible": true
+        },
+        {
+          "element_index": 7,
+          "name": "Post FX - Shockwave",
+          "runtime_id": 1041,
+          "soloed": false,
+          "type": "CustomShader",
+          "visible": false
+        },
+        {
+          "element_index": 8,
+          "name": "Mirrored Particles (Unused)",
+          "runtime_id": 1016,
+          "soloed": false,
+          "type": "MirrorEffect",
+          "visible": false
+        },
+        {
+          "element_index": 9,
+          "name": "Spectrum & Logo + Motion Blur",
+          "runtime_id": 1017,
+          "soloed": true,
+          "type": "MotionBlurEffect",
+          "visible": true
+        }
+      ],
+      "name": "Main Scene Composite"
+    }
+  ],
+  "current_project_path": "/home/vorlie/Documents/Iota Studio Projects/Beyond SDR/Beyond SDR.mcp.iota",
+  "desktop_keyframe_tracks": 0,
+  "is_mcp_working_copy": true,
+  "local_assets": [
+    {
+      "bytes": 82496,
+      "folder": "",
+      "name": "1570218809-picsay.png",
+      "reference_count": 1,
+      "uri": "local:1570218809-picsay.png"
+    },
+    {
+      "bytes": 2619,
+      "folder": "",
+      "name": "AudioNebula.glsl",
+      "reference_count": 1,
+      "uri": "local:AudioNebula.glsl"
+    },
+    {
+      "bytes": 1212,
+      "folder": "",
+      "name": "AudioWarp.glsl",
+      "reference_count": 0,
+      "uri": "local:AudioWarp.glsl"
+    },
+    {
+      "bytes": 2118,
+      "folder": "",
+      "name": "BassShockwave.glsl",
+      "reference_count": 1,
+      "uri": "local:BassShockwave.glsl"
+    },
+    {
+      "bytes": 1650,
+      "folder": "",
+      "name": "BeatGlitch.glsl",
+      "reference_count": 0,
+      "uri": "local:BeatGlitch.glsl"
+    },
+    {
+      "bytes": 1329,
+      "folder": "",
+      "name": "CrtVhs.glsl",
+      "reference_count": 0,
+      "uri": "local:CrtVhs.glsl"
+    },
+    {
+      "bytes": 3123,
+      "folder": "",
+      "name": "FilmGrain.glsl",
+      "reference_count": 1,
+      "uri": "local:FilmGrain.glsl"
+    },
+    {
+      "bytes": 1133,
+      "folder": "",
+      "name": "FilmGrain_2.glsl",
+      "reference_count": 0,
+      "uri": "local:FilmGrain_2.glsl"
+    },
+    {
+      "bytes": 8280,
+      "folder": "",
+      "name": "FluidGradient.glsl",
+      "reference_count": 1,
+      "uri": "local:FluidGradient.glsl"
+    },
+    {
+      "bytes": 2295,
+      "folder": "",
+      "name": "FluidGradient_2.glsl",
+      "reference_count": 0,
+      "uri": "local:FluidGradient_2.glsl"
+    },
+    {
+      "bytes": 1431,
+      "folder": "",
+      "name": "HalationStreaks.glsl",
+      "reference_count": 0,
+      "uri": "local:HalationStreaks.glsl"
+    },
+    {
+      "bytes": 1502,
+      "folder": "",
+      "name": "HalftoneDither.glsl",
+      "reference_count": 0,
+      "uri": "local:HalftoneDither.glsl"
+    },
+    {
+      "bytes": 1477,
+      "folder": "",
+      "name": "HyperdriveTunnel.glsl",
+      "reference_count": 0,
+      "uri": "local:HyperdriveTunnel.glsl"
+    },
+    {
+      "bytes": 6540,
+      "folder": "",
+      "name": "LiquidFlow.glsl",
+      "reference_count": 1,
+      "uri": "local:LiquidFlow.glsl"
+    },
+    {
+      "bytes": 1297,
+      "folder": "",
+      "name": "LiquidFlow_2.glsl",
+      "reference_count": 0,
+      "uri": "local:LiquidFlow_2.glsl"
+    },
+    {
+      "bytes": 1121,
+      "folder": "",
+      "name": "OpticalLens.glsl",
+      "reference_count": 0,
+      "uri": "local:OpticalLens.glsl"
+    },
+    {
+      "bytes": 1841,
+      "folder": "",
+      "name": "SynthwaveGrid.glsl",
+      "reference_count": 0,
+      "uri": "local:SynthwaveGrid.glsl"
+    },
+    {
+      "bytes": 1618,
+      "folder": "",
+      "name": "VoronoiCaustics.glsl",
+      "reference_count": 0,
+      "uri": "local:VoronoiCaustics.glsl"
+    },
+    {
+      "bytes": 6066,
+      "folder": "",
+      "name": "WaterDroplets.glsl",
+      "reference_count": 1,
+      "uri": "local:WaterDroplets.glsl"
+    },
+    {
+      "bytes": 2135559,
+      "folder": "",
+      "name": "background",
+      "reference_count": 1,
+      "uri": "local:background"
+    },
+    {
+      "bytes": 3743,
+      "folder": "",
+      "name": "shader_1.glsl",
+      "reference_count": 1,
+      "uri": "local:shader_1.glsl"
+    },
+    {
+      "bytes": 2010,
+      "folder": "",
+      "name": "shader_2.glsl",
+      "reference_count": 0,
+      "uri": "local:shader_2.glsl"
+    },
+    {
+      "bytes": 15938,
+      "folder": "",
+      "name": "star6.png",
+      "reference_count": 0,
+      "uri": "local:star6.png"
+    },
+    {
+      "bytes": 44636,
+      "folder": "",
+      "name": "star6_glow.png",
+      "reference_count": 0,
+      "uri": "local:star6_glow.png"
+    },
+    {
+      "bytes": 22179,
+      "folder": "",
+      "name": "star6_spiky.png",
+      "reference_count": 0,
+      "uri": "local:star6_spiky.png"
+    },
+    {
+      "bytes": 53011,
+      "folder": "",
+      "name": "star6_spiky_glow.png",
+      "reference_count": 1,
+      "uri": "local:star6_spiky_glow.png"
+    }
+  ],
+  "metadata": {
+    "audio_path": "/mnt/media/Music/Cosmic/ANTHEM II - Lukrative, Night Grind, COSMIC, NOIXES, Noax, vowl., théos, SYNC & hyperforms.mp3",
+    "name": "preset",
+    "notes": "",
+    "preview_height": 1080,
+    "preview_width": 1920,
+    "target_fps": 60
+  },
+  "mode": "live_studio"
+}

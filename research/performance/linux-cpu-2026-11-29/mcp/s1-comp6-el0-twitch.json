@@ -1,0 +1,969 @@
+{
+  "composition_index": 6,
+  "element_index": 0,
+  "name": "Twitch",
+  "properties": [
+    {
+      "children": [
+        {
+          "display_name": "Scale A / Base Weight",
+          "group": "Element Properties",
+          "group_tag": "misc",
+          "key": "A",
+          "range": [
+            -2.0,
+            2.0
+          ],
+          "type_tag": "f -2.0 2.0",
+          "value": 1.0
+        },
+        {
+          "display_name": "Param B / Speed",
+          "group": "Element Properties",
+          "group_tag": "misc",
+          "key": "B",
+          "range": [
+            -2.0,
+            2.0
+          ],
+          "type_tag": "f -2.0 2.0",
+          "value": 2.0
+        },
+        {
+          "choices": [
+            "Nothing",
+            "BeatCamShakeMore",
+            "BeatCamShakeLess",
+            "BeatRandomShake",
+            "ConstantShakeMore",
+            "ConstantShake",
+            "TrackPosition",
+            "SoundKeys1",
+            "SoundKeys2",
+            "SoundKeys3",
+            "SoundKeysShake1",
+            "SoundKeysShake2",
+            "SoundKeysShake3"
+          ],
+          "display_name": "Signal Source",
+          "group": "Element Properties",
+          "group_tag": "misc",
+          "key": "measureWhat",
+          "type_tag": "_child Nothing BeatCamShakeMore BeatCamShakeLess BeatRandomShake ConstantShakeMore ConstantShake TrackPosition SoundKeys1 SoundKeys2 SoundKeys3 SoundKeysShake1 SoundKeysShake2 SoundKeysShake3",
+          "value": "SoundKeysShake1"
+        }
+      ],
+      "display_name": "Audio Position Offset",
+      "group": "General & Transform",
+      "group_tag": "0_general",
+      "key": "MeasurePos",
+      "type_tag": "_child",
+      "value": ""
+    },
+    {
+      "choices": [
+        "composition:0"
+      ],
+      "display_name": "Target Source Texture",
+      "group": "Target & Compositing",
+      "group_tag": "1_appearance",
+      "key": "TargetImage",
+      "type_tag": "img composition:0",
+      "value": "composition:2"
+    },
+    {
+      "display_name": "Internal Element ID",
+      "group": "Element Properties",
+      "group_tag": "",
+      "key": "_id",
+      "type_tag": "ih",
+      "value": 1061
+    },
+    {
+      "display_name": "Pivot / Alignment",
+      "group": "General & Transform",
+      "group_tag": "0_general",
+      "key": "alignmentPosition",
+      "range": [
+        0.0,
+        1.0
+      ],
+      "type_tag": "f2 0.00 1.00",
+      "value": "0.500000 0.500000",
+      "vec2": [
+        0.5,
+        0.5
+      ]
+    },
+    {
+      "display_name": "Master Amount",
+      "group": "Master Twitch & Timing",
+      "group_tag": "2_twitchMaster",
+      "key": "amount",
+      "range": [
+        0.0,
+        5.0
+      ],
+      "type_tag": "f 0.00 5.00",
+      "value": 0.0
+    },
+    {
+      "choices": [
+        "unset",
+        "start",
+        "center",
+        "end"
+      ],
+      "display_name": "Horizontal Anchor",
+      "group": "General & Transform",
+      "group_tag": "0_general",
+      "key": "anchorX",
+      "type_tag": "sel unset start center end",
+      "value": "unset"
+    },
+    {
+      "choices": [
+        "unset",
+        "start",
+        "center",
+        "end"
+      ],
+      "display_name": "Vertical Anchor",
+      "group": "General & Transform",
+      "group_tag": "0_general",
+      "key": "anchorY",
+      "type_tag": "sel unset start center end",
+      "value": "unset"
+    },
+    {
+      "choices": [
+        "Opaque",
+        "Alpha",
+        "PreMulAlpha",
+        "Screen",
+        "Add",
+        "AddAlpha"
+      ],
+      "display_name": "Blend Mode",
+      "group": "General & Transform",
+      "group_tag": "0_general",
+      "key": "blendMode",
+      "type_tag": "_child Opaque Alpha PreMulAlpha Screen Add AddAlpha",
+      "value": "PreMulAlpha"
+    },
+    {
+      "display_name": "Operator Blur Strength",
+      "group": "Operator Blur & Glitch Slice",
+      "group_tag": "6_twitchBlurSlice",
+      "key": "blurAmount",
+      "range": [
+        0.0,
+        1.5
+      ],
+      "type_tag": "f 0.00 1.50",
+      "value": 0.3499999940395355
+    },
+    {
+      "display_name": "Operator Blur Angle",
+      "group": "Operator Blur & Glitch Slice",
+      "group_tag": "6_twitchBlurSlice",
+      "key": "blurAngle",
+      "range": [
+        0.0,
+        360.0
+      ],
+      "type_tag": "f 0.00 360.00",
+      "value": 0.0
+    },
+    {
+      "choices": [
+        "Directional",
+        "RadialZoom",
+        "Isotropic"
+      ],
+      "display_name": "Operator Blur Style",
+      "group": "Operator Blur & Glitch Slice",
+      "group_tag": "6_twitchBlurSlice",
+      "key": "blurDirection",
+      "type_tag": "sel Directional RadialZoom Isotropic",
+      "value": "Directional"
+    },
+    {
+      "display_name": "Blur Randomness",
+      "group": "Operator Blur & Glitch Slice",
+      "group_tag": "6_twitchBlurSlice",
+      "key": "blurRandomness",
+      "range": [
+        0.0,
+        1.0
+      ],
+      "type_tag": "f 0.00 1.00",
+      "value": 1.0
+    },
+    {
+      "display_name": "Shutter & Blur Samples",
+      "group": "Master Twitch & Timing",
+      "group_tag": "2_twitchMaster",
+      "key": "blurSamples",
+      "range": [
+        4.0,
+        32.0
+      ],
+      "type_tag": "i 4 32",
+      "value": 12
+    },
+    {
+      "display_name": "Tint Color",
+      "group": "Target & Compositing",
+      "group_tag": "1_appearance",
+      "hex": "#FFFFFFFF",
+      "key": "color",
+      "type_tag": "crgba",
+      "value": -1
+    },
+    {
+      "display_name": "Color Operator Strength",
+      "group": "Light Strobe & Color",
+      "group_tag": "5_twitchLightColor",
+      "key": "colorAmount",
+      "range": [
+        0.0,
+        1.0
+      ],
+      "type_tag": "f 0.00 1.00",
+      "value": 0.550000011920929
+    },
+    {
+      "choices": [
+        "HueShift",
+        "Tint",
+        "Invert",
+        "ChannelSwap"
+      ],
+      "display_name": "Color Transform Mode",
+      "group": "Light Strobe & Color",
+      "group_tag": "5_twitchLightColor",
+      "key": "colorMode",
+      "type_tag": "sel HueShift Tint Invert ChannelSwap",
+      "value": "HueShift"
+    },
+    {
+      "display_name": "Color Randomness",
+      "group": "Light Strobe & Color",
+      "group_tag": "5_twitchLightColor",
+      "key": "colorRandomness",
+      "range": [
+        0.0,
+        1.0
+      ],
+      "type_tag": "f 0.00 1.00",
+      "value": 1.0
+    },
+    {
+      "display_name": "Color Burst Saturation",
+      "group": "Light Strobe & Color",
+      "group_tag": "5_twitchLightColor",
+      "key": "colorSaturation",
+      "range": [
+        0.0,
+        2.5
+      ],
+      "type_tag": "f 0.00 2.50",
+      "value": 1.350000023841858
+    },
+    {
+      "display_name": "Colorize Tint",
+      "group": "Light Strobe & Color",
+      "group_tag": "5_twitchLightColor",
+      "hex": "#FFFF46B4",
+      "key": "colorTint",
+      "type_tag": "crgba",
+      "value": -47436
+    },
+    {
+      "display_name": "Enable Blur Operator",
+      "group": "Operator Toggles",
+      "group_tag": "3_twitchEnable",
+      "key": "enableBlur",
+      "type_tag": "b",
+      "value": false
+    },
+    {
+      "display_name": "Enable Color Operator",
+      "group": "Operator Toggles",
+      "group_tag": "3_twitchEnable",
+      "key": "enableColor",
+      "type_tag": "b",
+      "value": false
+    },
+    {
+      "display_name": "Enable Light Strobe",
+      "group": "Operator Toggles",
+      "group_tag": "3_twitchEnable",
+      "key": "enableLight",
+      "type_tag": "b",
+      "value": false
+    },
+    {
+      "display_name": "Enable Scale Operator",
+      "group": "Operator Toggles",
+      "group_tag": "3_twitchEnable",
+      "key": "enableScale",
+      "type_tag": "b",
+      "value": false
+    },
+    {
+      "display_name": "Enable Glitch Slice",
+      "group": "Operator Toggles",
+      "group_tag": "3_twitchEnable",
+      "key": "enableSlice",
+      "type_tag": "b",
+      "value": false
+    },
+    {
+      "display_name": "Enable Slide Operator",
+      "group": "Operator Toggles",
+      "group_tag": "3_twitchEnable",
+      "key": "enableSlide",
+      "type_tag": "b",
+      "value": true
+    },
+    {
+      "display_name": "HDR Emissive Gain",
+      "group": "Target & Compositing",
+      "group_tag": "1_appearance",
+      "key": "hdrIntensity",
+      "range": [
+        0.0,
+        16.0
+      ],
+      "type_tag": "f 0.00 16.00",
+      "value": 1.0
+    },
+    {
+      "display_name": "Light Strobe Strength",
+      "group": "Light Strobe & Color",
+      "group_tag": "5_twitchLightColor",
+      "key": "lightAmount",
+      "range": [
+        0.0,
+        3.0
+      ],
+      "type_tag": "f 0.00 3.00",
+      "value": 0.6499999761581421
+    },
+    {
+      "choices": [
+        "Brighten",
+        "Darken",
+        "Both"
+      ],
+      "display_name": "Light Polarity",
+      "group": "Light Strobe & Color",
+      "group_tag": "5_twitchLightColor",
+      "key": "lightBehavior",
+      "type_tag": "sel Brighten Darken Both",
+      "value": "Brighten"
+    },
+    {
+      "display_name": "Light Randomness",
+      "group": "Light Strobe & Color",
+      "group_tag": "5_twitchLightColor",
+      "key": "lightRandomness",
+      "range": [
+        0.0,
+        1.0
+      ],
+      "type_tag": "f 0.00 1.00",
+      "value": 1.0
+    },
+    {
+      "display_name": "Light Flash Tint",
+      "group": "Light Strobe & Color",
+      "group_tag": "5_twitchLightColor",
+      "hex": "#FFFFFFFF",
+      "key": "lightTint",
+      "type_tag": "crgba",
+      "value": -1
+    },
+    {
+      "display_name": "Light Edge Vignette",
+      "group": "Light Strobe & Color",
+      "group_tag": "5_twitchLightColor",
+      "key": "lightVignette",
+      "range": [
+        0.0,
+        1.0
+      ],
+      "type_tag": "f 0.00 1.00",
+      "value": 0.20000000298023224
+    },
+    {
+      "display_name": "Audio Amount Scale",
+      "group": "Master Twitch & Timing",
+      "group_tag": "2_twitchMaster",
+      "key": "measureAmount",
+      "mvar_slots": [
+        {
+          "a": 1.0,
+          "b": 0.0,
+          "mode": "SoundKeys1"
+        }
+      ],
+      "range": [
+        0.0,
+        5.0
+      ],
+      "type_tag": "mvarf 0.0 5.0",
+      "value": "SoundKeys1 1.000000 0.000000"
+    },
+    {
+      "display_name": "Blur Audio Override",
+      "group": "Operator Blur & Glitch Slice",
+      "group_tag": "6_twitchBlurSlice",
+      "key": "measureBlur",
+      "mvar_slots": [
+        {
+          "a": 0.0,
+          "b": 0.0,
+          "mode": "Nothing"
+        }
+      ],
+      "range": [
+        0.0,
+        5.0
+      ],
+      "type_tag": "mvarf 0.0 5.0",
+      "value": "Nothing 0.000000 0.000000"
+    },
+    {
+      "display_name": "Color Audio Override",
+      "group": "Light Strobe & Color",
+      "group_tag": "5_twitchLightColor",
+      "key": "measureColor",
+      "mvar_slots": [
+        {
+          "a": 0.0,
+          "b": 0.0,
+          "mode": "Nothing"
+        }
+      ],
+      "range": [
+        0.0,
+        5.0
+      ],
+      "type_tag": "mvarf 0.0 5.0",
+      "value": "Nothing 0.000000 0.000000"
+    },
+    {
+      "display_name": "Light Audio Override",
+      "group": "Light Strobe & Color",
+      "group_tag": "5_twitchLightColor",
+      "key": "measureLight",
+      "mvar_slots": [
+        {
+          "a": 0.0,
+          "b": 0.0,
+          "mode": "Nothing"
+        }
+      ],
+      "range": [
+        0.0,
+        5.0
+      ],
+      "type_tag": "mvarf 0.0 5.0",
+      "value": "Nothing 0.000000 0.000000"
+    },
+    {
+      "children": [
+        {
+          "choices": [
+            "Nothing",
+            "Beat",
+            "TotalTime",
+            "TotalTimeBackward",
+            "TotalTimeWhenPlaying",
+            "TotalTimeAndBeat",
+            "TrackPosition",
+            "BeatRandomShake",
+            "BeatCamShakeRotMore",
+            "BeatCamShakeRotLess",
+            "ConstantShakeRotMore",
+            "ConstantShakeRotLess",
+            "BeatTriggerAnim",
+            "SoundKeys1",
+            "SoundKeys2",
+            "SoundKeys3",
+            "SoundKeysShake1",
+            "SoundKeysShake2",
+            "SoundKeysShake3"
+          ],
+          "display_name": "Signal Source",
+          "group": "Element Properties",
+          "group_tag": "misc",
+          "key": "measureWhat",
+          "type_tag": "_child Nothing Beat TotalTime TotalTimeBackward TotalTimeWhenPlaying TotalTimeAndBeat TrackPosition BeatRandomShake BeatCamShakeRotMore BeatCamShakeRotLess ConstantShakeRotMore ConstantShakeRotLess BeatTriggerAnim SoundKeys1 SoundKeys2 SoundKeys3 SoundKeysShake1 SoundKeysShake2 SoundKeysShake3",
+          "value": "Nothing"
+        }
+      ],
+      "display_name": "Audio Rotation",
+      "group": "General & Transform",
+      "group_tag": "0_general",
+      "key": "measureRot",
+      "type_tag": "_child",
+      "value": ""
+    },
+    {
+      "children": [
+        {
+          "choices": [
+            "Nothing",
+            "Beat",
+            "TotalTime",
+            "TotalTimeBackward",
+            "TotalTimeWhenPlaying",
+            "TotalTimeAndBeat",
+            "TrackPosition",
+            "BeatRandomShake",
+            "BeatCamShakeRotMore",
+            "BeatCamShakeRotLess",
+            "ConstantShakeRotMore",
+            "ConstantShakeRotLess",
+            "BeatTriggerAnim",
+            "SoundKeys1",
+            "SoundKeys2",
+            "SoundKeys3",
+            "SoundKeysShake1",
+            "SoundKeysShake2",
+            "SoundKeysShake3"
+          ],
+          "display_name": "Signal Source",
+          "group": "Element Properties",
+          "group_tag": "misc",
+          "key": "measureWhat",
+          "type_tag": "_child Nothing Beat TotalTime TotalTimeBackward TotalTimeWhenPlaying TotalTimeAndBeat TrackPosition BeatRandomShake BeatCamShakeRotMore BeatCamShakeRotLess ConstantShakeRotMore ConstantShakeRotLess BeatTriggerAnim SoundKeys1 SoundKeys2 SoundKeys3 SoundKeysShake1 SoundKeysShake2 SoundKeysShake3",
+          "value": "Nothing"
+        }
+      ],
+      "display_name": "Audio Scale Modulation",
+      "group": "General & Transform",
+      "group_tag": "0_general",
+      "key": "measureScale",
+      "type_tag": "_child",
+      "value": ""
+    },
+    {
+      "display_name": "Slice Audio Override",
+      "group": "Operator Blur & Glitch Slice",
+      "group_tag": "6_twitchBlurSlice",
+      "key": "measureSlice",
+      "mvar_slots": [
+        {
+          "a": 0.0,
+          "b": 0.0,
+          "mode": "Nothing"
+        }
+      ],
+      "range": [
+        0.0,
+        5.0
+      ],
+      "type_tag": "mvarf 0.0 5.0",
+      "value": "Nothing 0.000000 0.000000"
+    },
+    {
+      "display_name": "Slide Audio Override",
+      "group": "Slide, RGB Split & Scale",
+      "group_tag": "4_twitchSlideScale",
+      "key": "measureSlide",
+      "mvar_slots": [
+        {
+          "a": 1.0,
+          "b": 1.0,
+          "mode": "Nothing"
+        }
+      ],
+      "range": [
+        0.0,
+        5.0
+      ],
+      "type_tag": "mvarf 0.0 5.0",
+      "value": "Nothing 1.000000 1.000000"
+    },
+    {
+      "display_name": "Audio Speed Modulation",
+      "group": "Master Twitch & Timing",
+      "group_tag": "2_twitchMaster",
+      "key": "measureSpeed",
+      "mvar_slots": [
+        {
+          "a": 0.0,
+          "b": 0.0,
+          "mode": "Nothing"
+        }
+      ],
+      "range": [
+        0.0,
+        30.0
+      ],
+      "type_tag": "mvarf 0.0 30.0",
+      "value": "Nothing 0.000000 0.000000"
+    },
+    {
+      "display_name": "Motion Blur Length",
+      "group": "Master Twitch & Timing",
+      "group_tag": "2_twitchMaster",
+      "key": "moBlurLength",
+      "range": [
+        0.0,
+        4.0
+      ],
+      "type_tag": "f 0.00 4.00",
+      "value": 0.6499999761581421
+    },
+    {
+      "display_name": "Enable Shutter Motion Blur",
+      "group": "Master Twitch & Timing",
+      "group_tag": "2_twitchMaster",
+      "key": "motionBlur",
+      "type_tag": "b",
+      "value": false
+    },
+    {
+      "display_name": "Position (X, Y)",
+      "group": "General & Transform",
+      "group_tag": "0_general",
+      "key": "position",
+      "range": [
+        -1.0,
+        1.0
+      ],
+      "type_tag": "f2 -1.00 1.00",
+      "value": "0.500000 0.500000",
+      "vec2": [
+        0.5,
+        0.5
+      ]
+    },
+    {
+      "display_name": "Random Seed",
+      "group": "Master Twitch & Timing",
+      "group_tag": "2_twitchMaster",
+      "key": "randomSeed",
+      "range": [
+        0.0,
+        10000.0
+      ],
+      "type_tag": "f 0.00 10000.00",
+      "value": 0.0
+    },
+    {
+      "display_name": "Rotation",
+      "group": "General & Transform",
+      "group_tag": "0_general",
+      "key": "rotation",
+      "range": [
+        0.0,
+        300.0
+      ],
+      "type_tag": "f 0.00 300.00",
+      "value": 0.0
+    },
+    {
+      "display_name": "Scale (X, Y)",
+      "group": "General & Transform",
+      "group_tag": "0_general",
+      "key": "scale",
+      "range": [
+        0.0,
+        2.0
+      ],
+      "type_tag": "f2 0.00 2.00",
+      "value": "1.000000 1.000000",
+      "vec2": [
+        1.0,
+        1.0
+      ]
+    },
+    {
+      "display_name": "Scale Punch Strength",
+      "group": "Slide, RGB Split & Scale",
+      "group_tag": "4_twitchSlideScale",
+      "key": "scaleAmount",
+      "range": [
+        0.0,
+        1.5
+      ],
+      "type_tag": "f 0.00 1.50",
+      "value": 0.0
+    },
+    {
+      "choices": [
+        "ZoomIn",
+        "ZoomOut",
+        "Both"
+      ],
+      "display_name": "Scale Direction",
+      "group": "Slide, RGB Split & Scale",
+      "group_tag": "4_twitchSlideScale",
+      "key": "scaleDirection",
+      "type_tag": "sel ZoomIn ZoomOut Both",
+      "value": "ZoomIn"
+    },
+    {
+      "display_name": "Uniform Scale",
+      "group": "General & Transform",
+      "group_tag": "0_general",
+      "key": "scaleIsUniform",
+      "type_tag": "b",
+      "value": false
+    },
+    {
+      "display_name": "Scale Randomness",
+      "group": "Slide, RGB Split & Scale",
+      "group_tag": "4_twitchSlideScale",
+      "key": "scaleRandomness",
+      "range": [
+        0.0,
+        1.0
+      ],
+      "type_tag": "f 0.00 1.00",
+      "value": 1.0
+    },
+    {
+      "display_name": "Tilt / Roll Kick",
+      "group": "Slide, RGB Split & Scale",
+      "group_tag": "4_twitchSlideScale",
+      "key": "scaleRotation",
+      "range": [
+        0.0,
+        45.0
+      ],
+      "type_tag": "f 0.00 45.00",
+      "value": 3.0
+    },
+    {
+      "display_name": "Glitch Slice Intensity",
+      "group": "Operator Blur & Glitch Slice",
+      "group_tag": "6_twitchBlurSlice",
+      "key": "sliceAmount",
+      "range": [
+        0.0,
+        1.0
+      ],
+      "type_tag": "f 0.00 1.00",
+      "value": 0.25
+    },
+    {
+      "display_name": "Slice Band Count",
+      "group": "Operator Blur & Glitch Slice",
+      "group_tag": "6_twitchBlurSlice",
+      "key": "sliceCount",
+      "range": [
+        2.0,
+        96.0
+      ],
+      "type_tag": "i 2 96",
+      "value": 18
+    },
+    {
+      "display_name": "Slice Randomness",
+      "group": "Operator Blur & Glitch Slice",
+      "group_tag": "6_twitchBlurSlice",
+      "key": "sliceRandomness",
+      "range": [
+        0.0,
+        1.0
+      ],
+      "type_tag": "f 0.00 1.00",
+      "value": 1.0
+    },
+    {
+      "display_name": "Slice RGB Split",
+      "group": "Operator Blur & Glitch Slice",
+      "group_tag": "6_twitchBlurSlice",
+      "key": "sliceRgbSplit",
+      "range": [
+        0.0,
+        2.0
+      ],
+      "type_tag": "f 0.00 2.00",
+      "value": 0.4000000059604645
+    },
+    {
+      "display_name": "Slide Strength",
+      "group": "Slide, RGB Split & Scale",
+      "group_tag": "4_twitchSlideScale",
+      "key": "slideAmount",
+      "range": [
+        0.0,
+        1.5
+      ],
+      "type_tag": "f 0.00 1.50",
+      "value": 0.15000000596046448
+    },
+    {
+      "display_name": "Custom Slide Angle",
+      "group": "Slide, RGB Split & Scale",
+      "group_tag": "4_twitchSlideScale",
+      "key": "slideAngle",
+      "range": [
+        0.0,
+        360.0
+      ],
+      "type_tag": "f 0.00 360.00",
+      "value": 90.0
+    },
+    {
+      "choices": [
+        "Both",
+        "Horizontal",
+        "Vertical",
+        "Diagonal",
+        "Up",
+        "Down",
+        "Left",
+        "Right",
+        "CustomAngle"
+      ],
+      "display_name": "Slide Axis",
+      "group": "Slide, RGB Split & Scale",
+      "group_tag": "4_twitchSlideScale",
+      "key": "slideDirection",
+      "type_tag": "sel Both Horizontal Vertical Diagonal Up Down Left Right CustomAngle",
+      "value": "Both"
+    },
+    {
+      "display_name": "Slide Randomness",
+      "group": "Slide, RGB Split & Scale",
+      "group_tag": "4_twitchSlideScale",
+      "key": "slideRandomness",
+      "range": [
+        0.0,
+        1.0
+      ],
+      "type_tag": "f 0.00 1.00",
+      "value": 1.0
+    },
+    {
+      "display_name": "Manual RGB Split Angle",
+      "group": "Slide, RGB Split & Scale",
+      "group_tag": "4_twitchSlideScale",
+      "key": "slideRgbAngle",
+      "range": [
+        0.0,
+        360.0
+      ],
+      "type_tag": "f 0.00 360.00",
+      "value": 0.0
+    },
+    {
+      "display_name": "Auto RGB Split Angle",
+      "group": "Slide, RGB Split & Scale",
+      "group_tag": "4_twitchSlideScale",
+      "key": "slideRgbAutoAngle",
+      "type_tag": "b",
+      "value": true
+    },
+    {
+      "display_name": "Slide RGB Split",
+      "group": "Slide, RGB Split & Scale",
+      "group_tag": "4_twitchSlideScale",
+      "key": "slideRgbSplit",
+      "range": [
+        0.0,
+        2.0
+      ],
+      "type_tag": "f 0.00 2.00",
+      "value": 0.0
+    },
+    {
+      "display_name": "Initial Speed",
+      "group": "Master Twitch & Timing",
+      "group_tag": "2_twitchMaster",
+      "key": "speed",
+      "range": [
+        0.10000000149011612,
+        60.0
+      ],
+      "type_tag": "f 0.10 60.00",
+      "value": 5.0
+    },
+    {
+      "display_name": "Burst Threshold",
+      "group": "Master Twitch & Timing",
+      "group_tag": "2_twitchMaster",
+      "key": "threshold",
+      "range": [
+        0.0,
+        0.949999988079071
+      ],
+      "type_tag": "f 0.00 0.95",
+      "value": 0.0
+    },
+    {
+      "display_name": "Master Time Phase",
+      "group": "Master Twitch & Timing",
+      "group_tag": "2_twitchMaster",
+      "key": "timePhase",
+      "range": [
+        -100.0,
+        100.0
+      ],
+      "type_tag": "f -100.00 100.00",
+      "value": 0.0
+    },
+    {
+      "choices": [
+        "Direct",
+        "Random",
+        "Pulse",
+        "Stutter",
+        "Smooth"
+      ],
+      "display_name": "Twitch Timing Mode",
+      "group": "Master Twitch & Timing",
+      "group_tag": "2_twitchMaster",
+      "key": "twitchMode",
+      "type_tag": "sel Direct Random Pulse Stutter Smooth",
+      "value": "Smooth"
+    },
+    {
+      "display_name": "Visible",
+      "group": "General & Transform",
+      "group_tag": "0_general",
+      "key": "visible",
+      "type_tag": "b",
+      "value": true
+    },
+    {
+      "choices": [
+        "No",
+        "Tile",
+        "Reflect",
+        "Clamp"
+      ],
+      "display_name": "Horizontal Edge Wrap",
+      "group": "Target & Compositing",
+      "group_tag": "1_appearance",
+      "key": "wrapX",
+      "type_tag": "sel No Tile Reflect Clamp",
+      "value": "Reflect"
+    },
+    {
+      "choices": [
+        "No",
+        "Tile",
+        "Reflect",
+        "Clamp"
+      ],
+      "display_name": "Vertical Edge Wrap",
+      "group": "Target & Compositing",
+      "group_tag": "1_appearance",
+      "key": "wrapY",
+      "type_tag": "sel No Tile Reflect Clamp",
+      "value": "Reflect"
+    }
+  ],
+  "type": "TwitchEffect"
+}

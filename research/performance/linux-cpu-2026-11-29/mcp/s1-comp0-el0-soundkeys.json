@@ -1,0 +1,493 @@
+{
+  "composition_index": 0,
+  "element_index": 0,
+  "name": "Sound Keys (Beat & Energy)",
+  "properties": [
+    {
+      "display_name": "Internal Element ID",
+      "group": "Element Properties",
+      "group_tag": "",
+      "key": "_id",
+      "type_tag": "ih",
+      "value": 1006
+    },
+    {
+      "display_name": "Audio Provider Slot",
+      "group": "General & Transform",
+      "group_tag": "0_general",
+      "key": "audioProviderIndex",
+      "range": [
+        1.0,
+        4.0
+      ],
+      "type_tag": "i 1 4",
+      "value": 1
+    },
+    {
+      "display_name": "Auto-Headroom Ceiling",
+      "group": "General & Transform",
+      "group_tag": "0_general",
+      "key": "autoScaleCeiling",
+      "type_tag": "b",
+      "value": false
+    },
+    {
+      "display_name": "Display Ceiling",
+      "group": "General & Transform",
+      "group_tag": "0_general",
+      "key": "displayCeiling",
+      "range": [
+        10.0,
+        300.0
+      ],
+      "type_tag": "f 10.00 300.00",
+      "value": 2000.0
+    },
+    {
+      "display_name": "Band 1 Attack Time",
+      "group": "Sound Keys Range 1 (Bass / R1)",
+      "group_tag": "1_range1",
+      "key": "range1AttackMs",
+      "range": [
+        0.0,
+        250.0
+      ],
+      "type_tag": "f 0.00 250.00",
+      "value": 15.0
+    },
+    {
+      "display_name": "Enable Range 1",
+      "group": "Sound Keys Range 1 (Bass / R1)",
+      "group_tag": "1_range1",
+      "key": "range1Enabled",
+      "type_tag": "b",
+      "value": true
+    },
+    {
+      "choices": [
+        "None",
+        "Linear",
+        "Exponential",
+        "Integrate"
+      ],
+      "display_name": "Band 1 Falloff Mode",
+      "group": "Sound Keys Range 1 (Bass / R1)",
+      "group_tag": "1_range1",
+      "key": "range1Falloff",
+      "type_tag": "sel None Linear Exponential Integrate",
+      "value": "Linear"
+    },
+    {
+      "display_name": "Band 1 Falloff Time",
+      "group": "Sound Keys Range 1 (Bass / R1)",
+      "group_tag": "1_range1",
+      "key": "range1FalloffSec",
+      "range": [
+        0.009999999776482582,
+        5.0
+      ],
+      "type_tag": "f 0.01 5.00",
+      "value": 0.15000000596046448
+    },
+    {
+      "display_name": "Band 1 Integrate Speed",
+      "group": "Sound Keys Range 1 (Bass / R1)",
+      "group_tag": "1_range1",
+      "key": "range1IntegrateSpeed",
+      "range": [
+        0.05000000074505806,
+        10.0
+      ],
+      "type_tag": "f 0.05 10.00",
+      "value": 1.0
+    },
+    {
+      "display_name": "Band 1 Max Threshold",
+      "group": "Sound Keys Range 1 (Bass / R1)",
+      "group_tag": "1_range1",
+      "key": "range1MaxAmp",
+      "range": [
+        1.0,
+        250.0
+      ],
+      "type_tag": "f 1.00 250.00",
+      "value": 1965.2174072265625
+    },
+    {
+      "display_name": "Band 1 Max Frequency",
+      "group": "Sound Keys Range 1 (Bass / R1)",
+      "group_tag": "1_range1",
+      "key": "range1MaxFreq",
+      "range": [
+        0.0,
+        1.0
+      ],
+      "type_tag": "f 0.00 1.00",
+      "value": 0.3760504126548767
+    },
+    {
+      "display_name": "Band 1 Min Threshold",
+      "group": "Sound Keys Range 1 (Bass / R1)",
+      "group_tag": "1_range1",
+      "key": "range1MinAmp",
+      "range": [
+        0.0,
+        200.0
+      ],
+      "type_tag": "f 0.00 200.00",
+      "value": 0.0
+    },
+    {
+      "display_name": "Band 1 Min Frequency",
+      "group": "Sound Keys Range 1 (Bass / R1)",
+      "group_tag": "1_range1",
+      "key": "range1MinFreq",
+      "range": [
+        0.0,
+        1.0
+      ],
+      "type_tag": "f 0.00 1.00",
+      "value": 0.004201680887490511
+    },
+    {
+      "choices": [
+        "Average",
+        "Peak",
+        "OnOff"
+      ],
+      "display_name": "Band 1 Eval Mode",
+      "group": "Sound Keys Range 1 (Bass / R1)",
+      "group_tag": "1_range1",
+      "key": "range1Mode",
+      "type_tag": "sel Average Peak OnOff",
+      "value": "Average"
+    },
+    {
+      "display_name": "Band 1 Output Max",
+      "group": "Sound Keys Range 1 (Bass / R1)",
+      "group_tag": "1_range1",
+      "key": "range1OutputMax",
+      "range": [
+        -5.0,
+        10.0
+      ],
+      "type_tag": "f -5.00 10.00",
+      "value": 1.0
+    },
+    {
+      "display_name": "Band 1 Output Min",
+      "group": "Sound Keys Range 1 (Bass / R1)",
+      "group_tag": "1_range1",
+      "key": "range1OutputMin",
+      "range": [
+        -5.0,
+        5.0
+      ],
+      "type_tag": "f -5.00 5.00",
+      "value": 0.0
+    },
+    {
+      "display_name": "Band 2 Attack Time",
+      "group": "Sound Keys Range 2 (Mids / R2)",
+      "group_tag": "2_range2",
+      "key": "range2AttackMs",
+      "range": [
+        0.0,
+        250.0
+      ],
+      "type_tag": "f 0.00 250.00",
+      "value": 15.0
+    },
+    {
+      "display_name": "Enable Range 2",
+      "group": "Sound Keys Range 2 (Mids / R2)",
+      "group_tag": "2_range2",
+      "key": "range2Enabled",
+      "type_tag": "b",
+      "value": false
+    },
+    {
+      "choices": [
+        "None",
+        "Linear",
+        "Exponential",
+        "Integrate"
+      ],
+      "display_name": "Band 2 Falloff Mode",
+      "group": "Sound Keys Range 2 (Mids / R2)",
+      "group_tag": "2_range2",
+      "key": "range2Falloff",
+      "type_tag": "sel None Linear Exponential Integrate",
+      "value": "Exponential"
+    },
+    {
+      "display_name": "Band 2 Falloff Time",
+      "group": "Sound Keys Range 2 (Mids / R2)",
+      "group_tag": "2_range2",
+      "key": "range2FalloffSec",
+      "range": [
+        0.009999999776482582,
+        5.0
+      ],
+      "type_tag": "f 0.01 5.00",
+      "value": 0.3499999940395355
+    },
+    {
+      "display_name": "Band 2 Integrate Speed",
+      "group": "Sound Keys Range 2 (Mids / R2)",
+      "group_tag": "2_range2",
+      "key": "range2IntegrateSpeed",
+      "range": [
+        0.05000000074505806,
+        10.0
+      ],
+      "type_tag": "f 0.05 10.00",
+      "value": 1.0
+    },
+    {
+      "display_name": "Band 2 Max Threshold",
+      "group": "Sound Keys Range 2 (Mids / R2)",
+      "group_tag": "2_range2",
+      "key": "range2MaxAmp",
+      "range": [
+        1.0,
+        250.0
+      ],
+      "type_tag": "f 1.00 250.00",
+      "value": 40.0
+    },
+    {
+      "display_name": "Band 2 Max Frequency",
+      "group": "Sound Keys Range 2 (Mids / R2)",
+      "group_tag": "2_range2",
+      "key": "range2MaxFreq",
+      "range": [
+        0.0,
+        1.0
+      ],
+      "type_tag": "f 0.00 1.00",
+      "value": 0.550000011920929
+    },
+    {
+      "display_name": "Band 2 Min Threshold",
+      "group": "Sound Keys Range 2 (Mids / R2)",
+      "group_tag": "2_range2",
+      "key": "range2MinAmp",
+      "range": [
+        0.0,
+        200.0
+      ],
+      "type_tag": "f 0.00 200.00",
+      "value": 2.0
+    },
+    {
+      "display_name": "Band 2 Min Frequency",
+      "group": "Sound Keys Range 2 (Mids / R2)",
+      "group_tag": "2_range2",
+      "key": "range2MinFreq",
+      "range": [
+        0.0,
+        1.0
+      ],
+      "type_tag": "f 0.00 1.00",
+      "value": 0.25
+    },
+    {
+      "choices": [
+        "Average",
+        "Peak",
+        "OnOff"
+      ],
+      "display_name": "Band 2 Eval Mode",
+      "group": "Sound Keys Range 2 (Mids / R2)",
+      "group_tag": "2_range2",
+      "key": "range2Mode",
+      "type_tag": "sel Average Peak OnOff",
+      "value": "Peak"
+    },
+    {
+      "display_name": "Band 2 Output Max",
+      "group": "Sound Keys Range 2 (Mids / R2)",
+      "group_tag": "2_range2",
+      "key": "range2OutputMax",
+      "range": [
+        -5.0,
+        10.0
+      ],
+      "type_tag": "f -5.00 10.00",
+      "value": 1.0
+    },
+    {
+      "display_name": "Band 2 Output Min",
+      "group": "Sound Keys Range 2 (Mids / R2)",
+      "group_tag": "2_range2",
+      "key": "range2OutputMin",
+      "range": [
+        -5.0,
+        5.0
+      ],
+      "type_tag": "f -5.00 5.00",
+      "value": 0.0
+    },
+    {
+      "display_name": "Band 3 Attack Time",
+      "group": "Sound Keys Range 3 (Highs / R3)",
+      "group_tag": "3_range3",
+      "key": "range3AttackMs",
+      "range": [
+        0.0,
+        250.0
+      ],
+      "type_tag": "f 0.00 250.00",
+      "value": 15.0
+    },
+    {
+      "display_name": "Enable Range 3",
+      "group": "Sound Keys Range 3 (Highs / R3)",
+      "group_tag": "3_range3",
+      "key": "range3Enabled",
+      "type_tag": "b",
+      "value": false
+    },
+    {
+      "choices": [
+        "None",
+        "Linear",
+        "Exponential",
+        "Integrate"
+      ],
+      "display_name": "Band 3 Falloff Mode",
+      "group": "Sound Keys Range 3 (Highs / R3)",
+      "group_tag": "3_range3",
+      "key": "range3Falloff",
+      "type_tag": "sel None Linear Exponential Integrate",
+      "value": "Exponential"
+    },
+    {
+      "display_name": "Band 3 Falloff Time",
+      "group": "Sound Keys Range 3 (Highs / R3)",
+      "group_tag": "3_range3",
+      "key": "range3FalloffSec",
+      "range": [
+        0.009999999776482582,
+        5.0
+      ],
+      "type_tag": "f 0.01 5.00",
+      "value": 0.3499999940395355
+    },
+    {
+      "display_name": "Band 3 Integrate Speed",
+      "group": "Sound Keys Range 3 (Highs / R3)",
+      "group_tag": "3_range3",
+      "key": "range3IntegrateSpeed",
+      "range": [
+        0.05000000074505806,
+        10.0
+      ],
+      "type_tag": "f 0.05 10.00",
+      "value": 1.0
+    },
+    {
+      "display_name": "Band 3 Max Threshold",
+      "group": "Sound Keys Range 3 (Highs / R3)",
+      "group_tag": "3_range3",
+      "key": "range3MaxAmp",
+      "range": [
+        1.0,
+        250.0
+      ],
+      "type_tag": "f 1.00 250.00",
+      "value": 30.0
+    },
+    {
+      "display_name": "Band 3 Max Frequency",
+      "group": "Sound Keys Range 3 (Highs / R3)",
+      "group_tag": "3_range3",
+      "key": "range3MaxFreq",
+      "range": [
+        0.0,
+        1.0
+      ],
+      "type_tag": "f 0.00 1.00",
+      "value": 0.949999988079071
+    },
+    {
+      "display_name": "Band 3 Min Threshold",
+      "group": "Sound Keys Range 3 (Highs / R3)",
+      "group_tag": "3_range3",
+      "key": "range3MinAmp",
+      "range": [
+        0.0,
+        200.0
+      ],
+      "type_tag": "f 0.00 200.00",
+      "value": 2.0
+    },
+    {
+      "display_name": "Band 3 Min Frequency",
+      "group": "Sound Keys Range 3 (Highs / R3)",
+      "group_tag": "3_range3",
+      "key": "range3MinFreq",
+      "range": [
+        0.0,
+        1.0
+      ],
+      "type_tag": "f 0.00 1.00",
+      "value": 0.6000000238418579
+    },
+    {
+      "choices": [
+        "Average",
+        "Peak",
+        "OnOff"
+      ],
+      "display_name": "Band 3 Eval Mode",
+      "group": "Sound Keys Range 3 (Highs / R3)",
+      "group_tag": "3_range3",
+      "key": "range3Mode",
+      "type_tag": "sel Average Peak OnOff",
+      "value": "Peak"
+    },
+    {
+      "display_name": "Band 3 Output Max",
+      "group": "Sound Keys Range 3 (Highs / R3)",
+      "group_tag": "3_range3",
+      "key": "range3OutputMax",
+      "range": [
+        -5.0,
+        10.0
+      ],
+      "type_tag": "f -5.00 10.00",
+      "value": 1.0
+    },
+    {
+      "display_name": "Band 3 Output Min",
+      "group": "Sound Keys Range 3 (Highs / R3)",
+      "group_tag": "3_range3",
+      "key": "range3OutputMin",
+      "range": [
+        -5.0,
+        5.0
+      ],
+      "type_tag": "f -5.00 5.00",
+      "value": 0.0
+    },
+    {
+      "display_name": "Use Unsmoothed Spectrum",
+      "group": "General & Transform",
+      "group_tag": "0_general",
+      "key": "useRawSpectrum",
+      "type_tag": "b",
+      "value": false
+    },
+    {
+      "display_name": "Visible",
+      "group": "General & Transform",
+      "group_tag": "0_general",
+      "key": "visible",
+      "type_tag": "b",
+      "value": true
+    }
+  ],
+  "type": "SoundKeys"
+}

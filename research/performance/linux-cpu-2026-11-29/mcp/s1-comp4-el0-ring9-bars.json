@@ -1,0 +1,534 @@
+{
+  "composition_index": 4,
+  "element_index": 0,
+  "name": "Ring 9 - Soft Pink (Back)",
+  "properties": [
+    {
+      "children": [
+        {
+          "choices": [
+            "Nothing",
+            "BeatCamShakeMore",
+            "BeatCamShakeLess",
+            "BeatRandomShake",
+            "ConstantShakeMore",
+            "ConstantShake",
+            "TrackPosition"
+          ],
+          "display_name": "Signal Source",
+          "group": "Element Properties",
+          "group_tag": "misc",
+          "key": "measureWhat",
+          "type_tag": "_child Nothing BeatCamShakeMore BeatCamShakeLess BeatRandomShake ConstantShakeMore ConstantShake TrackPosition",
+          "value": "Nothing"
+        }
+      ],
+      "display_name": "Audio Position Offset",
+      "group": "General & Transform",
+      "group_tag": "0_general",
+      "key": "MeasurePos",
+      "type_tag": "_child",
+      "value": ""
+    },
+    {
+      "children": [
+        {
+          "display_name": "Height Multiplier",
+          "group": "Element Properties",
+          "group_tag": "misc",
+          "key": "barHeightMultiplier",
+          "range": [
+            -2.0,
+            2.0
+          ],
+          "type_tag": "f -2.0 2.0",
+          "value": 0.10000000149011612
+        },
+        {
+          "display_name": "Start Color",
+          "group": "Element Properties",
+          "group_tag": "misc",
+          "hex": "#FF1EFF00",
+          "key": "colorFrom",
+          "type_tag": "crgba",
+          "value": -14745856
+        },
+        {
+          "display_name": "End Color",
+          "group": "Element Properties",
+          "group_tag": "misc",
+          "hex": "#FF1EFF00",
+          "key": "colorTo",
+          "type_tag": "crgba",
+          "value": -14745856
+        },
+        {
+          "display_name": "Base Height Offset",
+          "group": "Element Properties",
+          "group_tag": "misc",
+          "key": "fixedHeight",
+          "range": [
+            -50.0,
+            50.0
+          ],
+          "type_tag": "f -50.0 50.0",
+          "value": 0
+        },
+        {
+          "display_name": "Flip Every Other",
+          "group": "Boolean Flags",
+          "group_tag": "b",
+          "key": "flipEveryOther",
+          "type_tag": "b",
+          "value": false
+        },
+        {
+          "display_name": "Mirror Segment",
+          "group": "Boolean Flags",
+          "group_tag": "b",
+          "key": "mirror",
+          "type_tag": "b",
+          "value": false
+        }
+      ],
+      "choices": [
+        "None",
+        "Bars",
+        "Line",
+        "SharpBars",
+        "RoundBars"
+      ],
+      "display_name": "Primary Bar Renderer",
+      "group": "Bars Geometry & Style",
+      "group_tag": "1_bars",
+      "key": "Segment1",
+      "type_tag": "_child None Bars Line SharpBars RoundBars",
+      "value": "Line"
+    },
+    {
+      "choices": [
+        "None",
+        "Bars",
+        "Line",
+        "SharpBars",
+        "RoundBars"
+      ],
+      "display_name": "Secondary Bar Renderer",
+      "group": "Bars Geometry & Style",
+      "group_tag": "1_bars",
+      "key": "Segment2",
+      "type_tag": "_child None Bars Line SharpBars RoundBars",
+      "value": "None"
+    },
+    {
+      "children": [
+        {
+          "display_name": "Path End Gap",
+          "group": "Element Properties",
+          "group_tag": "misc",
+          "key": "gap",
+          "range": [
+            0.0,
+            0.8999999761581421
+          ],
+          "type_tag": "f 0.0 0.9",
+          "value": 0
+        },
+        {
+          "display_name": "Path Radius / Spread",
+          "group": "Element Properties",
+          "group_tag": "misc",
+          "key": "radius",
+          "range": [
+            0.5,
+            3.0
+          ],
+          "type_tag": "f 0.5 3.0",
+          "value": 1
+        }
+      ],
+      "choices": [
+        "HorizontalLine",
+        "Circle",
+        "SidedPolygon",
+        "Letter"
+      ],
+      "display_name": "Path Geometry",
+      "group": "Bars Geometry & Style",
+      "group_tag": "1_bars",
+      "key": "ShapePath",
+      "type_tag": "_child HorizontalLine Circle SidedPolygon Letter",
+      "value": "Circle"
+    },
+    {
+      "display_name": "Internal Element ID",
+      "group": "Element Properties",
+      "group_tag": "",
+      "key": "_id",
+      "type_tag": "ih",
+      "value": 1033
+    },
+    {
+      "display_name": "Pivot / Alignment",
+      "group": "General & Transform",
+      "group_tag": "0_general",
+      "key": "alignmentPosition",
+      "range": [
+        0.0,
+        1.0
+      ],
+      "type_tag": "f2 0.0 1.0",
+      "value": "0.500000 0.500000",
+      "vec2": [
+        0.5,
+        0.5
+      ]
+    },
+    {
+      "choices": [
+        "unset",
+        "start",
+        "center",
+        "end"
+      ],
+      "display_name": "Horizontal Anchor",
+      "group": "General & Transform",
+      "group_tag": "0_general",
+      "key": "anchorX",
+      "type_tag": "sel unset start center end",
+      "value": "unset"
+    },
+    {
+      "choices": [
+        "unset",
+        "start",
+        "center",
+        "end"
+      ],
+      "display_name": "Vertical Anchor",
+      "group": "General & Transform",
+      "group_tag": "0_general",
+      "key": "anchorY",
+      "type_tag": "sel unset start center end",
+      "value": "unset"
+    },
+    {
+      "display_name": "Audio Provider Slot",
+      "group": "Spectrum Source & Delay",
+      "group_tag": "2_Behavior",
+      "key": "audioProviderIndex",
+      "range": [
+        1.0,
+        4.0
+      ],
+      "type_tag": "i 1 4",
+      "value": 9
+    },
+    {
+      "choices": [
+        "Alpha",
+        "PreMulAlpha",
+        "Screen",
+        "Add",
+        "AddAlpha"
+      ],
+      "display_name": "Blend Mode",
+      "group": "General & Transform",
+      "group_tag": "0_general",
+      "key": "blendMode",
+      "type_tag": "_child Alpha PreMulAlpha Screen Add AddAlpha",
+      "value": "PreMulAlpha"
+    },
+    {
+      "display_name": "Gradient Shift",
+      "group": "Bars Geometry & Style",
+      "group_tag": "1_bars",
+      "key": "colorBlendOffset",
+      "mvar_slots": [
+        {
+          "a": 0.0,
+          "b": 0.0,
+          "mode": "Constant"
+        }
+      ],
+      "range": [
+        0.0,
+        1.0
+      ],
+      "type_tag": "mvarf 0.0 1.0",
+      "value": "Constant 0.0 0.0"
+    },
+    {
+      "choices": [
+        "None",
+        "Linear",
+        "CatmullRom",
+        "CubicBSpline"
+      ],
+      "display_name": "Curve Smoothing",
+      "group": "Bars Geometry & Style",
+      "group_tag": "1_bars",
+      "key": "curveInterpolation",
+      "type_tag": "sel None Linear CatmullRom CubicBSpline",
+      "value": "CubicBSpline"
+    },
+    {
+      "display_name": "Curve Subdivisions",
+      "group": "Bars Geometry & Style",
+      "group_tag": "1_bars",
+      "key": "curveSubdivisions",
+      "range": [
+        1.0,
+        8.0
+      ],
+      "type_tag": "i 1 8",
+      "value": 8
+    },
+    {
+      "display_name": "Reverse Bar Order",
+      "group": "Bars Geometry & Style",
+      "group_tag": "1_bars",
+      "key": "flipInput",
+      "type_tag": "b",
+      "value": true
+    },
+    {
+      "display_name": "HDR Emissive Gain",
+      "group": "Bars Geometry & Style",
+      "group_tag": "1_bars",
+      "key": "hdrIntensity",
+      "range": [
+        0.0,
+        16.0
+      ],
+      "type_tag": "f 0.00 16.00",
+      "value": 1.0
+    },
+    {
+      "display_name": "Height Scale",
+      "group": "Bars Geometry & Style",
+      "group_tag": "1_bars",
+      "key": "heightScale",
+      "range": [
+        -10.0,
+        10.0
+      ],
+      "type_tag": "f -10.0 10.0",
+      "value": 0.44999998807907104
+    },
+    {
+      "display_name": "Max Bar Height Clamp",
+      "group": "Bars Geometry & Style",
+      "group_tag": "1_bars",
+      "key": "maxHeightScale",
+      "range": [
+        0.10000000149011612,
+        1.0
+      ],
+      "type_tag": "f 0.1 1.0",
+      "value": 2.5
+    },
+    {
+      "display_name": "Audio HDR Gain",
+      "group": "Bars Geometry & Style",
+      "group_tag": "1_bars",
+      "key": "measureHdrIntensity",
+      "mvar_slots": [
+        {
+          "a": 3.180000066757202,
+          "b": 0.0,
+          "mode": "Nothing"
+        }
+      ],
+      "range": [
+        0.0,
+        8.0
+      ],
+      "type_tag": "mvarf 0.0 8.0",
+      "value": "Nothing 3.180000 0.000000"
+    },
+    {
+      "children": [
+        {
+          "choices": [
+            "Nothing",
+            "Beat",
+            "TotalTime",
+            "TotalTimeBackward",
+            "TotalTimeWhenPlaying",
+            "TotalTimeAndBeat",
+            "TrackPosition",
+            "BeatRandomShake",
+            "BeatCamShakeRotMore",
+            "BeatCamShakeRotLess",
+            "ConstantShakeRotMore",
+            "ConstantShakeRotLess",
+            "BeatTriggerAnim"
+          ],
+          "display_name": "Signal Source",
+          "group": "Element Properties",
+          "group_tag": "misc",
+          "key": "measureWhat",
+          "type_tag": "_child Nothing Beat TotalTime TotalTimeBackward TotalTimeWhenPlaying TotalTimeAndBeat TrackPosition BeatRandomShake BeatCamShakeRotMore BeatCamShakeRotLess ConstantShakeRotMore ConstantShakeRotLess BeatTriggerAnim",
+          "value": "Nothing"
+        }
+      ],
+      "display_name": "Audio Rotation",
+      "group": "General & Transform",
+      "group_tag": "0_general",
+      "key": "measureRot",
+      "type_tag": "_child",
+      "value": ""
+    },
+    {
+      "children": [
+        {
+          "choices": [
+            "Nothing",
+            "Beat",
+            "TotalTime",
+            "TotalTimeBackward",
+            "TotalTimeWhenPlaying",
+            "TotalTimeAndBeat",
+            "TrackPosition",
+            "BeatRandomShake",
+            "BeatCamShakeRotMore",
+            "BeatCamShakeRotLess",
+            "ConstantShakeRotMore",
+            "ConstantShakeRotLess",
+            "BeatTriggerAnim"
+          ],
+          "display_name": "Signal Source",
+          "group": "Element Properties",
+          "group_tag": "misc",
+          "key": "measureWhat",
+          "type_tag": "_child Nothing Beat TotalTime TotalTimeBackward TotalTimeWhenPlaying TotalTimeAndBeat TrackPosition BeatRandomShake BeatCamShakeRotMore BeatCamShakeRotLess ConstantShakeRotMore ConstantShakeRotLess BeatTriggerAnim",
+          "value": "Nothing"
+        }
+      ],
+      "display_name": "Audio Scale Modulation",
+      "group": "General & Transform",
+      "group_tag": "0_general",
+      "key": "measureScale",
+      "type_tag": "_child",
+      "value": ""
+    },
+    {
+      "display_name": "Min Bar Height Clamp",
+      "group": "Bars Geometry & Style",
+      "group_tag": "1_bars",
+      "key": "minHeightScale",
+      "range": [
+        -0.029999999329447746,
+        0.029999999329447746
+      ],
+      "type_tag": "f -0.03 0.03",
+      "value": 0.11999999731779099
+    },
+    {
+      "display_name": "Position (X, Y)",
+      "group": "General & Transform",
+      "group_tag": "0_general",
+      "key": "position",
+      "range": [
+        -1.0,
+        1.0
+      ],
+      "type_tag": "f2 -1.0 1.0",
+      "value": "0.500000 0.500000",
+      "vec2": [
+        0.5,
+        0.5
+      ]
+    },
+    {
+      "display_name": "Trail Accumulation",
+      "group": "Spectrum Source & Delay",
+      "group_tag": "2_Behavior",
+      "key": "reactionAccumulatedDelay",
+      "range": [
+        0.0,
+        9.0
+      ],
+      "type_tag": "i 0 9",
+      "value": 0
+    },
+    {
+      "display_name": "Reaction Delay (Frames)",
+      "group": "Spectrum Source & Delay",
+      "group_tag": "2_Behavior",
+      "key": "reactionDelay",
+      "range": [
+        0.0,
+        9.0
+      ],
+      "type_tag": "i 0 9",
+      "value": 0
+    },
+    {
+      "display_name": "Rotation",
+      "group": "General & Transform",
+      "group_tag": "0_general",
+      "key": "rotation",
+      "range": [
+        0.0,
+        300.0
+      ],
+      "type_tag": "f 0.0 300.0",
+      "value": 0.0
+    },
+    {
+      "display_name": "Scale (X, Y)",
+      "group": "General & Transform",
+      "group_tag": "0_general",
+      "key": "scale",
+      "range": [
+        0.0,
+        2.0
+      ],
+      "type_tag": "f2 0.0 2.0",
+      "value": "0.495000 0.495000",
+      "vec2": [
+        0.4950000047683716,
+        0.4950000047683716
+      ]
+    },
+    {
+      "display_name": "Uniform Scale",
+      "group": "General & Transform",
+      "group_tag": "0_general",
+      "key": "scaleIsUniform",
+      "type_tag": "b",
+      "value": false
+    },
+    {
+      "display_name": "Spatial Softness",
+      "group": "Spectrum Source & Delay",
+      "group_tag": "2_Behavior",
+      "key": "softness",
+      "range": [
+        0.0,
+        20.0
+      ],
+      "type_tag": "i 0 20",
+      "value": 0
+    },
+    {
+      "display_name": "Tag",
+      "group": "General & Transform",
+      "group_tag": "0_general",
+      "key": "tag",
+      "type_tag": "ptxt",
+      "value": "3"
+    },
+    {
+      "display_name": "Visible",
+      "group": "General & Transform",
+      "group_tag": "0_general",
+      "key": "visible",
+      "type_tag": "b",
+      "value": true
+    }
+  ],
+  "type": "Bars"
+}

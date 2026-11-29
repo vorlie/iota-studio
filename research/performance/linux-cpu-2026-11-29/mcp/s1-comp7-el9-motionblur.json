@@ -1,0 +1,501 @@
+{
+  "composition_index": 7,
+  "element_index": 9,
+  "name": "Spectrum & Logo + Motion Blur",
+  "properties": [
+    {
+      "children": [
+        {
+          "display_name": "Scale A / Base Weight",
+          "group": "Element Properties",
+          "group_tag": "misc",
+          "key": "A",
+          "range": [
+            0.0,
+            2.0
+          ],
+          "type_tag": "f 0.0 2.0",
+          "value": 1.2130000591278076
+        },
+        {
+          "display_name": "Param B / Speed",
+          "group": "Element Properties",
+          "group_tag": "misc",
+          "key": "B",
+          "range": [
+            0.0,
+            2.0
+          ],
+          "type_tag": "f 0.0 2.0",
+          "value": 10.0
+        },
+        {
+          "choices": [
+            "Nothing",
+            "BeatCamShakeMore",
+            "BeatCamShakeLess",
+            "BeatRandomShake",
+            "ConstantShakeMore",
+            "ConstantShake",
+            "TrackPosition"
+          ],
+          "display_name": "Signal Source",
+          "group": "Element Properties",
+          "group_tag": "misc",
+          "key": "measureWhat",
+          "type_tag": "_child Nothing BeatCamShakeMore BeatCamShakeLess BeatRandomShake ConstantShakeMore ConstantShake TrackPosition",
+          "value": "Nothing"
+        }
+      ],
+      "display_name": "Audio Position Offset",
+      "group": "General & Transform",
+      "group_tag": "0_general",
+      "key": "MeasurePos",
+      "type_tag": "_child",
+      "value": ""
+    },
+    {
+      "choices": [
+        "composition:0"
+      ],
+      "display_name": "Target / Source Texture",
+      "group": "Target & Compositing",
+      "group_tag": "1_appearance",
+      "key": "TargetImage",
+      "type_tag": "img composition:0",
+      "value": "composition:6"
+    },
+    {
+      "display_name": "Internal Element ID",
+      "group": "Element Properties",
+      "group_tag": "",
+      "key": "_id",
+      "type_tag": "ih",
+      "value": 1017
+    },
+    {
+      "display_name": "Pivot / Alignment",
+      "group": "General & Transform",
+      "group_tag": "0_general",
+      "key": "alignmentPosition",
+      "range": [
+        0.0,
+        1.0
+      ],
+      "type_tag": "f2 0.0 1.0",
+      "value": "0.500000 0.500000",
+      "vec2": [
+        0.5,
+        0.5
+      ]
+    },
+    {
+      "choices": [
+        "unset",
+        "start",
+        "center",
+        "end"
+      ],
+      "display_name": "Horizontal Anchor",
+      "group": "General & Transform",
+      "group_tag": "0_general",
+      "key": "anchorX",
+      "type_tag": "sel unset start center end",
+      "value": "unset"
+    },
+    {
+      "choices": [
+        "unset",
+        "start",
+        "center",
+        "end"
+      ],
+      "display_name": "Vertical Anchor",
+      "group": "General & Transform",
+      "group_tag": "0_general",
+      "key": "anchorY",
+      "type_tag": "sel unset start center end",
+      "value": "unset"
+    },
+    {
+      "choices": [
+        "Alpha",
+        "PreMulAlpha",
+        "Screen",
+        "Add",
+        "AddAlpha"
+      ],
+      "display_name": "Blend Mode",
+      "group": "General & Transform",
+      "group_tag": "0_general",
+      "key": "blendMode",
+      "type_tag": "_child Alpha PreMulAlpha Screen Add AddAlpha",
+      "value": "PreMulAlpha"
+    },
+    {
+      "choices": [
+        "Alpha",
+        "PreMulAlpha",
+        "Screen",
+        "Add",
+        "AddAlpha"
+      ],
+      "display_name": "Content Blend Mode",
+      "group": "Target & Compositing",
+      "group_tag": "1_appearance",
+      "key": "blendModeContent",
+      "type_tag": "_child Alpha PreMulAlpha Screen Add AddAlpha",
+      "value": "Add"
+    },
+    {
+      "display_name": "Motion Blur Strength",
+      "group": "Motion Blur & Trails",
+      "group_tag": "2_motionBlur",
+      "key": "blurAmountMultiplier",
+      "mvar_slots": [
+        {
+          "a": 0.5,
+          "b": 0.0,
+          "mode": "SoundKeys1"
+        }
+      ],
+      "range": [
+        0.0,
+        2.0
+      ],
+      "type_tag": "mvarf 0.0 2.0",
+      "value": "SoundKeys1 0.500000 0.000000"
+    },
+    {
+      "display_name": "Radial Focus Center",
+      "group": "Motion Blur & Trails",
+      "group_tag": "2_motionBlur",
+      "key": "blurCenter",
+      "range": [
+        0.0,
+        1.0
+      ],
+      "type_tag": "f2 0.00 1.00",
+      "value": "0.500000 0.500000",
+      "vec2": [
+        0.5,
+        0.5
+      ]
+    },
+    {
+      "display_name": "Shutter Samples",
+      "group": "Motion Blur & Trails",
+      "group_tag": "2_motionBlur",
+      "key": "blurSamples",
+      "range": [
+        8.0,
+        64.0
+      ],
+      "type_tag": "i 8 64",
+      "value": 64
+    },
+    {
+      "display_name": "Master Tint Color",
+      "group": "Target & Compositing",
+      "group_tag": "1_appearance",
+      "hex": "#FFFFFFFF",
+      "key": "color",
+      "type_tag": "crgb",
+      "value": -1
+    },
+    {
+      "display_name": "Manual Streak Angle",
+      "group": "Motion Blur & Trails",
+      "group_tag": "2_motionBlur",
+      "key": "manualAngle",
+      "range": [
+        0.0,
+        360.0
+      ],
+      "type_tag": "f 0.00 360.00",
+      "value": 109.33300018310547
+    },
+    {
+      "display_name": "Manual Linear Distance",
+      "group": "Motion Blur & Trails",
+      "group_tag": "2_motionBlur",
+      "key": "manualDirectional",
+      "range": [
+        0.0,
+        0.5
+      ],
+      "type_tag": "f 0.00 0.50",
+      "value": 0.29600000381469727
+    },
+    {
+      "display_name": "Manual Spin Blur",
+      "group": "Motion Blur & Trails",
+      "group_tag": "2_motionBlur",
+      "key": "manualSpin",
+      "range": [
+        -45.0,
+        45.0
+      ],
+      "type_tag": "f -45.00 45.00",
+      "value": 0.0
+    },
+    {
+      "display_name": "Manual Radial Zoom Blur",
+      "group": "Motion Blur & Trails",
+      "group_tag": "2_motionBlur",
+      "key": "manualZoom",
+      "range": [
+        -0.5,
+        0.5
+      ],
+      "type_tag": "f -0.50 0.50",
+      "value": 0.0
+    },
+    {
+      "children": [
+        {
+          "choices": [
+            "Nothing",
+            "Beat",
+            "TotalTime",
+            "TotalTimeBackward",
+            "TotalTimeWhenPlaying",
+            "TotalTimeAndBeat",
+            "TrackPosition",
+            "BeatRandomShake",
+            "BeatCamShakeRotMore",
+            "BeatCamShakeRotLess",
+            "ConstantShakeRotMore",
+            "ConstantShakeRotLess",
+            "BeatTriggerAnim"
+          ],
+          "display_name": "Signal Source",
+          "group": "Element Properties",
+          "group_tag": "misc",
+          "key": "measureWhat",
+          "type_tag": "_child Nothing Beat TotalTime TotalTimeBackward TotalTimeWhenPlaying TotalTimeAndBeat TrackPosition BeatRandomShake BeatCamShakeRotMore BeatCamShakeRotLess ConstantShakeRotMore ConstantShakeRotLess BeatTriggerAnim",
+          "value": "Nothing"
+        }
+      ],
+      "display_name": "Audio Rotation",
+      "group": "General & Transform",
+      "group_tag": "0_general",
+      "key": "measureRot",
+      "type_tag": "_child",
+      "value": ""
+    },
+    {
+      "children": [
+        {
+          "display_name": "Scale A / Base Weight",
+          "group": "Element Properties",
+          "group_tag": "",
+          "key": "A",
+          "range": [
+            -2.0,
+            2.0
+          ],
+          "type_tag": "f -2.0 2.0",
+          "value": 0.5
+        },
+        {
+          "display_name": "Param B / Speed",
+          "group": "Element Properties",
+          "group_tag": "",
+          "key": "B",
+          "range": [
+            -2.0,
+            2.0
+          ],
+          "type_tag": "f -2.0 2.0",
+          "value": 0.5
+        },
+        {
+          "choices": [
+            "Nothing",
+            "Beat",
+            "TotalTime",
+            "TotalTimeBackward",
+            "TotalTimeWhenPlaying",
+            "TotalTimeAndBeat",
+            "TrackPosition",
+            "BeatRandomShake",
+            "BeatCamShakeRotMore",
+            "BeatCamShakeRotLess",
+            "ConstantShakeRotMore",
+            "ConstantShakeRotLess",
+            "BeatTriggerAnim"
+          ],
+          "display_name": "Signal Source",
+          "group": "Element Properties",
+          "group_tag": "misc",
+          "key": "measureWhat",
+          "type_tag": "_child Nothing Beat TotalTime TotalTimeBackward TotalTimeWhenPlaying TotalTimeAndBeat TrackPosition BeatRandomShake BeatCamShakeRotMore BeatCamShakeRotLess ConstantShakeRotMore ConstantShakeRotLess BeatTriggerAnim",
+          "value": "Nothing"
+        }
+      ],
+      "display_name": "Audio Scale Modulation",
+      "group": "General & Transform",
+      "group_tag": "0_general",
+      "key": "measureScale",
+      "type_tag": "_child",
+      "value": ""
+    },
+    {
+      "choices": [
+        "EffectTransform",
+        "Manual",
+        "Temporal",
+        "Hybrid"
+      ],
+      "display_name": "Motion Blur Mode",
+      "group": "Motion Blur & Trails",
+      "group_tag": "2_motionBlur",
+      "key": "motionSource",
+      "type_tag": "_child EffectTransform Manual Temporal Hybrid",
+      "value": "Hybrid"
+    },
+    {
+      "display_name": "Position (X, Y)",
+      "group": "General & Transform",
+      "group_tag": "0_general",
+      "key": "position",
+      "range": [
+        -1.0,
+        1.0
+      ],
+      "type_tag": "f2 -1.0 1.0",
+      "value": "0.500000 0.500000",
+      "vec2": [
+        0.5,
+        0.5
+      ]
+    },
+    {
+      "display_name": "Center-Relative Motion",
+      "group": "Motion Blur & Trails",
+      "group_tag": "2_motionBlur",
+      "key": "relativeMotionMode",
+      "type_tag": "b",
+      "value": true
+    },
+    {
+      "display_name": "Rotation",
+      "group": "General & Transform",
+      "group_tag": "0_general",
+      "key": "rotation",
+      "range": [
+        0.0,
+        300.0
+      ],
+      "type_tag": "f 0.0 300.0",
+      "value": 0
+    },
+    {
+      "display_name": "Scale (X, Y)",
+      "group": "General & Transform",
+      "group_tag": "0_general",
+      "key": "scale",
+      "range": [
+        0.0,
+        2.0
+      ],
+      "type_tag": "f2 0.0 2.0",
+      "value": "1.000000 1.000000",
+      "vec2": [
+        1.0,
+        1.0
+      ]
+    },
+    {
+      "display_name": "Uniform Scale",
+      "group": "General & Transform",
+      "group_tag": "0_general",
+      "key": "scaleIsUniform",
+      "type_tag": "b",
+      "value": false
+    },
+    {
+      "display_name": "Overlay Unblurred Source",
+      "group": "Target & Compositing",
+      "group_tag": "1_appearance",
+      "key": "showUnblurredContent",
+      "type_tag": "b",
+      "value": false
+    },
+    {
+      "display_name": "Draw Unblurred Underneath",
+      "group": "Target & Compositing",
+      "group_tag": "1_appearance",
+      "key": "showUnblurredContentUnder",
+      "type_tag": "b",
+      "value": false
+    },
+    {
+      "display_name": "Shutter Angle",
+      "group": "Motion Blur & Trails",
+      "group_tag": "2_motionBlur",
+      "key": "shutterAngle",
+      "range": [
+        0.0,
+        720.0
+      ],
+      "type_tag": "f 0.00 720.00",
+      "value": 469.3340148925781
+    },
+    {
+      "display_name": "Shutter Phase",
+      "group": "Motion Blur & Trails",
+      "group_tag": "2_motionBlur",
+      "key": "shutterPhase",
+      "range": [
+        -0.5,
+        0.5
+      ],
+      "type_tag": "f -0.50 0.50",
+      "value": 0.5
+    },
+    {
+      "display_name": "Tag",
+      "group": "General & Transform",
+      "group_tag": "0_general",
+      "key": "tag",
+      "type_tag": "ptxt",
+      "value": "Trzęsienia Skaczących Króliczych Uszu I Loga"
+    },
+    {
+      "choices": [
+        "Mix",
+        "Lighten",
+        "Screen"
+      ],
+      "display_name": "Temporal Trail Blend",
+      "group": "Motion Blur & Trails",
+      "group_tag": "2_motionBlur",
+      "key": "trailBlend",
+      "type_tag": "sel Mix Lighten Screen",
+      "value": "Mix"
+    },
+    {
+      "display_name": "Temporal Trail Decay",
+      "group": "Motion Blur & Trails",
+      "group_tag": "2_motionBlur",
+      "key": "trailDecayMs",
+      "range": [
+        10.0,
+        1000.0
+      ],
+      "type_tag": "f 10.00 1000.00",
+      "value": 60.0
+    },
+    {
+      "display_name": "Visible",
+      "group": "General & Transform",
+      "group_tag": "0_general",
+      "key": "visible",
+      "type_tag": "b",
+      "value": true
+    }
+  ],
+  "type": "MotionBlurEffect"
+}

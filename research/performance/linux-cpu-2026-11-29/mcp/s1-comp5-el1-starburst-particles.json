@@ -1,0 +1,1451 @@
+{
+  "composition_index": 5,
+  "element_index": 1,
+  "name": "Starburst Particles",
+  "properties": [
+    {
+      "display_name": "Start Color",
+      "group": "Shape, Size & Color",
+      "group_tag": "appearance",
+      "key": "ColorFrom",
+      "type_tag": "chsla4f",
+      "value": "0.000000 0.000000 1.000000 1.000000"
+    },
+    {
+      "display_name": "Mid-Life Color",
+      "group": "Shape, Size & Color",
+      "group_tag": "appearance",
+      "key": "ColorMid",
+      "type_tag": "chsla4f",
+      "value": "0.000000 0.000000 1.000000 1.000000"
+    },
+    {
+      "display_name": "End Color",
+      "group": "Shape, Size & Color",
+      "group_tag": "appearance",
+      "key": "ColorTo",
+      "type_tag": "chsla4f",
+      "value": "0.000000 0.000000 1.000000 1.000000"
+    },
+    {
+      "display_name": "Max Particle Count",
+      "group": "Emitter & Simulation",
+      "group_tag": "1_overall",
+      "key": "CountLimit",
+      "range": [
+        1.0,
+        50000.0
+      ],
+      "type_tag": "i 1 50000",
+      "value": 579
+    },
+    {
+      "choices": [
+        "None",
+        "Vortex",
+        "Attract",
+        "Repel",
+        "TurbulentVortex"
+      ],
+      "display_name": "Force Field Type",
+      "group": "Emitter & Simulation",
+      "group_tag": "1_overall",
+      "key": "ForceField",
+      "type_tag": "_child None Vortex Attract Repel TurbulentVortex",
+      "value": "None"
+    },
+    {
+      "children": [
+        {
+          "display_name": "Scale A / Base Weight",
+          "group": "Element Properties",
+          "group_tag": "misc",
+          "key": "A",
+          "range": [
+            0.0,
+            1.0
+          ],
+          "type_tag": "f 0.0 1.0",
+          "value": 10.0
+        },
+        {
+          "display_name": "Param B / Speed",
+          "group": "Element Properties",
+          "group_tag": "misc",
+          "key": "B",
+          "range": [
+            0.0,
+            1.0
+          ],
+          "type_tag": "f 0.0 1.0",
+          "value": 10.0
+        },
+        {
+          "choices": [
+            "Nothing",
+            "Beat",
+            "TotalTime",
+            "TotalTimeBackward",
+            "TotalTimeWhenPlaying",
+            "TotalTimeAndBeat",
+            "TrackPosition",
+            "BeatRandomShake",
+            "BeatCamShakeRotMore",
+            "BeatCamShakeRotLess",
+            "ConstantShakeRotMore",
+            "ConstantShakeRotLess",
+            "BeatTriggerAnim",
+            "SoundKeys1",
+            "SoundKeys2",
+            "SoundKeys3",
+            "SoundKeysShake1",
+            "SoundKeysShake2",
+            "SoundKeysShake3"
+          ],
+          "display_name": "Signal Source",
+          "group": "Element Properties",
+          "group_tag": "misc",
+          "key": "measureWhat",
+          "type_tag": "_child Nothing Beat TotalTime TotalTimeBackward TotalTimeWhenPlaying TotalTimeAndBeat TrackPosition BeatRandomShake BeatCamShakeRotMore BeatCamShakeRotLess ConstantShakeRotMore ConstantShakeRotLess BeatTriggerAnim SoundKeys1 SoundKeys2 SoundKeys3 SoundKeysShake1 SoundKeysShake2 SoundKeysShake3",
+          "value": "Nothing"
+        }
+      ],
+      "display_name": "Audio Speed Multiplier",
+      "group": "Motion, Physics & Collision",
+      "group_tag": "behaviour",
+      "key": "MeasureOverallSpeed",
+      "type_tag": "_child",
+      "value": ""
+    },
+    {
+      "children": [
+        {
+          "choices": [
+            "Nothing",
+            "BeatCamShakeMore",
+            "BeatCamShakeLess",
+            "BeatRandomShake",
+            "ConstantShakeMore",
+            "ConstantShake",
+            "TrackPosition",
+            "SoundKeys1",
+            "SoundKeys2",
+            "SoundKeys3",
+            "SoundKeysShake1",
+            "SoundKeysShake2",
+            "SoundKeysShake3"
+          ],
+          "display_name": "Signal Source",
+          "group": "Element Properties",
+          "group_tag": "misc",
+          "key": "measureWhat",
+          "type_tag": "_child Nothing BeatCamShakeMore BeatCamShakeLess BeatRandomShake ConstantShakeMore ConstantShake TrackPosition SoundKeys1 SoundKeys2 SoundKeys3 SoundKeysShake1 SoundKeysShake2 SoundKeysShake3",
+          "value": "Nothing"
+        }
+      ],
+      "display_name": "Audio Position Offset",
+      "group": "General & Transform",
+      "group_tag": "0_general",
+      "key": "MeasurePos",
+      "type_tag": "_child",
+      "value": ""
+    },
+    {
+      "children": [
+        {
+          "display_name": "Randomize Velocity Direction",
+          "group": "Element Properties",
+          "group_tag": "",
+          "key": "useRandomVectorInstead",
+          "type_tag": "b",
+          "value": false
+        },
+        {
+          "display_name": "Emission Angle",
+          "group": "Element Properties",
+          "group_tag": "",
+          "key": "vectorAngle",
+          "range": [
+            0.0,
+            360.0
+          ],
+          "type_tag": "f 0.0 360.0",
+          "value": 270.0
+        },
+        {
+          "display_name": "Depth Launch Tilt (Z)",
+          "group": "Element Properties",
+          "group_tag": "",
+          "key": "vectorAngleZ",
+          "range": [
+            -1.0,
+            1.0
+          ],
+          "type_tag": "f -1.0 1.0",
+          "value": 0.0
+        },
+        {
+          "display_name": "Outward from Center",
+          "group": "Element Properties",
+          "group_tag": "",
+          "key": "vectorRelativeToCenter",
+          "type_tag": "b",
+          "value": true
+        }
+      ],
+      "choices": [
+        "HorizontalLine",
+        "Rectangle",
+        "Point",
+        "Box3D",
+        "Sphere",
+        "Ring",
+        "Grid",
+        "LayerMask"
+      ],
+      "display_name": "Emitter Shape",
+      "group": "Emitter & Simulation",
+      "group_tag": "1_overall",
+      "key": "SpawnArea",
+      "type_tag": "_child HorizontalLine Rectangle Point Box3D Sphere Ring Grid LayerMask",
+      "value": "Box3D"
+    },
+    {
+      "display_name": "Initial Speed",
+      "group": "Motion, Physics & Collision",
+      "group_tag": "behaviour",
+      "key": "Speed",
+      "range": [
+        -500.0,
+        500.0
+      ],
+      "type_tag": "f -500.00 500.00",
+      "value": 142.98500061035156
+    },
+    {
+      "display_name": "Internal Element ID",
+      "group": "Element Properties",
+      "group_tag": "",
+      "key": "_id",
+      "type_tag": "ih",
+      "value": 1040
+    },
+    {
+      "display_name": "Air Drag / Resistance",
+      "group": "Motion, Physics & Collision",
+      "group_tag": "behaviour",
+      "key": "airResistance",
+      "range": [
+        0.0,
+        10.0
+      ],
+      "type_tag": "f 0.00 10.00",
+      "value": 0.06
+    },
+    {
+      "display_name": "Pivot / Alignment",
+      "group": "General & Transform",
+      "group_tag": "0_general",
+      "key": "alignmentPosition",
+      "range": [
+        0.0,
+        1.0
+      ],
+      "type_tag": "f2 0.00 1.00",
+      "value": "0.500000 0.500000",
+      "vec2": [
+        0.5,
+        0.5
+      ]
+    },
+    {
+      "choices": [
+        "unset",
+        "start",
+        "center",
+        "end"
+      ],
+      "display_name": "Horizontal Anchor",
+      "group": "General & Transform",
+      "group_tag": "0_general",
+      "key": "anchorX",
+      "type_tag": "sel unset start center end",
+      "value": "unset"
+    },
+    {
+      "choices": [
+        "unset",
+        "start",
+        "center",
+        "end"
+      ],
+      "display_name": "Vertical Anchor",
+      "group": "General & Transform",
+      "group_tag": "0_general",
+      "key": "anchorY",
+      "type_tag": "sel unset start center end",
+      "value": "unset"
+    },
+    {
+      "display_name": "Aux Burst Count",
+      "group": "Auxiliary Sub-Particles",
+      "group_tag": "5_auxSystem",
+      "key": "auxBurstCount",
+      "range": [
+        1.0,
+        24.0
+      ],
+      "type_tag": "i 1 24",
+      "value": 3
+    },
+    {
+      "display_name": "Aux Tint Color",
+      "group": "Auxiliary Sub-Particles",
+      "group_tag": "5_auxSystem",
+      "key": "auxColor",
+      "type_tag": "chsla4f",
+      "value": "0.000000 0.000000 1.000000 1.000000"
+    },
+    {
+      "display_name": "Aux Inherit Parent Color",
+      "group": "Auxiliary Sub-Particles",
+      "group_tag": "5_auxSystem",
+      "key": "auxColorFromMain",
+      "range": [
+        0.0,
+        1.0
+      ],
+      "type_tag": "f 0.00 1.00",
+      "value": 0.75
+    },
+    {
+      "choices": [
+        "Off",
+        "Continuously",
+        "AtBounce",
+        "AtDeath"
+      ],
+      "display_name": "Aux Spawn Mode",
+      "group": "Auxiliary Sub-Particles",
+      "group_tag": "5_auxSystem",
+      "key": "auxEmitMode",
+      "type_tag": "sel Off Continuously AtBounce AtDeath",
+      "value": "Off"
+    },
+    {
+      "display_name": "Aux Lifetime",
+      "group": "Auxiliary Sub-Particles",
+      "group_tag": "5_auxSystem",
+      "key": "auxLifetime",
+      "range": [
+        0.05000000074505806,
+        5.0
+      ],
+      "type_tag": "f 0.05 5.00",
+      "value": 0.6000000238418579
+    },
+    {
+      "display_name": "Aux Opacity",
+      "group": "Auxiliary Sub-Particles",
+      "group_tag": "5_auxSystem",
+      "key": "auxOpacity",
+      "range": [
+        0.0,
+        1.0
+      ],
+      "type_tag": "f 0.00 1.00",
+      "value": 0.6499999761581421
+    },
+    {
+      "display_name": "Aux Continuous Rate",
+      "group": "Auxiliary Sub-Particles",
+      "group_tag": "5_auxSystem",
+      "key": "auxParticlesPerSec",
+      "range": [
+        0.0,
+        60.0
+      ],
+      "type_tag": "f 0.00 60.00",
+      "value": 60.0
+    },
+    {
+      "display_name": "Aux Size Scale",
+      "group": "Auxiliary Sub-Particles",
+      "group_tag": "5_auxSystem",
+      "key": "auxSizeScale",
+      "range": [
+        0.10000000149011612,
+        3.0
+      ],
+      "type_tag": "f 0.10 3.00",
+      "value": 0.44999998807907104
+    },
+    {
+      "display_name": "Aux Velocity Inherit",
+      "group": "Auxiliary Sub-Particles",
+      "group_tag": "5_auxSystem",
+      "key": "auxVelocityScale",
+      "range": [
+        0.0,
+        1.0
+      ],
+      "type_tag": "f 0.00 1.00",
+      "value": 0.07999999821186066
+    },
+    {
+      "choices": [
+        "Alpha",
+        "PreMulAlpha",
+        "Screen",
+        "Add",
+        "AddAlpha"
+      ],
+      "display_name": "Blend Mode",
+      "group": "General & Transform",
+      "group_tag": "0_general",
+      "key": "blendMode",
+      "type_tag": "_child Alpha PreMulAlpha Screen Add AddAlpha",
+      "value": "Add"
+    },
+    {
+      "display_name": "Enable Floor Bounce",
+      "group": "Motion, Physics & Collision",
+      "group_tag": "behaviour",
+      "key": "bounceEnabled",
+      "type_tag": "b",
+      "value": false
+    },
+    {
+      "display_name": "Floor Position (Y)",
+      "group": "Motion, Physics & Collision",
+      "group_tag": "behaviour",
+      "key": "bounceFloorY",
+      "range": [
+        0.0,
+        1.2000000476837158
+      ],
+      "type_tag": "f 0.00 1.20",
+      "value": 0.8999999761581421
+    },
+    {
+      "display_name": "Bounce Surface Drag",
+      "group": "Motion, Physics & Collision",
+      "group_tag": "behaviour",
+      "key": "bounceFriction",
+      "range": [
+        0.0,
+        1.0
+      ],
+      "type_tag": "f 0.00 1.00",
+      "value": 0.20000000298023224
+    },
+    {
+      "display_name": "Bounce Elasticity",
+      "group": "Motion, Physics & Collision",
+      "group_tag": "behaviour",
+      "key": "bounceRestitution",
+      "range": [
+        0.0,
+        1.0
+      ],
+      "type_tag": "f 0.00 1.00",
+      "value": 0.6000000238418579
+    },
+    {
+      "display_name": "Enable 3D Orbit Camera",
+      "group": "3D Camera & Depth of Field",
+      "group_tag": "6_cameraDof",
+      "key": "camera3DEnabled",
+      "type_tag": "b",
+      "value": true
+    },
+    {
+      "display_name": "3D Camera Distance",
+      "group": "3D Camera & Depth of Field",
+      "group_tag": "6_cameraDof",
+      "key": "cameraDistance",
+      "range": [
+        80.0,
+        5000.0
+      ],
+      "type_tag": "f 80.0 5000.0",
+      "value": 1658.8060302734375
+    },
+    {
+      "display_name": "Camera Orbit Pitch",
+      "group": "3D Camera & Depth of Field",
+      "group_tag": "6_cameraDof",
+      "key": "cameraOrbitPitch",
+      "range": [
+        -85.0,
+        85.0
+      ],
+      "type_tag": "f -85.00 85.00",
+      "value": 0.0
+    },
+    {
+      "display_name": "Camera Orbit Yaw",
+      "group": "3D Camera & Depth of Field",
+      "group_tag": "6_cameraDof",
+      "key": "cameraOrbitYaw",
+      "range": [
+        -180.0,
+        180.0
+      ],
+      "type_tag": "f -180.00 180.00",
+      "value": 0.0
+    },
+    {
+      "display_name": "Master Particle Tint",
+      "group": "Emitter & Simulation",
+      "group_tag": "1_overall",
+      "hex": "#FFFFFFFF",
+      "key": "color",
+      "type_tag": "crgba",
+      "value": -1
+    },
+    {
+      "display_name": "Random Hue Variation",
+      "group": "Shape, Size & Color",
+      "group_tag": "appearance",
+      "key": "colorRandomHue",
+      "range": [
+        0.0,
+        1.0
+      ],
+      "type_tag": "f 0.00 1.00",
+      "value": 0.0
+    },
+    {
+      "choices": [
+        "internalres:particle_blur01",
+        "internalres:particle_circle_blur4",
+        "internalres:particle_circle_w_a_64",
+        "internalres:particle_sharp",
+        "composition:0"
+      ],
+      "display_name": "Particle Sprite Texture",
+      "group": "Shape, Size & Color",
+      "group_tag": "appearance",
+      "key": "customImage",
+      "type_tag": "pimg internalres:particle_blur01 internalres:particle_circle_blur4 internalres:particle_circle_w_a_64 internalres:particle_sharp composition:0",
+      "value": "local:star6_spiky_glow.png"
+    },
+    {
+      "display_name": "3D Cone Spread",
+      "group": "Motion, Physics & Collision",
+      "group_tag": "behaviour",
+      "key": "directionSpread",
+      "range": [
+        0.0,
+        180.0
+      ],
+      "type_tag": "f 0.00 180.00",
+      "value": 22.0
+    },
+    {
+      "display_name": "DoF Aperture",
+      "group": "3D Camera & Depth of Field",
+      "group_tag": "6_cameraDof",
+      "key": "dofAperture",
+      "range": [
+        0.0,
+        2.0
+      ],
+      "type_tag": "f 0.00 2.00",
+      "value": 0.3499999940395355
+    },
+    {
+      "display_name": "Enable Depth of Field",
+      "group": "3D Camera & Depth of Field",
+      "group_tag": "6_cameraDof",
+      "key": "dofEnabled",
+      "type_tag": "b",
+      "value": false
+    },
+    {
+      "display_name": "DoF Focus Distance",
+      "group": "3D Camera & Depth of Field",
+      "group_tag": "6_cameraDof",
+      "key": "dofFocusDist",
+      "range": [
+        40.0,
+        5000.0
+      ],
+      "type_tag": "f 40.0 5000.0",
+      "value": 268.50299072265625
+    },
+    {
+      "display_name": "DoF Max Blur Cap",
+      "group": "3D Camera & Depth of Field",
+      "group_tag": "6_cameraDof",
+      "key": "dofMaxBlur",
+      "range": [
+        0.0,
+        1.0
+      ],
+      "type_tag": "f 0.00 1.00",
+      "value": 1.0
+    },
+    {
+      "choices": [
+        "composition:0"
+      ],
+      "display_name": "Mask Emitter Layer",
+      "group": "Emitter & Simulation",
+      "group_tag": "1_overall",
+      "key": "emitterLayer",
+      "type_tag": "img composition:0",
+      "value": ""
+    },
+    {
+      "display_name": "Emitter Depth (Z)",
+      "group": "Emitter & Simulation",
+      "group_tag": "1_overall",
+      "key": "emitterSizeZ",
+      "range": [
+        0.0,
+        4000.0
+      ],
+      "type_tag": "f 0.0 4000.0",
+      "value": 1000.0
+    },
+    {
+      "display_name": "Death Size Scale",
+      "group": "Shape, Size & Color",
+      "group_tag": "appearance",
+      "key": "endSize",
+      "range": [
+        0.0,
+        20.0
+      ],
+      "type_tag": "f 0.00 20.00",
+      "value": 0.0
+    },
+    {
+      "display_name": "End Size Randomness",
+      "group": "Shape, Size & Color",
+      "group_tag": "appearance",
+      "key": "endSizeRandom",
+      "range": [
+        0.0,
+        20.0
+      ],
+      "type_tag": "f 0.00 20.00",
+      "value": 0.0
+    },
+    {
+      "display_name": "Z-Depth Size Boost",
+      "group": "Shape, Size & Color",
+      "group_tag": "appearance",
+      "key": "endSizeZFactor",
+      "range": [
+        0.0,
+        40.0
+      ],
+      "type_tag": "f 0.00 40.00",
+      "value": 0.0
+    },
+    {
+      "display_name": "Fade In / Out Fraction",
+      "group": "Shape, Size & Color",
+      "group_tag": "appearance",
+      "key": "fadeInAndOutTime",
+      "range": [
+        0.0,
+        0.5
+      ],
+      "type_tag": "f 0.00 0.50",
+      "value": 0.375
+    },
+    {
+      "display_name": "Mid-Life / Fade Size",
+      "group": "Shape, Size & Color",
+      "group_tag": "appearance",
+      "key": "fadeInSize",
+      "range": [
+        0.0,
+        20.0
+      ],
+      "type_tag": "f 0.00 20.00",
+      "value": 1.0
+    },
+    {
+      "display_name": "Shape Edge Feather",
+      "group": "Shape, Size & Color",
+      "group_tag": "appearance",
+      "key": "feather",
+      "range": [
+        0.0,
+        1.0
+      ],
+      "type_tag": "f 0.00 1.00",
+      "value": 0.8
+    },
+    {
+      "display_name": "Force Field Radius",
+      "group": "Motion, Physics & Collision",
+      "group_tag": "behaviour",
+      "key": "forceFieldRadius",
+      "range": [
+        20.0,
+        2000.0
+      ],
+      "type_tag": "f 20.00 2000.00",
+      "value": 400.0
+    },
+    {
+      "display_name": "Force Field Strength",
+      "group": "Motion, Physics & Collision",
+      "group_tag": "behaviour",
+      "key": "forceFieldStrength",
+      "range": [
+        -500.0,
+        500.0
+      ],
+      "type_tag": "f -500.00 500.00",
+      "value": 60.0
+    },
+    {
+      "display_name": "Glow Halo Feather",
+      "group": "Shape, Size & Color",
+      "group_tag": "appearance",
+      "key": "glowFeather",
+      "range": [
+        0.0,
+        1.0
+      ],
+      "type_tag": "f 0.00 1.00",
+      "value": 1.0
+    },
+    {
+      "display_name": "Glow Halo Opacity",
+      "group": "Shape, Size & Color",
+      "group_tag": "appearance",
+      "key": "glowOpacity",
+      "range": [
+        0.0,
+        1.0
+      ],
+      "type_tag": "f 0.00 1.00",
+      "value": 0.42
+    },
+    {
+      "display_name": "Glow Halo Size",
+      "group": "Shape, Size & Color",
+      "group_tag": "appearance",
+      "key": "glowSize",
+      "range": [
+        1.0,
+        6.0
+      ],
+      "type_tag": "f 1.00 6.00",
+      "value": 3.609999895095825
+    },
+    {
+      "display_name": "Gravity (X, Y)",
+      "group": "Motion, Physics & Collision",
+      "group_tag": "behaviour",
+      "key": "gravity",
+      "range": [
+        -500.0,
+        500.0
+      ],
+      "type_tag": "f2 -500.00 500.00",
+      "value": "0.000000 0.000000",
+      "vec2": [
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "display_name": "Gravity Z",
+      "group": "Motion, Physics & Collision",
+      "group_tag": "behaviour",
+      "key": "gravityZ",
+      "range": [
+        -500.0,
+        500.0
+      ],
+      "type_tag": "f -500.00 500.00",
+      "value": 0.0
+    },
+    {
+      "display_name": "HDR Emissive Gain",
+      "group": "Shape, Size & Color",
+      "group_tag": "appearance",
+      "key": "hdrIntensity",
+      "range": [
+        0.0,
+        16.0
+      ],
+      "type_tag": "f 0.00 16.00",
+      "value": 1.0
+    },
+    {
+      "display_name": "Randomize Initial Rotation",
+      "group": "Shape, Size & Color",
+      "group_tag": "appearance",
+      "key": "initialRotationRandom",
+      "type_tag": "b",
+      "value": false
+    },
+    {
+      "display_name": "Particle Lifetime",
+      "group": "Motion, Physics & Collision",
+      "group_tag": "behaviour",
+      "key": "lifetime",
+      "range": [
+        0.05000000074505806,
+        20.0
+      ],
+      "type_tag": "f 0.05 20.00",
+      "value": 8.5
+    },
+    {
+      "display_name": "Lifetime Randomness",
+      "group": "Motion, Physics & Collision",
+      "group_tag": "behaviour",
+      "key": "lifetimeRandom",
+      "range": [
+        0.0,
+        0.949999988079071
+      ],
+      "type_tag": "f 0.00 0.95",
+      "value": 0.75
+    },
+    {
+      "display_name": "Audio Emission Multiplier",
+      "group": "Emitter & Simulation",
+      "group_tag": "1_overall",
+      "key": "measureEmitRate",
+      "mvar_slots": [
+        {
+          "a": 1.0,
+          "b": 0.0,
+          "mode": "Constant"
+        },
+        {
+          "a": 1.2369999885559082,
+          "b": 0.0,
+          "mode": "SoundKeys1"
+        }
+      ],
+      "range": [
+        0.0,
+        5.0
+      ],
+      "type_tag": "mvarf 0.0 5.0",
+      "value": "Constant 1.000000 0.000000;SoundKeys1 1.237000 0.000000"
+    },
+    {
+      "display_name": "Audio HDR Gain",
+      "group": "Shape, Size & Color",
+      "group_tag": "appearance",
+      "key": "measureHdrIntensity",
+      "mvar_slots": [
+        {
+          "a": 1.0,
+          "b": 0.0,
+          "mode": "Nothing"
+        }
+      ],
+      "range": [
+        0.0,
+        8.0
+      ],
+      "type_tag": "mvarf 0.0 8.0",
+      "value": "Nothing 1.000000 0.000000"
+    },
+    {
+      "display_name": "Physics Time Factor",
+      "group": "Motion, Physics & Collision",
+      "group_tag": "behaviour",
+      "key": "measurePhysicsTime",
+      "mvar_slots": [
+        {
+          "a": 0.4099999964237213,
+          "b": 0.0,
+          "mode": "Constant"
+        },
+        {
+          "a": 9.0,
+          "b": 0.0,
+          "mode": "SoundKeys1"
+        }
+      ],
+      "range": [
+        0.0,
+        25.0
+      ],
+      "type_tag": "mvarf 0.0 25.0",
+      "value": "Constant 0.410000 0.000000;SoundKeys1 9.000000 0.000000"
+    },
+    {
+      "children": [
+        {
+          "choices": [
+            "Nothing",
+            "Beat",
+            "TotalTime",
+            "TotalTimeBackward",
+            "TotalTimeWhenPlaying",
+            "TotalTimeAndBeat",
+            "TrackPosition",
+            "BeatRandomShake",
+            "BeatCamShakeRotMore",
+            "BeatCamShakeRotLess",
+            "ConstantShakeRotMore",
+            "ConstantShakeRotLess",
+            "BeatTriggerAnim",
+            "SoundKeys1",
+            "SoundKeys2",
+            "SoundKeys3",
+            "SoundKeysShake1",
+            "SoundKeysShake2",
+            "SoundKeysShake3"
+          ],
+          "display_name": "Signal Source",
+          "group": "Element Properties",
+          "group_tag": "misc",
+          "key": "measureWhat",
+          "type_tag": "_child Nothing Beat TotalTime TotalTimeBackward TotalTimeWhenPlaying TotalTimeAndBeat TrackPosition BeatRandomShake BeatCamShakeRotMore BeatCamShakeRotLess ConstantShakeRotMore ConstantShakeRotLess BeatTriggerAnim SoundKeys1 SoundKeys2 SoundKeys3 SoundKeysShake1 SoundKeysShake2 SoundKeysShake3",
+          "value": "Nothing"
+        }
+      ],
+      "display_name": "Audio Scale Modulation",
+      "group": "General & Transform",
+      "group_tag": "0_general",
+      "key": "measureScale",
+      "type_tag": "_child",
+      "value": ""
+    },
+    {
+      "display_name": "Mirror Emitter X",
+      "group": "Emitter & Simulation",
+      "group_tag": "1_overall",
+      "key": "mirrorX",
+      "type_tag": "b",
+      "value": true
+    },
+    {
+      "display_name": "Mirror Emitter Y",
+      "group": "Emitter & Simulation",
+      "group_tag": "1_overall",
+      "key": "mirrorY",
+      "type_tag": "b",
+      "value": false
+    },
+    {
+      "display_name": "Near-Camera Fade Dist",
+      "group": "Shape, Size & Color",
+      "group_tag": "appearance",
+      "key": "nearCameraFadeOutDistance",
+      "range": [
+        0.0,
+        500.0
+      ],
+      "type_tag": "f 0.00 500.00",
+      "value": 35.0
+    },
+    {
+      "choices": [
+        "FadeInOut",
+        "Linear",
+        "EaseOut",
+        "EaseIn",
+        "Pulse",
+        "Constant",
+        "HoldFadeOut"
+      ],
+      "display_name": "Opacity Curve Over Life",
+      "group": "Shape, Size & Color",
+      "group_tag": "appearance",
+      "key": "opacityOverLife",
+      "type_tag": "sel FadeInOut Linear EaseOut EaseIn Pulse Constant HoldFadeOut",
+      "value": "Constant"
+    },
+    {
+      "display_name": "Opacity Randomness",
+      "group": "Shape, Size & Color",
+      "group_tag": "appearance",
+      "key": "opacityRandom",
+      "range": [
+        0.0,
+        1.0
+      ],
+      "type_tag": "f 0.00 1.00",
+      "value": 0.35
+    },
+    {
+      "display_name": "Orbital Spin Amplitude",
+      "group": "Motion, Physics & Collision",
+      "group_tag": "behaviour",
+      "key": "orbitalSpinAmp",
+      "range": [
+        0.0,
+        200.0
+      ],
+      "type_tag": "f 0.00 200.00",
+      "value": 20.0
+    },
+    {
+      "display_name": "Orbital Spin Fade-In",
+      "group": "Motion, Physics & Collision",
+      "group_tag": "behaviour",
+      "key": "orbitalSpinFadeIn",
+      "range": [
+        0.0,
+        5.0
+      ],
+      "type_tag": "f 0.00 5.00",
+      "value": 1.0
+    },
+    {
+      "display_name": "Orbital Spin Frequency",
+      "group": "Motion, Physics & Collision",
+      "group_tag": "behaviour",
+      "key": "orbitalSpinFreq",
+      "range": [
+        0.0,
+        10.0
+      ],
+      "type_tag": "f 0.00 10.00",
+      "value": 0.5
+    },
+    {
+      "display_name": "Global Particle Scale",
+      "group": "Shape, Size & Color",
+      "group_tag": "appearance",
+      "key": "particleScale",
+      "range": [
+        0.25,
+        16.0
+      ],
+      "type_tag": "f 0.25 16.00",
+      "value": 1.3240000009536743
+    },
+    {
+      "choices": [
+        "Sprite",
+        "Sphere",
+        "GlowSphere",
+        "Star",
+        "BokehRing",
+        "Streaklet"
+      ],
+      "display_name": "Particle Shader Shape",
+      "group": "Shape, Size & Color",
+      "group_tag": "appearance",
+      "key": "particleShape",
+      "type_tag": "sel Sprite Sphere GlowSphere Star BokehRing Streaklet",
+      "value": "Sprite"
+    },
+    {
+      "display_name": "Emission Rate",
+      "group": "Emitter & Simulation",
+      "group_tag": "1_overall",
+      "key": "particlesPerSec",
+      "range": [
+        0.0,
+        5000.0
+      ],
+      "type_tag": "f 0.00 5000.00",
+      "value": 80.0
+    },
+    {
+      "display_name": "Perspective Depth (3D)",
+      "group": "Emitter & Simulation",
+      "group_tag": "1_overall",
+      "key": "perspectiveDepth",
+      "range": [
+        0.0,
+        1000.0
+      ],
+      "type_tag": "f 0.00 1000.00",
+      "value": 0.0
+    },
+    {
+      "display_name": "Camera Field of View",
+      "group": "Emitter & Simulation",
+      "group_tag": "1_overall",
+      "key": "perspectiveFov",
+      "range": [
+        15.0,
+        170.0
+      ],
+      "type_tag": "f 15.0 170.0",
+      "value": 64.0
+    },
+    {
+      "display_name": "Position (X, Y)",
+      "group": "General & Transform",
+      "group_tag": "0_general",
+      "key": "position",
+      "range": [
+        -1.0,
+        1.0
+      ],
+      "type_tag": "f2 -1.00 1.00",
+      "value": "0.500000 0.500000",
+      "vec2": [
+        0.5,
+        0.5
+      ]
+    },
+    {
+      "display_name": "Pre-Warm Duration",
+      "group": "Emitter & Simulation",
+      "group_tag": "1_overall",
+      "key": "preRunSec",
+      "range": [
+        0.0,
+        10.0
+      ],
+      "type_tag": "f 0.00 10.00",
+      "value": 3.0
+    },
+    {
+      "display_name": "Scale (X, Y)",
+      "group": "General & Transform",
+      "group_tag": "0_general",
+      "key": "scale",
+      "range": [
+        0.0,
+        2.0
+      ],
+      "type_tag": "f2 0.00 2.00",
+      "value": "0.460000 0.100000",
+      "vec2": [
+        0.46000000834465027,
+        0.10000000149011612
+      ]
+    },
+    {
+      "display_name": "Uniform Scale",
+      "group": "General & Transform",
+      "group_tag": "0_general",
+      "key": "scaleIsUniform",
+      "type_tag": "b",
+      "value": false
+    },
+    {
+      "display_name": "Side-Wave Frequency",
+      "group": "Side-Wave Drift",
+      "group_tag": "waveBehaviour",
+      "key": "sideSineWaveFreq",
+      "range": [
+        0.0,
+        10.0
+      ],
+      "type_tag": "f 0.00 10.00",
+      "value": 0.0
+    },
+    {
+      "display_name": "Side-Wave Freq Random",
+      "group": "Side-Wave Drift",
+      "group_tag": "waveBehaviour",
+      "key": "sideSineWaveFreqRandom",
+      "range": [
+        -10.0,
+        10.0
+      ],
+      "type_tag": "f -10.00 10.00",
+      "value": 0.0
+    },
+    {
+      "display_name": "Side-Wave Amplitude",
+      "group": "Side-Wave Drift",
+      "group_tag": "waveBehaviour",
+      "key": "sideSineWaveMag",
+      "range": [
+        0.0,
+        10.0
+      ],
+      "type_tag": "f 0.00 10.00",
+      "value": 0.0
+    },
+    {
+      "display_name": "Side-Wave Amp Random",
+      "group": "Side-Wave Drift",
+      "group_tag": "waveBehaviour",
+      "key": "sideSineWaveMagRandom",
+      "range": [
+        -10.0,
+        10.0
+      ],
+      "type_tag": "f -10.00 10.00",
+      "value": 0.0
+    },
+    {
+      "display_name": "Sprite Aspect Ratio",
+      "group": "Shape, Size & Color",
+      "group_tag": "appearance",
+      "key": "sizeAspectRatio",
+      "range": [
+        0.10000000149011612,
+        10.0
+      ],
+      "type_tag": "f 0.10 10.00",
+      "value": 1.0
+    },
+    {
+      "choices": [
+        "Linear",
+        "FadeInOut",
+        "EaseOut",
+        "EaseIn",
+        "Pulse",
+        "Constant",
+        "HoldFadeOut"
+      ],
+      "display_name": "Size Curve Over Life",
+      "group": "Shape, Size & Color",
+      "group_tag": "appearance",
+      "key": "sizeOverLife",
+      "type_tag": "sel Linear FadeInOut EaseOut EaseIn Pulse Constant HoldFadeOut",
+      "value": "HoldFadeOut"
+    },
+    {
+      "display_name": "Size Randomness",
+      "group": "Shape, Size & Color",
+      "group_tag": "appearance",
+      "key": "sizeRandom",
+      "range": [
+        0.0,
+        1.0
+      ],
+      "type_tag": "f 0.00 1.00",
+      "value": 1.0
+    },
+    {
+      "display_name": "Spawn Interval",
+      "group": "Motion, Physics & Collision",
+      "group_tag": "behaviour",
+      "key": "spawnTime",
+      "range": [
+        0.0,
+        0.5
+      ],
+      "type_tag": "f 0.00 0.50",
+      "value": 0.014999999664723873
+    },
+    {
+      "display_name": "Initial Speed Randomness",
+      "group": "Motion, Physics & Collision",
+      "group_tag": "behaviour",
+      "key": "speedRandom",
+      "range": [
+        0.0,
+        500.0
+      ],
+      "type_tag": "f 0.00 500.00",
+      "value": 110.0
+    },
+    {
+      "display_name": "Spin Randomness",
+      "group": "Shape, Size & Color",
+      "group_tag": "appearance",
+      "key": "spinRandom",
+      "range": [
+        0.0,
+        360.0
+      ],
+      "type_tag": "f 0.00 360.00",
+      "value": 0.0
+    },
+    {
+      "display_name": "Spin Speed",
+      "group": "Shape, Size & Color",
+      "group_tag": "appearance",
+      "key": "spinSpeed",
+      "range": [
+        -360.0,
+        360.0
+      ],
+      "type_tag": "f -360.00 360.00",
+      "value": 0.0
+    },
+    {
+      "display_name": "Birth Size Scale",
+      "group": "Shape, Size & Color",
+      "group_tag": "appearance",
+      "key": "startSize",
+      "range": [
+        0.0,
+        20.0
+      ],
+      "type_tag": "f 0.00 20.00",
+      "value": 1.0
+    },
+    {
+      "display_name": "Velocity Motion Trail",
+      "group": "Shape, Size & Color",
+      "group_tag": "appearance",
+      "key": "trailLength",
+      "range": [
+        0.0,
+        5.0
+      ],
+      "type_tag": "f 0.0 5.0",
+      "value": 0.0
+    },
+    {
+      "display_name": "Turbulence -> Opacity",
+      "group": "3D Curl Turbulence",
+      "group_tag": "4_turbulence",
+      "key": "turbulenceAffectOpacity",
+      "range": [
+        0.0,
+        1.0
+      ],
+      "type_tag": "f 0.00 1.00",
+      "value": 0.0
+    },
+    {
+      "display_name": "Turbulence -> Position",
+      "group": "3D Curl Turbulence",
+      "group_tag": "4_turbulence",
+      "key": "turbulenceAffectPos",
+      "range": [
+        0.0,
+        500.0
+      ],
+      "type_tag": "f 0.00 500.00",
+      "value": 0.0
+    },
+    {
+      "display_name": "Turbulence -> Size",
+      "group": "3D Curl Turbulence",
+      "group_tag": "4_turbulence",
+      "key": "turbulenceAffectSize",
+      "range": [
+        0.0,
+        2.0
+      ],
+      "type_tag": "f 0.00 2.00",
+      "value": 0.44999998807907104
+    },
+    {
+      "display_name": "Turbulence Evolution Speed",
+      "group": "3D Curl Turbulence",
+      "group_tag": "4_turbulence",
+      "key": "turbulenceEvolution",
+      "range": [
+        0.0,
+        5.0
+      ],
+      "type_tag": "f 0.00 5.00",
+      "value": 1.5
+    },
+    {
+      "display_name": "Turbulence Birth Ramp",
+      "group": "3D Curl Turbulence",
+      "group_tag": "4_turbulence",
+      "key": "turbulenceFadeIn",
+      "range": [
+        0.0,
+        5.0
+      ],
+      "type_tag": "f 0.00 5.00",
+      "value": 0.5
+    },
+    {
+      "display_name": "Turbulence Noise Octaves",
+      "group": "3D Curl Turbulence",
+      "group_tag": "4_turbulence",
+      "key": "turbulenceOctaves",
+      "range": [
+        1.0,
+        3.0
+      ],
+      "type_tag": "i 1 3",
+      "value": 3
+    },
+    {
+      "display_name": "Turbulence Field Frequency",
+      "group": "3D Curl Turbulence",
+      "group_tag": "4_turbulence",
+      "key": "turbulenceScale",
+      "range": [
+        0.10000000149011612,
+        10.0
+      ],
+      "type_tag": "f 0.10 10.00",
+      "value": 2.0
+    },
+    {
+      "display_name": "Enable Mid Color",
+      "group": "Shape, Size & Color",
+      "group_tag": "appearance",
+      "key": "useMidColor",
+      "type_tag": "b",
+      "value": false
+    },
+    {
+      "display_name": "Align Rotation to Velocity",
+      "group": "Shape, Size & Color",
+      "group_tag": "appearance",
+      "key": "velocityAngle",
+      "type_tag": "b",
+      "value": false
+    },
+    {
+      "display_name": "Inherit Emitter Motion",
+      "group": "Motion, Physics & Collision",
+      "group_tag": "behaviour",
+      "key": "velocityFromMotion",
+      "range": [
+        -2.0,
+        2.0
+      ],
+      "type_tag": "f -2.00 2.00",
+      "value": 0.0
+    },
+    {
+      "display_name": "Visible",
+      "group": "General & Transform",
+      "group_tag": "0_general",
+      "key": "visible",
+      "type_tag": "b",
+      "value": false
+    },
+    {
+      "display_name": "Wind X",
+      "group": "Motion, Physics & Collision",
+      "group_tag": "behaviour",
+      "key": "windX",
+      "range": [
+        -500.0,
+        500.0
+      ],
+      "type_tag": "f -500.00 500.00",
+      "value": 0.0
+    },
+    {
+      "display_name": "Wind Y",
+      "group": "Motion, Physics & Collision",
+      "group_tag": "behaviour",
+      "key": "windY",
+      "range": [
+        -500.0,
+        500.0
+      ],
+      "type_tag": "f -500.00 500.00",
+      "value": 0.0
+    },
+    {
+      "display_name": "Wind Z",
+      "group": "Motion, Physics & Collision",
+      "group_tag": "behaviour",
+      "key": "windZ",
+      "range": [
+        -500.0,
+        500.0
+      ],
+      "type_tag": "f -500.00 500.00",
+      "value": -140.0
+    }
+  ],
+  "type": "Particles"
+}

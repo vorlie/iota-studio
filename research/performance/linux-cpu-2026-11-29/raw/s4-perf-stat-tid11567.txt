@@ -1,0 +1,19 @@
+
+ Performance counter stats for thread id '11567':
+
+                 0      context-switches:u               #      0.0 cs/sec  cs_per_second     
+                 0      cpu-migrations:u                 #      0.0 migrations/sec  migrations_per_second
+                 0      page-faults:u                    #      0.0 faults/sec  page_faults_per_second
+          8,994.68 msec task-clock:u                     #      0.9 CPUs  CPUs_utilized       
+       136,348,090      L1-dcache-load-misses:u          #      2.0 %  l1d_miss_rate            (20.02%)
+         3,580,303      L1-icache-load-misses:u          #      0.8 %  l1i_miss_rate            (20.07%)
+       169,056,917      branch-misses:u                  #      4.3 %  branch_miss_rate         (20.04%)
+     3,959,147,268      branches:u                       #    440.2 M/sec  branch_frequency     (30.01%)
+    31,684,298,961      cpu-cycles:u                     #      3.5 GHz  cycles_frequency       (30.02%)
+    78,487,338,909      instructions:u                   #      2.5 instructions  insn_per_cycle  (29.99%)
+     2,613,890,403      stalled-cycles-frontend:u        #     0.08 frontend_cycles_idle        (30.04%)
+         1,726,668      dTLB-loads:u                     #     32.7 %  dtlb_miss_rate           (29.95%)
+           920,435      iTLB-loads:u                     #     40.2 %  itlb_miss_rate           (29.89%)
+
+      10.001062476 seconds time elapsed
+

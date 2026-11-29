@@ -1,0 +1,213 @@
+=== TIMESTAMP ===
+2026-11-29T02:12:27+01:00
+=== SYMBOLS MATCH ===
+00000000003d5350 t iota::dsp::AudioAnalyzer::process(iota::dsp::AudioFrameInput const&)
+000000000005bd86 t iota::dsp::AudioAnalyzer::process(iota::dsp::AudioFrameInput const&) [clone .cold]
+0000000000245440 t iota::engine::(anonymous namespace)::gradientNoise3DDeriv(float, float, float)
+0000000000246810 t iota::engine::ParticleSystem::stepSubstep(iota::engine::ParticleSimConfig const&, iota::core::RectF const&, int, int, float, float, iota::core::Vec2, std::span<iota::engine::EmitterSamplePoint const, 18446744073709551615ul>) [clone .isra.0]
+000000000002ddea t iota::engine::ParticleSystem::stepSubstep(iota::engine::ParticleSimConfig const&, iota::core::RectF const&, int, int, float, float, iota::core::Vec2, std::span<iota::engine::EmitterSamplePoint const, 18446744073709551615ul>) [clone .isra.0] [clone .cold]
+=== AudioAnalyzer::process EXCERPT (Goertzel / FMA / AVX check) ===
+000000000005bd86 <iota::dsp::AudioAnalyzer::process(iota::dsp::AudioFrameInput const&) [clone .cold]>:
+   5bd86:	lea    0x38702e(%rip),%rcx        # 3e2dbb <_IO_stdin_used+0xdbb>
+   5bd8d:	lea    0x399584(%rip),%rdx        # 3f5318 <_IO_stdin_used+0x13318>
+   5bd94:	mov    $0xe20,%esi
+   5bd99:	lea    0x399550(%rip),%rdi        # 3f52f0 <_IO_stdin_used+0x132f0>
+   5bda0:	call   *0x4556ba(%rip)        # 4b1460 <std::__glibcxx_assert_fail(char const*, int, char const*, char const*)@GLIBCXX_3.4.30>
+   5bda6:	lea    0x386906(%rip),%rcx        # 3e26b3 <_IO_stdin_used+0x6b3>
+   5bdad:	lea    0x3b765c(%rip),%rdx        # 413410 <_IO_stdin_used+0x31410>
+   5bdb4:	mov    $0x4f8,%esi
+   5bdb9:	lea    0x397588(%rip),%rdi        # 3f3348 <_IO_stdin_used+0x11348>
+   5bdc0:	call   *0x45569a(%rip)        # 4b1460 <std::__glibcxx_assert_fail(char const*, int, char const*, char const*)@GLIBCXX_3.4.30>
+   5bdc6:	lea    0x3868e6(%rip),%rcx        # 3e26b3 <_IO_stdin_used+0x6b3>
+   5bdcd:	lea    0x3cd994(%rip),%rdx        # 429768 <_IO_stdin_used+0x47768>
+   5bdd4:	mov    $0x4e5,%esi
+   5bdd9:	lea    0x397568(%rip),%rdi        # 3f3348 <_IO_stdin_used+0x11348>
+   5bde0:	call   *0x45567a(%rip)        # 4b1460 <std::__glibcxx_assert_fail(char const*, int, char const*, char const*)@GLIBCXX_3.4.30>
+   5bde6:	lea    0x38e771(%rip),%rcx        # 3ea55e <_IO_stdin_used+0x855e>
+   5bded:	lea    0x3cd884(%rip),%rdx        # 429678 <_IO_stdin_used+0x47678>
+   5bdf4:	mov    $0x120,%esi
+   5bdf9:	lea    0x38e76d(%rip),%rdi        # 3ea56d <_IO_stdin_used+0x856d>
+   5be00:	call   *0x45565a(%rip)        # 4b1460 <std::__glibcxx_assert_fail(char const*, int, char const*, char const*)@GLIBCXX_3.4.30>
+   5be06:	lea    0x386fae(%rip),%rcx        # 3e2dbb <_IO_stdin_used+0xdbb>
+   5be0d:	lea    0x39955c(%rip),%rdx        # 3f5370 <_IO_stdin_used+0x13370>
+   5be14:	mov    $0xe20,%esi
+   5be19:	lea    0x3994d0(%rip),%rdi        # 3f52f0 <_IO_stdin_used+0x132f0>
+   5be20:	call   *0x45563a(%rip)        # 4b1460 <std::__glibcxx_assert_fail(char const*, int, char const*, char const*)@GLIBCXX_3.4.30>
+   5be26:	lea    0x386886(%rip),%rcx        # 3e26b3 <_IO_stdin_used+0x6b3>
+   5be2d:	lea    0x3f00b4(%rip),%rdx        # 44bee8 <_IO_stdin_used+0x69ee8>
+   5be34:	mov    $0x4e5,%esi
+   5be39:	lea    0x397508(%rip),%rdi        # 3f3348 <_IO_stdin_used+0x11348>
+   5be40:	call   *0x45561a(%rip)        # 4b1460 <std::__glibcxx_assert_fail(char const*, int, char const*, char const*)@GLIBCXX_3.4.30>
+   5be46:	lea    0x386866(%rip),%rcx        # 3e26b3 <_IO_stdin_used+0x6b3>
+   5be4d:	lea    0x3eff6c(%rip),%rdx        # 44bdc0 <_IO_stdin_used+0x69dc0>
+   5be54:	mov    $0x4e5,%esi
+   5be59:	lea    0x3974e8(%rip),%rdi        # 3f3348 <_IO_stdin_used+0x11348>
+   5be60:	call   *0x4555fa(%rip)        # 4b1460 <std::__glibcxx_assert_fail(char const*, int, char const*, char const*)@GLIBCXX_3.4.30>
+   5be66:	mov    -0x38(%rbp),%rax
+   5be6a:	sub    %fs:0x28,%rax
+   5be73:	jne    5be82 <iota::dsp::AudioAnalyzer::process(iota::dsp::AudioFrameInput const&) [clone .cold]+0xfc>
+   5be75:	lea    0x3993e4(%rip),%rdi        # 3f5260 <_IO_stdin_used+0x13260>
+   5be7c:	call   *0x455a5e(%rip)        # 4b18e0 <std::__throw_length_error(char const*)@GLIBCXX_3.4>
+   5be82:	call   *0x4556c8(%rip)        # 4b1550 <__stack_chk_fail@GLIBC_2.4>
+
+000000000005be88 <iota::dsp::BarHistoryRing::~BarHistoryRing() [clone .lto_priv.0]>:
+   5be88:	endbr64
+   5be8c:	push   %rbp
+   5be8d:	mov    %rsp,%rbp
+   5be90:	push   %r13
+   5be92:	push   %r12
+   5be94:	push   %rbx
+   5be95:	mov    %rdi,%rbx
+   5be98:	push   %rcx
+   5be99:	mov    0x18(%rdi),%rdi
+   5be9d:	test   %rdi,%rdi
+   5bea0:	je     5beaf <iota::dsp::BarHistoryRing::~BarHistoryRing() [clone .lto_priv.0]+0x27>
+   5bea2:	mov    0x28(%rbx),%rsi
+   5bea6:	sub    %rdi,%rsi
+   5bea9:	call   *0x4554c1(%rip)        # 4b1370 <operator delete(void*, unsigned long)@CXXABI_1.3.9>
+   5beaf:	mov    0x8(%rbx),%r13
+   5beb3:	mov    (%rbx),%r12
+   5beb6:	cmp    %r12,%r13
+   5beb9:	je     5bedc <iota::dsp::BarHistoryRing::~BarHistoryRing() [clone .lto_priv.0]+0x54>
+   5bebb:	mov    0x8(%r12),%rdi
+   5bec0:	test   %rdi,%rdi
+   5bec3:	je     5bed3 <iota::dsp::BarHistoryRing::~BarHistoryRing() [clone .lto_priv.0]+0x4b>
+   5bec5:	mov    0x18(%r12),%rsi
+   5beca:	sub    %rdi,%rsi
+   5becd:	call   *0x45549d(%rip)        # 4b1370 <operator delete(void*, unsigned long)@CXXABI_1.3.9>
+   5bed3:	add    $0x20,%r12
+   5bed7:	cmp    %r12,%r13
+   5beda:	jne    5bebb <iota::dsp::BarHistoryRing::~BarHistoryRing() [clone .lto_priv.0]+0x33>
+   5bedc:	mov    (%rbx),%rdi
+   5bedf:	test   %rdi,%rdi
+   5bee2:	je     5bef8 <iota::dsp::BarHistoryRing::~BarHistoryRing() [clone .lto_priv.0]+0x70>
+   5bee4:	mov    0x10(%rbx),%rsi
+   5bee8:	pop    %rdx
+   5bee9:	pop    %rbx
+   5beea:	pop    %r12
+   5beec:	sub    %rdi,%rsi
+   5beef:	pop    %r13
+   5bef1:	pop    %rbp
+   5bef2:	jmp    *0x455478(%rip)        # 4b1370 <operator delete(void*, unsigned long)@CXXABI_1.3.9>
+   5bef8:	pop    %rax
+   5bef9:	pop    %rbx
+   5befa:	pop    %r12
+   5befc:	pop    %r13
+   5befe:	pop    %rbp
+   5beff:	ret
+
+000000000005bf00 <iota::dsp::evaluateMVar(iota::model::MVariableFloat const&, std::vector<iota::dsp::MVarSlotState, std::allocator<iota::dsp::MVarSlotState> >&, iota::dsp::MVarEvalContext const&) [clone .cold]>:
+   5bf00:	lea    0x38e30e(%rip),%rdi        # 3ea215 <_IO_stdin_used+0x8215>
+   5bf07:	call   *0x4559d3(%rip)        # 4b18e0 <std::__throw_length_error(char const*)@GLIBCXX_3.4>
+   5bf0d:	lea    0x38679f(%rip),%rcx        # 3e26b3 <_IO_stdin_used+0x6b3>
+   5bf14:	lea    0x3f00ad(%rip),%rdx        # 44bfc8 <_IO_stdin_used+0x69fc8>
+   5bf1b:	mov    $0x4e5,%esi
+   5bf20:	lea    0x397421(%rip),%rdi        # 3f3348 <_IO_stdin_used+0x11348>
+   5bf27:	call   *0x455533(%rip)        # 4b1460 <std::__glibcxx_assert_fail(char const*, int, char const*, char const*)@GLIBCXX_3.4.30>
+   5bf2d:	nop
+
+000000000005bf2e <std::__detail::_Map_base<unsigned long, std::pair<unsigned long const, std::vector<iota::dsp::MVarSlotState, std::allocator<iota::dsp::MVarSlotState> > >, std::allocator<std::pair<unsigned long const, std::vector<iota::dsp::MVarSlotState, std::allocator<iota::dsp::MVarSlotState> > > >, std::__detail::_Select1st, std::equal_to<unsigned long>, std::hash<unsigned long>, std::__detail::_Mod_range_hashing, std::__detail::_Default_ranged_hash, std::__detail::_Prime_rehash_policy, std::__detail::_Hashtable_traits<false, false, true>, true>::operator[](unsigned long const&) [clone .isra.0] [clone .cold]>:
+   5bf2e:	mov    0x10(%r12),%rdi
+   5bf33:	mov    %r14,0x28(%rbx)
+   5bf37:	test   %rdi,%rdi
+   5bf3a:	je     5bf4a <std::__detail::_Map_base<unsigned long, std::pair<unsigned long const, std::vector<iota::dsp::MVarSlotState, std::allocator<iota::dsp::MVarSlotState> > >, std::allocator<std::pair<unsigned long const, std::vector<iota::dsp::MVarSlotState, std::allocator<iota::dsp::MVarSlotState> > > >, std::__detail::_Select1st, std::equal_to<unsigned long>, std::hash<unsigned long>, std::__detail::_Mod_range_hashing, std::__detail::_Default_ranged_hash, std::__detail::_Prime_rehash_policy, std::__detail::_Hashtable_traits<false, false, true>, true>::operator[](unsigned long const&) [clone .isra.0] [clone .cold]+0x1c>
+   5bf3c:	mov    0x20(%r12),%rsi
+   5bf41:	sub    %rdi,%rsi
+   5bf44:	call   *0x455426(%rip)        # 4b1370 <operator delete(void*, unsigned long)@CXXABI_1.3.9>
+   5bf4a:	mov    %r12,%rdi
+   5bf4d:	mov    $0x28,%esi
+   5bf52:	call   *0x455418(%rip)        # 4b1370 <operator delete(void*, unsigned long)@CXXABI_1.3.9>
+   5bf58:	mov    %r13,%rdi
+   5bf5b:	call   *0x4559cf(%rip)        # 4b1930 <_Unwind_Resume@GCC_3.0>
+
+000000000005bf61 <iota::core::writeZipToFile(std::filesystem::__cxx11::path const&, std::vector<iota::core::ZipEntryData, std::allocator<iota::core::ZipEntryData> > const&, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >*) [clone .cold]>:
+   5bf61:	nop
+   5bf62:	endbr64
+   5bf66:	mov    %rax,%rbx
+   5bf69:	mov    -0x38(%rbp),%rax
+   5bf6d:	sub    %fs:0x28,%rax
+   5bf76:	jne    5bfc7 <iota::core::writeZipToFile(std::filesystem::__cxx11::path const&, std::vector<iota::core::ZipEntryData, std::allocator<iota::core::ZipEntryData> > const&, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >*) [clone .cold]+0x66>
+   5bf78:	mov    %rbx,%rdi
+   5bf7b:	call   *0x4559af(%rip)        # 4b1930 <_Unwind_Resume@GCC_3.0>
+   5bf81:	mov    -0x1180(%rbp),%rdi
+   5bf88:	cmp    %rbx,%rdi
+   5bf8b:	je     5bf9e <iota::core::writeZipToFile(std::filesystem::__cxx11::path const&, std::vector<iota::core::ZipEntryData, std::allocator<iota::core::ZipEntryData> > const&, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >*) [clone .cold]+0x3d>
+   5bf8d:	mov    -0x1170(%rbp),%rax
+   5bf94:	lea    0x1(%rax),%rsi
+   5bf98:	call   *0x4553d2(%rip)        # 4b1370 <operator delete(void*, unsigned long)@CXXABI_1.3.9>
+   5bf9e:	mov    %r13,%rbx
+   5bfa1:	mov    -0x1290(%rbp),%rdi
+   5bfa8:	call   60540 <std::filesystem::__cxx11::path::~path() [clone .lto_priv.0]>
+   5bfad:	test   %r12,%r12
+   5bfb0:	je     5bf69 <iota::core::writeZipToFile(std::filesystem::__cxx11::path const&, std::vector<iota::core::ZipEntryData, std::allocator<iota::core::ZipEntryData> > const&, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >*) [clone .cold]+0x8>
+   5bfb2:	mov    -0x12a8(%rbp),%rsi
+   5bfb9:	mov    %r12,%rdi
+   5bfbc:	sub    %r12,%rsi
+   5bfbf:	call   *0x4553ab(%rip)        # 4b1370 <operator delete(void*, unsigned long)@CXXABI_1.3.9>
+   5bfc5:	jmp    5bf69 <iota::core::writeZipToFile(std::filesystem::__cxx11::path const&, std::vector<iota::core::ZipEntryData, std::allocator<iota::core::ZipEntryData> > const&, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >*) [clone .cold]+0x8>
+   5bfc7:	call   *0x455583(%rip)        # 4b1550 <__stack_chk_fail@GLIBC_2.4>
+   5bfcd:	mov    %rax,%rdi
+   5bfd0:	call   *0x45533a(%rip)        # 4b1310 <__cxa_begin_catch@CXXABI_1.3>
+   5bfd6:	call   *0x455aac(%rip)        # 4b1a88 <__cxa_end_catch@CXXABI_1.3>
+   5bfdc:	jmp    3d9413 <iota::core::writeZipToFile(std::filesystem::__cxx11::path const&, std::vector<iota::core::ZipEntryData, std::allocator<iota::core::ZipEntryData> > const&, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >*)+0x1023>
+   5bfe1:	mov    -0x1288(%rbp),%rdi
+   5bfe8:	call   *0x455aaa(%rip)        # 4b1a98 <std::basic_ofstream<char, std::char_traits<char> >::~basic_ofstream()@GLIBCXX_3.4>
+   5bfee:	jmp    5bfa1 <iota::core::writeZipToFile(std::filesystem::__cxx11::path const&, std::vector<iota::core::ZipEntryData, std::allocator<iota::core::ZipEntryData> > const&, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >*) [clone .cold]+0x40>
+   5bff0:	mov    -0x38(%rbp),%rax
+   5bff4:	sub    %fs:0x28,%rax
+   5bffd:	jne    5c00c <iota::core::writeZipToFile(std::filesystem::__cxx11::path const&, std::vector<iota::core::ZipEntryData, std::allocator<iota::core::ZipEntryData> > const&, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >*) [clone .cold]+0xab>
+   5bfff:	lea    0x38e20f(%rip),%rdi        # 3ea215 <_IO_stdin_used+0x8215>
+   5c006:	call   *0x4558d4(%rip)        # 4b18e0 <std::__throw_length_error(char const*)@GLIBCXX_3.4>
+   5c00c:	call   *0x45553e(%rip)        # 4b1550 <__stack_chk_fail@GLIBC_2.4>
+   5c012:	lea    -0x1178(%rbp),%rdi
+   5c019:	call   *0x455c01(%rip)        # 4b1c20 <std::basic_filebuf<char, std::char_traits<char> >::~basic_filebuf()@GLIBCXX_3.4>
+   5c01f:	mov    -0x18(%r14),%rax
+   5c023:	mov    0x4548ce(%rip),%rcx        # 4b08f8 <VTT for std::basic_ofstream<char, std::char_traits<char> >@GLIBCXX_3.4+0x10>
+   5c02a:	mov    %r14,-0x1180(%rbp)
+   5c031:	mov    %rcx,-0x1180(%rbp,%rax,1)
+   5c039:	lea    0x454a98(%rip),%rax        # 4b0ad8 <vtable for std::basic_ios<char, std::char_traits<char> >@GLIBCXX_3.4+0x10>
+   5c040:	lea    -0x1088(%rbp),%rdi
+   5c047:	mov    %rax,-0x1088(%rbp)
+   5c04e:	call   *0x45596c(%rip)        # 4b19c0 <std::ios_base::~ios_base()@GLIBCXX_3.4>
+   5c054:	jmp    5bfa1 <iota::core::writeZipToFile(std::filesystem::__cxx11::path const&, std::vector<iota::core::ZipEntryData, std::allocator<iota::core::ZipEntryData> > const&, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >*) [clone .cold]+0x40>
+   5c059:	mov    -0x11d0(%rbp),%rdi
+   5c060:	cmp    %r15,%rdi
+   5c063:	jne    5c092 <iota::core::writeZipToFile(std::filesystem::__cxx11::path const&, std::vector<iota::core::ZipEntryData, std::allocator<iota::core::ZipEntryData> > const&, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >*) [clone .cold]+0x131>
+   5c065:	mov    -0x1180(%rbp),%rdi
+   5c06c:	lea    -0x1170(%rbp),%rax
+   5c073:	cmp    %rax,%rdi
+   5c076:	je     5bfa1 <iota::core::writeZipToFile(std::filesystem::__cxx11::path const&, std::vector<iota::core::ZipEntryData, std::allocator<iota::core::ZipEntryData> > const&, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >*) [clone .cold]+0x40>
+   5c07c:	mov    -0x1170(%rbp),%rax
+   5c083:	lea    0x1(%rax),%rsi
+   5c087:	call   *0x4552e3(%rip)        # 4b1370 <operator delete(void*, unsigned long)@CXXABI_1.3.9>
+   5c08d:	jmp    5bfa1 <iota::core::writeZipToFile(std::filesystem::__cxx11::path const&, std::vector<iota::core::ZipEntryData, std::allocator<iota::core::ZipEntryData> > const&, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >*) [clone .cold]+0x40>
+   5c092:	mov    -0x11c0(%rbp),%rax
+   5c099:	lea    0x1(%rax),%rsi
+   5c09d:	call   *0x4552cd(%rip)        # 4b1370 <operator delete(void*, unsigned long)@CXXABI_1.3.9>
+   5c0a3:	jmp    5c065 <iota::core::writeZipToFile(std::filesystem::__cxx11::path const&, std::vector<iota::core::ZipEntryData, std::allocator<iota::core::ZipEntryData> > const&, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >*) [clone .cold]+0x104>
+   5c0a5:	mov    %rax,%rdi
+   5c0a8:	call   *0x455262(%rip)        # 4b1310 <__cxa_begin_catch@CXXABI_1.3>
+   5c0ae:	call   *0x4559d4(%rip)        # 4b1a88 <__cxa_end_catch@CXXABI_1.3>
+   5c0b4:	jmp    3d95f2 <iota::core::writeZipToFile(std::filesystem::__cxx11::path const&, std::vector<iota::core::ZipEntryData, std::allocator<iota::core::ZipEntryData> > const&, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >*)+0x1202>
+   5c0b9:	mov    -0x11b0(%rbp),%rdi
+   5c0c0:	cmp    %r13,%rdi
+   5c0c3:	je     5bfad <iota::core::writeZipToFile(std::filesystem::__cxx11::path const&, std::vector<iota::core::ZipEntryData, std::allocator<iota::core::ZipEntryData> > const&, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >*) [clone .cold]+0x4c>
+   5c0c9:	mov    -0x11a0(%rbp),%rax
+   5c0d0:	lea    0x1(%rax),%rsi
+   5c0d4:	call   *0x455296(%rip)        # 4b1370 <operator delete(void*, unsigned long)@CXXABI_1.3.9>
+   5c0da:	jmp    5bfad <iota::core::writeZipToFile(std::filesystem::__cxx11::path const&, std::vector<iota::core::ZipEntryData, std::allocator<iota::core::ZipEntryData> > const&, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >*) [clone .cold]+0x4c>
+
+000000000005c0df <iota::core::readZipFromMemory(std::span<unsigned char const, 18446744073709551615ul>, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >*) [clone .cold]>:
+   5c0df:	lea    0x3865be(%rip),%rcx        # 3e26a4 <_IO_stdin_used+0x6a4>
+   5c0e6:	lea    0x3cd4bb(%rip),%rdx        # 4295a8 <_IO_stdin_used+0x475a8>
+   5c0ed:	mov    $0x550,%esi
+   5c0f2:	lea    0x39724f(%rip),%rdi        # 3f3348 <_IO_stdin_used+0x11348>
+   5c0f9:	call   *0x455361(%rip)        # 4b1460 <std::__glibcxx_assert_fail(char const*, int, char const*, char const*)@GLIBCXX_3.4.30>
+   5c0ff:	mov    -0x20f0(%rbp),%rdi
+   5c106:	lea    -0x20e0(%rbp),%rax
+   5c10d:	cmp    %rax,%rdi
+=== curlNoise3D DISASSEMBLY ===
+=== YMM/VEX AVX REGISTER COUNT IN /usr/bin/iota_studio TEXT ===
+ymm count: 0
+vfmadd/vfma count: 0
+zmm count: 0

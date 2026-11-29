@@ -1,0 +1,340 @@
+
+/usr/bin/iota_studio:     file format elf64-x86-64
+
+
+Disassembly of section .text:
+
+00000000003d6d80 <iota::dsp::AudioAnalyzer::process(iota::dsp::AudioFrameInput const&)+0x1a30>:
+  3d6d80:	(bad)
+  3d6d81:	add    %dh,%bl
+  3d6d83:	movups 0x769d6(%rip),%xmm3        # 44d760 <_IO_stdin_used+0x6b760>
+  3d6d8a:	movsd  -0x90(%rbp),%xmm4
+  3d6d92:	movss  -0x88(%rbp),%xmm0
+  3d6d9a:	movss  -0x80(%rbp),%xmm7
+  3d6d9f:	jmp    3d68e2 <iota::dsp::AudioAnalyzer::process(iota::dsp::AudioFrameInput const&)+0x1592>
+  3d6da4:	mov    -0x88(%rbp),%rbx
+  3d6dab:	nopl   0x0(%rax,%rax,1)
+  3d6db0:	mov    -0x78(%rbp),%rdi
+  3d6db4:	add    $0x208,%rsi
+  3d6dbb:	call   22f2a0 <std::vector<float, std::allocator<float> >::operator=(std::vector<float, std::allocator<float> > const&) [clone .isra.0]>
+  3d6dc0:	mov    0x88(%rbx),%r13
+  3d6dc7:	mov    0x64(%rbx),%edx
+  3d6dca:	mov    (%rbx),%r12
+  3d6dcd:	test   %edx,%edx
+  3d6dcf:	je     3d6f69 <iota::dsp::AudioAnalyzer::process(iota::dsp::AudioFrameInput const&)+0x1c19>
+  3d6dd5:	mov    0x90(%rbx),%r15
+  3d6ddc:	lea    0x220(%r12),%rdi
+  3d6de4:	sub    %r13,%r15
+  3d6de7:	mov    %r15,%r14
+  3d6dea:	sar    $0x2,%r14
+  3d6dee:	movslq %r14d,%rsi
+  3d6df1:	call   197880 <std::vector<float, std::allocator<float> >::resize(unsigned long)>
+  3d6df6:	test   %r14d,%r14d
+  3d6df9:	jle    3d6f5e <iota::dsp::AudioAnalyzer::process(iota::dsp::AudioFrameInput const&)+0x1c0e>
+  3d6dff:	mov    0x1dc(%r12),%eax
+  3d6e07:	test   %eax,%eax
+  3d6e09:	je     3d6f40 <iota::dsp::AudioAnalyzer::process(iota::dsp::AudioFrameInput const&)+0x1bf0>
+  3d6e0f:	mov    0x1e8(%r12),%r9d
+  3d6e17:	test   %r9d,%r9d
+  3d6e1a:	jle    3d6f40 <iota::dsp::AudioAnalyzer::process(iota::dsp::AudioFrameInput const&)+0x1bf0>
+  3d6e20:	movss  0xb638(%rip),%xmm3        # 3e2460 <_IO_stdin_used+0x460>
+  3d6e28:	comiss 0x1e4(%r12),%xmm3
+  3d6e31:	jae    3d6f40 <iota::dsp::AudioAnalyzer::process(iota::dsp::AudioFrameInput const&)+0x1bf0>
+  3d6e37:	mov    %r9d,%eax
+  3d6e3a:	lea    -0x1(%r14),%r10d
+  3d6e3e:	mov    %rbx,-0x88(%rbp)
+  3d6e45:	xor    %edi,%edi
+  3d6e47:	neg    %eax
+  3d6e49:	mov    %r10,%r8
+  3d6e4c:	pxor   %xmm2,%xmm2
+  3d6e50:	mov    %r9d,%r11d
+  3d6e53:	movslq %eax,%r15
+  3d6e56:	mov    %eax,%ebx
+  3d6e58:	nopl   0x0(%rax,%rax,1)
+  3d6e60:	mov    %edi,%edx
+  3d6e62:	mov    %rdi,-0x80(%rbp)
+  3d6e66:	lea    (%r11,%r15,1),%rcx
+  3d6e6a:	mov    %ebx,%esi
+  3d6e6c:	sub    %r9d,%edx
+  3d6e6f:	pxor   %xmm1,%xmm1
+  3d6e73:	jmp    3d6ecb <iota::dsp::AudioAnalyzer::process(iota::dsp::AudioFrameInput const&)+0x1b7b>
+  3d6e75:	nopl   (%rax)
+  3d6e78:	cmp    %r8d,%edx
+  3d6e7b:	mov    %r8d,%eax
+  3d6e7e:	cmovle %edx,%eax
+  3d6e81:	cmp    %r14,%rax
+  3d6e84:	jae    5bde6 <iota::dsp::AudioAnalyzer::process(iota::dsp::AudioFrameInput const&) [clone .cold]+0x60>
+  3d6e8a:	lea    0x0(%r13,%rax,4),%rax
+  3d6e8f:	movss  (%rax),%xmm0
+  3d6e93:	mov    0x1f0(%r12),%rdi
+  3d6e9b:	mov    0x1f8(%r12),%rax
+  3d6ea3:	sub    %rdi,%rax
+  3d6ea6:	sar    $0x2,%rax
+  3d6eaa:	cmp    %rax,%rcx
+  3d6ead:	jae    5bda6 <iota::dsp::AudioAnalyzer::process(iota::dsp::AudioFrameInput const&) [clone .cold]+0x20>
+  3d6eb3:	mulss  (%rdi,%rcx,4),%xmm0
+  3d6eb8:	add    $0x1,%esi
+  3d6ebb:	add    $0x1,%edx
+  3d6ebe:	add    $0x1,%rcx
+  3d6ec2:	addss  %xmm0,%xmm1
+  3d6ec6:	cmp    %esi,%r9d
+  3d6ec9:	jl     3d6ed8 <iota::dsp::AudioAnalyzer::process(iota::dsp::AudioFrameInput const&)+0x1b88>
+  3d6ecb:	test   %edx,%edx
+  3d6ecd:	jns    3d6e78 <iota::dsp::AudioAnalyzer::process(iota::dsp::AudioFrameInput const&)+0x1b28>
+  3d6ecf:	mov    %r13,%rax
+  3d6ed2:	jmp    3d6e8f <iota::dsp::AudioAnalyzer::process(iota::dsp::AudioFrameInput const&)+0x1b3f>
+  3d6ed4:	nopl   0x0(%rax)
+  3d6ed8:	mov    -0x80(%rbp),%rdi
+  3d6edc:	cmp    %rdi,%r14
+  3d6edf:	je     5bde6 <iota::dsp::AudioAnalyzer::process(iota::dsp::AudioFrameInput const&) [clone .cold]+0x60>
+  3d6ee5:	movss  0x0(%r13,%rdi,4),%xmm0
+  3d6eec:	mov    0x220(%r12),%rdx
+  3d6ef4:	mov    0x228(%r12),%rax
+  3d6efc:	subss  %xmm0,%xmm1
+  3d6f00:	mulss  0x1e4(%r12),%xmm1
+  3d6f0a:	sub    %rdx,%rax
+  3d6f0d:	sar    $0x2,%rax
+  3d6f11:	addss  %xmm0,%xmm1
+  3d6f15:	maxss  %xmm2,%xmm1
+  3d6f19:	cmp    %rax,%rdi
+  3d6f1c:	jae    5bdc6 <iota::dsp::AudioAnalyzer::process(iota::dsp::AudioFrameInput const&) [clone .cold]+0x40>
+  3d6f22:	movss  %xmm1,(%rdx,%rdi,4)
+  3d6f27:	cmp    %r10,%rdi
+  3d6f2a:	je     3d73d6 <iota::dsp::AudioAnalyzer::process(iota::dsp::AudioFrameInput const&)+0x2086>
+  3d6f30:	add    $0x1,%rdi
+  3d6f34:	jmp    3d6e60 <iota::dsp::AudioAnalyzer::process(iota::dsp::AudioFrameInput const&)+0x1b10>
+  3d6f39:	nopl   0x0(%rax)
+  3d6f40:	mov    0x220(%r12),%rdi
+  3d6f48:	cmp    $0x4,%r15
+  3d6f4c:	jle    3d7d16 <iota::dsp::AudioAnalyzer::process(iota::dsp::AudioFrameInput const&)+0x29c6>
+  3d6f52:	mov    %r15,%rdx
+  3d6f55:	mov    %r13,%rsi
+  3d6f58:	call   *0xda4b2(%rip)        # 4b1410 <memmove@GLIBC_2.2.5>
+  3d6f5e:	mov    (%rbx),%r12
+  3d6f61:	mov    0x220(%r12),%r13
+  3d6f69:	movss  -0x68(%rbp),%xmm0
+  3d6f6e:	mov    -0x70(%rbp),%esi
+  3d6f71:	mov    %r13,%rdi
+  3d6f74:	lea    0x8(%rbx),%rcx
+  3d6f78:	lea    0xa0(%rbx),%rdx
+  3d6f7f:	call   3c8310 <iota::dsp::(anonymous namespace)::applyTemporalSmoothing(float const*, int, std::vector<float, std::allocator<float> >&, iota::dsp::SpectrumConfig const&, float) [clone .lto_priv.0]>
+  3d6f84:	mov    0xa8(%rbx),%r13
+  3d6f8b:	mov    0xa0(%rbx),%r8
+  3d6f92:	lea    0x8(%rbx),%rcx
+  3d6f96:	movss  -0x68(%rbp),%xmm0
+  3d6f9b:	lea    0x134(%r12),%rdi
+  3d6fa3:	mov    %r13,%r15
+  3d6fa6:	mov    %r8,%rsi
+  3d6fa9:	mov    %r8,-0x70(%rbp)
+  3d6fad:	sub    %r8,%r15
+  3d6fb0:	mov    %r15,%rax
+  3d6fb3:	sar    $0x2,%rax
+  3d6fb7:	mov    %rax,%rdx
+  3d6fba:	call   3ca4b0 <iota::dsp::BeatDetectorState::update(std::span<float const, 18446744073709551615ul>, iota::dsp::SpectrumConfig const&, float)>
+  3d6fbf:	mov    0x150(%r12),%rcx
+  3d6fc7:	mov    0x148(%r12),%rsi
+  3d6fcf:	cmp    %rsi,%rcx
+  3d6fd2:	je     3d70d5 <iota::dsp::AudioAnalyzer::process(iota::dsp::AudioFrameInput const&)+0x1d85>
+  3d6fd8:	mov    0x178(%r12),%eax
+  3d6fe0:	sub    %rsi,%rcx
+  3d6fe3:	movss  -0x68(%rbp),%xmm0
+  3d6fe8:	pxor   %xmm1,%xmm1
+  3d6fec:	sar    $0x5,%rcx
+  3d6ff0:	add    $0x1,%eax
+  3d6ff3:	maxss  %xmm1,%xmm0
+  3d6ff7:	cltd
+  3d6ff8:	idiv   %ecx
+  3d6ffa:	cvtss2sd %xmm0,%xmm0
+  3d6ffe:	addsd  0x180(%r12),%xmm0
+  3d7008:	movsd  %xmm0,0x180(%r12)
+  3d7012:	movslq %edx,%r14
+  3d7015:	mov    %edx,0x178(%r12)
+  3d701d:	cmp    %rcx,%r14
+  3d7020:	jae    5be46 <iota::dsp::AudioAnalyzer::process(iota::dsp::AudioFrameInput const&) [clone .cold]+0xc0>
+  3d7026:	mov    %r14,%rdx
+  3d7029:	mov    -0x70(%rbp),%r8
+  3d702d:	shl    $0x5,%rdx
+  3d7031:	lea    (%rsi,%rdx,1),%r14
+  3d7035:	mov    0x8(%r14),%rdi
+  3d7039:	mov    0x18(%r14),%rax
+  3d703d:	movsd  %xmm0,(%r14)
+  3d7042:	sub    %rdi,%rax
+  3d7045:	cmp    %r15,%rax
+  3d7048:	jae    3d7130 <iota::dsp::AudioAnalyzer::process(iota::dsp::AudioFrameInput const&)+0x1de0>
+  3d704e:	movabs $0x7ffffffffffffffc,%rax
+  3d7058:	cmp    %r15,%rax
+  3d705b:	jb     5be66 <iota::dsp::AudioAnalyzer::process(iota::dsp::AudioFrameInput const&) [clone .cold]+0xe0>
+  3d7061:	mov    %r8,-0x68(%rbp)
+  3d7065:	mov    %r15,%rdi
+  3d7068:	call   *0xda93a(%rip)        # 4b19a8 <operator new(unsigned long)>
+  3d706e:	mov    -0x68(%rbp),%rsi
+  3d7072:	mov    %r15,%rdx
+  3d7075:	mov    %rax,%rdi
+  3d7078:	mov    %rax,%r13
+  3d707b:	call   *0xda29f(%rip)        # 4b1320 <memcpy@GLIBC_2.14>
+  3d7081:	mov    0x8(%r14),%rdi
+  3d7085:	test   %rdi,%rdi
+  3d7088:	je     3d7097 <iota::dsp::AudioAnalyzer::process(iota::dsp::AudioFrameInput const&)+0x1d47>
+  3d708a:	mov    0x18(%r14),%rsi
+  3d708e:	sub    %rdi,%rsi
+  3d7091:	call   *0xda2d9(%rip)        # 4b1370 <operator delete(void*, unsigned long)@CXXABI_1.3.9>
+  3d7097:	mov    %r13,0x8(%r14)
+  3d709b:	add    %r15,%r13
+  3d709e:	mov    %r13,0x10(%r14)
+  3d70a2:	mov    %r13,0x18(%r14)
+  3d70a6:	mov    0x17c(%r12),%esi
+  3d70ae:	mov    0x150(%r12),%rax
+  3d70b6:	sub    0x148(%r12),%rax
+  3d70be:	sar    $0x5,%rax
+  3d70c2:	lea    0x1(%rsi),%edx
+  3d70c5:	cmp    %eax,%edx
+  3d70c7:	cmovg  %eax,%edx
+  3d70ca:	mov    %edx,0x17c(%r12)
+  3d70d2:	mov    (%rbx),%r12
+  3d70d5:	movss  0x13c(%r12),%xmm0
+  3d70df:	movss  %xmm0,0xb8(%rbx)
+  3d70e7:	movss  0x140(%r12),%xmm0
+  3d70f1:	jmp    3d5e39 <iota::dsp::AudioAnalyzer::process(iota::dsp::AudioFrameInput const&)+0xae9>
+  3d70f6:	test   %rdx,%rdx
+  3d70f9:	je     5bdc6 <iota::dsp::AudioAnalyzer::process(iota::dsp::AudioFrameInput const&) [clone .cold]+0x40>
+  3d70ff:	movss  %xmm3,(%rax)
+  3d7103:	jmp    3d63b0 <iota::dsp::AudioAnalyzer::process(iota::dsp::AudioFrameInput const&)+0x1060>
+  3d7108:	test   %rdx,%rdx
+  3d710b:	je     5bdc6 <iota::dsp::AudioAnalyzer::process(iota::dsp::AudioFrameInput const&) [clone .cold]+0x40>
+  3d7111:	movss  %xmm3,(%rcx)
+  3d7115:	jmp    3d5810 <iota::dsp::AudioAnalyzer::process(iota::dsp::AudioFrameInput const&)+0x4c0>
+  3d711a:	nopw   0x0(%rax,%rax,1)
+  3d7120:	movaps %xmm3,%xmm7
+  3d7123:	jmp    3d68be <iota::dsp::AudioAnalyzer::process(iota::dsp::AudioFrameInput const&)+0x156e>
+  3d7128:	nopl   0x0(%rax,%rax,1)
+  3d7130:	mov    0x10(%r14),%rcx
+  3d7134:	mov    %rcx,%rdx
+  3d7137:	sub    %rdi,%rdx
+  3d713a:	cmp    %r15,%rdx
+  3d713d:	jae    3d75e4 <iota::dsp::AudioAnalyzer::process(iota::dsp::AudioFrameInput const&)+0x2294>
+  3d7143:	lea    (%r8,%rdx,1),%r15
+  3d7147:	cmp    $0x4,%rdx
+  3d714b:	jle    3d7d32 <iota::dsp::AudioAnalyzer::process(iota::dsp::AudioFrameInput const&)+0x29e2>
+  3d7151:	mov    %r8,%rsi
+  3d7154:	call   *0xda2b6(%rip)        # 4b1410 <memmove@GLIBC_2.2.5>
+  3d715a:	mov    0x10(%r14),%rcx
+  3d715e:	sub    %r15,%r13
+  3d7161:	test   %r13,%r13
+  3d7164:	jle    3d7179 <iota::dsp::AudioAnalyzer::process(iota::dsp::AudioFrameInput const&)+0x1e29>
+  3d7166:	mov    %rcx,%rdi
+  3d7169:	mov    %r13,%rdx
+  3d716c:	mov    %r15,%rsi
+  3d716f:	call   *0xda1ab(%rip)        # 4b1320 <memcpy@GLIBC_2.14>
+  3d7175:	lea    (%rax,%r13,1),%rcx
+  3d7179:	mov    %rcx,0x10(%r14)
+  3d717d:	jmp    3d70a6 <iota::dsp::AudioAnalyzer::process(iota::dsp::AudioFrameInput const&)+0x1d56>
+  3d7182:	nopw   0x0(%rax,%rax,1)
+  3d7188:	pxor   %xmm0,%xmm0
+  3d718c:	mov    $0x1,%eax
+  3d7191:	xor    %ecx,%ecx
+  3d7193:	jmp    3d6bf4 <iota::dsp::AudioAnalyzer::process(iota::dsp::AudioFrameInput const&)+0x18a4>
+  3d7198:	nopl   0x0(%rax,%rax,1)
+  3d71a0:	test   %r14d,%r14d
+  3d71a3:	jle    3d7a31 <iota::dsp::AudioAnalyzer::process(iota::dsp::AudioFrameInput const&)+0x26e1>
+  3d71a9:	pxor   %xmm2,%xmm2
+  3d71ad:	movsd  (%rdi,%rcx,8),%xmm5
+  3d71b2:	mov    %rax,%rdx
+  3d71b5:	movapd %xmm2,%xmm1
+  3d71b9:	jmp    3d71c4 <iota::dsp::AudioAnalyzer::process(iota::dsp::AudioFrameInput const&)+0x1e74>
+  3d71bb:	nopl   0x0(%rax,%rax,1)
+  3d71c0:	movapd %xmm0,%xmm1
+  3d71c4:	movapd %xmm5,%xmm4
+  3d71c8:	pxor   %xmm0,%xmm0
+  3d71cc:	add    $0x4,%rdx
+  3d71d0:	mulsd  %xmm1,%xmm4
+  3d71d4:	cvtss2sd -0x4(%rdx),%xmm0
+  3d71d9:	addsd  %xmm4,%xmm0
+  3d71dd:	subsd  %xmm2,%xmm0
+  3d71e1:	movapd %xmm1,%xmm2
+  3d71e5:	cmp    %rdx,%r11
+  3d71e8:	jne    3d71c0 <iota::dsp::AudioAnalyzer::process(iota::dsp::AudioFrameInput const&)+0x1e70>
+  3d71ea:	movsd  (%r10,%rcx,8),%xmm2
+  3d71f0:	mulsd  %xmm0,%xmm2
+  3d71f4:	mulsd  (%r9,%rcx,8),%xmm0
+  3d71fa:	subsd  %xmm1,%xmm2
+  3d71fe:	mulsd  %xmm0,%xmm0
+  3d7202:	mulsd  %xmm2,%xmm2
+  3d7206:	addsd  %xmm0,%xmm2
+  3d720a:	pxor   %xmm0,%xmm0
+  3d720e:	sqrtsd %xmm2,%xmm2
+  3d7212:	mulsd  %xmm3,%xmm2
+  3d7216:	cvtsd2ss %xmm2,%xmm0
+  3d721a:	mulss  (%r8,%rcx,4),%xmm0
+  3d7220:	jmp    3d5b6e <iota::dsp::AudioAnalyzer::process(iota::dsp::AudioFrameInput const&)+0x81e>
+  3d7225:	nopl   (%rax)
+  3d7228:	lea    -0x54(%rbp),%rdx
+  3d722c:	lea    0x50(%rbx),%rdi
+  3d7230:	movl   $0x3c23d70a,-0x50(%rbp)
+  3d7237:	lea    -0x50(%rbp),%rsi
+  3d723b:	movss  %xmm3,-0x54(%rbp)
+  3d7240:	call   6ef30 <float const& std::clamp<float>(float const&, float const&, float const&)>
+  3d7245:	pxor   %xmm1,%xmm1
+  3d7249:	movss  (%rax),%xmm0
+  3d724d:	comiss %xmm0,%xmm1
+  3d7250:	jae    3d7263 <iota::dsp::AudioAnalyzer::process(iota::dsp::AudioFrameInput const&)+0x1f13>
+  3d7252:	movss  0x76506(%rip),%xmm1        # 44d760 <_IO_stdin_used+0x6b760>
+  3d725a:	comiss %xmm1,%xmm0
+  3d725d:	jb     3d7644 <iota::dsp::AudioAnalyzer::process(iota::dsp::AudioFrameInput const&)+0x22f4>
+  3d7263:	sub    $0x4,%r12
+  3d7267:	pxor   %xmm2,%xmm2
+  3d726b:	mov    %r13,%rax
+  3d726e:	sub    %r13,%r12
+  3d7271:	mov    %r12,%rdi
+  3d7274:	shr    $0x2,%rdi
+  3d7278:	lea    0x1(%rdi),%rsi
+  3d727c:	cmp    $0x8,%r12
+  3d7280:	jbe    3d7d2b <iota::dsp::AudioAnalyzer::process(iota::dsp::AudioFrameInput const&)+0x29db>
+  3d7286:	mov    %rsi,%rcx
+  3d7289:	movaps %xmm1,%xmm4
+  3d728c:	movaps %xmm2,%xmm3
+  3d728f:	shr    $0x2,%rcx
+  3d7293:	shufps $0x0,%xmm4,%xmm4
+  3d7297:	mov    %rcx,%rdx
+  3d729a:	shl    $0x4,%rdx
+  3d729e:	add    %r13,%rdx
+  3d72a1:	nopw   0x0(%rax,%rax,1)
+  3d72aa:	data16 cs nopw 0x0(%rax,%rax,1)
+  3d72b5:	data16 cs nopw 0x0(%rax,%rax,1)
+  3d72c0:	movups (%rax),%xmm5
+  3d72c3:	movaps %xmm3,%xmm0
+  3d72c6:	add    $0x10,%rax
+  3d72ca:	subps  %xmm5,%xmm0
+  3d72cd:	mulps  %xmm4,%xmm0
+  3d72d0:	addps  %xmm5,%xmm0
+  3d72d3:	movups %xmm0,-0x10(%rax)
+  3d72d7:	cmp    %rdx,%rax
+  3d72da:	jne    3d72c0 <iota::dsp::AudioAnalyzer::process(iota::dsp::AudioFrameInput const&)+0x1f70>
+  3d72dc:	lea    0x0(,%rcx,4),%rdx
+  3d72e4:	cmp    %rsi,%rdx
+  3d72e7:	je     3d5cc0 <iota::dsp::AudioAnalyzer::process(iota::dsp::AudioFrameInput const&)+0x970>
+  3d72ed:	cmp    %rdx,%rdi
+  3d72f0:	je     3d7331 <iota::dsp::AudioAnalyzer::process(iota::dsp::AudioFrameInput const&)+0x1fe1>
+  3d72f2:	movq   0x0(%r13,%rdx,4),%xmm4
+  3d72f9:	movaps %xmm1,%xmm3
+  3d72fc:	sub    %rdx,%rsi
+  3d72ff:	shufps $0xe0,%xmm3,%xmm3
+  3d7303:	movq   %xmm3,%xmm3
+  3d7307:	mov    %rsi,%rcx
+  3d730a:	subps  %xmm4,%xmm2
+  3d730d:	shr    $1,%rcx
+  3d7310:	and    $0x1,%esi
+  3d7313:	movq   %xmm2,%xmm0
+  3d7317:	mulps  %xmm3,%xmm0
+  3d731a:	movq   %xmm0,%xmm0
+  3d731e:	addps  %xmm4,%xmm0
+  3d7321:	movlps %xmm0,0x0(%r13,%rdx,4)
+  3d7327:	je     3d5cc0 <iota::dsp::AudioAnalyzer::process(iota::dsp::AudioFrameInput const&)+0x970>
+  3d732d:	lea    (%rax,%rcx,8),%rax
+  3d7331:	movss  (%rax),%xmm2
+  3d7335:	pxor   %xmm0,%xmm0
+  3d7339:	subss  %xmm2,%xmm0
+  3d733d:	mulss  %xmm1,%xmm0
+  3d7341:	addss  %xmm2,%xmm0
+  3d7345:	movss  %xmm0,(%rax)
+  3d7349:	jmp    3d5cc0 <iota::dsp::AudioAnalyzer::process(iota::dsp::AudioFrameInput const&)+0x970>
+  3d734e:	xchg   %ax,%ax

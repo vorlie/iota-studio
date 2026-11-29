@@ -1,0 +1,150 @@
+=== TIMESTAMP ===
+2026-11-29T02:12:27+01:00
+=== FILE ===
+/usr/bin/iota_studio: ELF 64-bit LSB pie executable, x86-64, version 1 (SYSV), dynamically linked, interpreter /lib64/ld-linux-x86-64.so.2, BuildID[sha1]=7ee5be8207d044f3029c8b6c92cdf239d80a71ef, for GNU/Linux 4.4.0, stripped
+-rwxr-xr-x 2 root root 4.8M Nov 27 23:07 /usr/bin/iota_studio
+-rwxr-xr-x 2 root root  63M Nov 27 23:07 /usr/lib/debug/usr/bin/iota_studio.debug
+=== SECTIONS ===
+There are 31 section headers, starting at offset 0x4b4848:
+
+Section Headers:
+  [Nr] Name              Type             Address           Offset
+       Size              EntSize          Flags  Link  Info  Align
+  [ 0]                   NULL             0000000000000000  00000000
+       0000000000000000  0000000000000000           0     0     0
+  [ 1] .note.gnu.bu[...] NOTE             00000000000003c0  000003c0
+       0000000000000024  0000000000000000   A       0     0     4
+  [ 2] .interp           PROGBITS         00000000000003e4  000003e4
+       000000000000001c  0000000000000000   A       0     0     1
+  [ 3] .gnu.hash         GNU_HASH         0000000000000400  00000400
+       0000000000000120  0000000000000000   A       4     0     8
+  [ 4] .dynsym           DYNSYM           0000000000000520  00000520
+       0000000000002a90  0000000000000018   A       5     1     8
+  [ 5] .dynstr           STRTAB           0000000000002fb0  00002fb0
+       0000000000002977  0000000000000000   A       0     0     1
+  [ 6] .gnu.version      VERSYM           0000000000005928  00005928
+       000000000000038c  0000000000000002   A       4     0     2
+  [ 7] .gnu.version_r    VERNEED          0000000000005cb8  00005cb8
+       00000000000002e0  0000000000000000   A       5     5     8
+  [ 8] .rela.dyn         RELA             0000000000005f98  00005f98
+       0000000000003018  0000000000000018   A       4     0     8
+  [ 9] .relr.dyn         RELR             0000000000008fb0  00008fb0
+       00000000000004a0  0000000000000008   A       0     0     8
+  [10] .init             PROGBITS         000000000000a000  0000a000
+       000000000000001b  0000000000000000  AX       0     0     4
+  [11] .text             PROGBITS         000000000000a040  0000a040
+       00000000003d7353  0000000000000000  AX       0     0     64
+  [12] .fini             PROGBITS         00000000003e1394  003e1394
+       000000000000000d  0000000000000000  AX       0     0     4
+  [13] .rodata           PROGBITS         00000000003e2000  003e2000
+       000000000007fb00  0000000000000000   A       0     0     32
+  [14] .eh_frame_hdr     PROGBITS         0000000000461b00  00461b00
+       00000000000068bc  0000000000000000   A       0     0     4
+  [15] .eh_frame         PROGBITS         00000000004683c0  004683c0
+       0000000000029a88  0000000000000000   A       0     0     8
+  [16] .sframe           GNU_SFRAME       0000000000491e48  00491e48
+       000000000000004e  0000000000000000   A       0     0     8
+  [17] .gcc_except_table PROGBITS         0000000000491eb4  00491eb4
+       000000000000f050  0000000000000000   A       0     0     4
+  [18] .note.gnu.pr[...] NOTE             00000000004a0f08  004a0f08
+       0000000000000050  0000000000000000   A       0     0     8
+  [19] .note.ABI-tag     NOTE             00000000004a0f58  004a0f58
+       0000000000000020  0000000000000000   A       0     0     4
+  [20] .tbss             NOBITS           00000000004a18c8  004a18c8
+       0000000000000008  0000000000000000 WAT       0     0     8
+  [21] .init_array       INIT_ARRAY       00000000004a18c8  004a18c8
+       0000000000000010  0000000000000008  WA       0     0     8
+  [22] .fini_array       FINI_ARRAY       00000000004a18d8  004a18d8
+       0000000000000008  0000000000000008  WA       0     0     8
+  [23] .data.rel.ro      PROGBITS         00000000004a18e0  004a18e0
+       000000000000f720  0000000000000000  WA       0     0     32
+  [24] .dynamic          DYNAMIC          00000000004b1000  004b1000
+       0000000000000290  0000000000000010  WA       5     0     8
+  [25] .got              PROGBITS         00000000004b1290  004b1290
+       0000000000000d58  0000000000000008  WA       0     0     8
+  [26] .data             PROGBITS         00000000004b2000  004b2000
+       00000000000026d4  0000000000000000  WA       0     0     32
+  [27] .bss              NOBITS           00000000004b4700  004b46d4
+       0000000000024420  0000000000000000  WA       0     0     64
+  [28] .comment          PROGBITS         0000000000000000  004b46d4
+       000000000000001b  0000000000000001  MS       0     0     1
+  [29] .gnu_debuglink    PROGBITS         0000000000000000  004b46f0
+       0000000000000018  0000000000000000           0     0     4
+  [30] .shstrtab         STRTAB           0000000000000000  004b4708
+       0000000000000139  0000000000000000           0     0     1
+Key to Flags:
+  W (write), A (alloc), X (execute), M (merge), S (strings), I (info),
+  L (link order), O (extra OS processing required), G (group), T (TLS),
+  C (compressed), x (unknown), o (OS specific), E (exclude),
+  D (mbind), l (large), p (processor specific)
+=== COMMENT ===
+
+String dump of section '.comment':
+  [     0]  GCC: (GNU) 16.2.1 20260810
+
+=== LDD ===
+	linux-vdso.so.1 (0x00007fb39b605000)
+	libfontconfig.so.1 => /usr/lib/libfontconfig.so.1 (0x00007fb39b557000)
+	libdiscord_partner_sdk.so => /usr/bin/libdiscord_partner_sdk.so (0x00007fb39a400000)
+	libwayland-client.so.0 => /usr/lib/libwayland-client.so.0 (0x00007fb39b547000)
+	libOpenGL.so.0 => /usr/lib/libOpenGL.so.0 (0x00007fb39b523000)
+	libm.so.6 => /usr/lib/libm.so.6 (0x00007fb39aec9000)
+	libcurl.so.4 => /usr/lib/libcurl.so.4 (0x00007fb39a2f5000)
+	libfreetype.so.6 => /usr/lib/libfreetype.so.6 (0x00007fb39a210000)
+	libharfbuzz.so.0 => /usr/lib/libharfbuzz.so.0 (0x00007fb39a08f000)
+	libstdc++.so.6 => /usr/lib/libstdc++.so.6 (0x00007fb399c00000)
+	libgcc_s.so.1 => /usr/lib/libgcc_s.so.1 (0x00007fb39b4f4000)
+	libc.so.6 => /usr/lib/libc.so.6 (0x00007fb399800000)
+	libexpat.so.1 => /usr/lib/libexpat.so.1 (0x00007fb39ae9a000)
+	libpthread.so.0 => /usr/lib/libpthread.so.0 (0x00007fb39b4ed000)
+	libatomic.so.1 => /usr/lib/libatomic.so.1 (0x00007fb39b4e2000)
+	libasound.so.2 => /usr/lib/libasound.so.2 (0x00007fb399f96000)
+	libpulse.so.0 => /usr/lib/libpulse.so.0 (0x00007fb39ae47000)
+	libX11.so.6 => /usr/lib/libX11.so.6 (0x00007fb399aae000)
+	libdl.so.2 => /usr/lib/libdl.so.2 (0x00007fb39b4db000)
+	librt.so.1 => /usr/lib/librt.so.1 (0x00007fb39ae42000)
+	/lib64/ld-linux-x86-64.so.2 => /usr/lib64/ld-linux-x86-64.so.2 (0x00007fb39b607000)
+	libffi.so.8 => /usr/lib/libffi.so.8 (0x00007fb39ae34000)
+	libGLdispatch.so.0 => /usr/lib/libGLdispatch.so.0 (0x00007fb399f1d000)
+	libnghttp3.so.9 => /usr/lib/libnghttp3.so.9 (0x00007fb399ef5000)
+	libngtcp2_crypto_ossl.so.0 => /usr/lib/libngtcp2_crypto_ossl.so.0 (0x00007fb39ae27000)
+	libngtcp2.so.16 => /usr/lib/libngtcp2.so.16 (0x00007fb399a51000)
+	libnghttp2.so.14 => /usr/lib/libnghttp2.so.14 (0x00007fb399a27000)
+	libidn2.so.0 => /usr/lib/libidn2.so.0 (0x00007fb399ed3000)
+	libssh2.so.1 => /usr/lib/libssh2.so.1 (0x00007fb3997b2000)
+	libpsl.so.5 => /usr/lib/libpsl.so.5 (0x00007fb39979e000)
+	libssl.so.4 => /usr/lib/libssl.so.4 (0x00007fb399684000)
+	libcrypto.so.4 => /usr/lib/libcrypto.so.4 (0x00007fb399000000)
+	libgssapi_krb5.so.2 => /usr/lib/libgssapi_krb5.so.2 (0x00007fb39962c000)
+	libzstd.so.1 => /usr/lib/libzstd.so.1 (0x00007fb398f46000)
+	libbrotlidec.so.1 => /usr/lib/libbrotlidec.so.1 (0x00007fb39961c000)
+	libz.so.1 => /usr/lib/libz.so.1 (0x00007fb399601000)
+	libbz2.so.1.0 => /usr/lib/libbz2.so.1.0 (0x00007fb3995ee000)
+	libpng16.so.16 => /usr/lib/libpng16.so.16 (0x00007fb398f09000)
+	libglib-2.0.so.0 => /usr/lib/libglib-2.0.so.0 (0x00007fb398da4000)
+	libgraphite2.so.3 => /usr/lib/libgraphite2.so.3 (0x00007fb3995cb000)
+	libpulsecommon-17.0.so => /usr/lib/pulseaudio/libpulsecommon-17.0.so (0x00007fb398d22000)
+	libdbus-1.so.3 => /usr/lib/libdbus-1.so.3 (0x00007fb398ccc000)
+	libxcb.so.1 => /usr/lib/libxcb.so.1 (0x00007fb398ca1000)
+	libunistring.so.5 => /usr/lib/libunistring.so.5 (0x00007fb398aba000)
+	libbrotlienc.so.1 => /usr/lib/libbrotlienc.so.1 (0x00007fb3989f5000)
+	libkrb5.so.3 => /usr/lib/libkrb5.so.3 (0x00007fb398926000)
+	libk5crypto.so.3 => /usr/lib/libk5crypto.so.3 (0x00007fb3988f8000)
+	libcom_err.so.2 => /usr/lib/libcom_err.so.2 (0x00007fb3995c1000)
+	libkrb5support.so.0 => /usr/lib/libkrb5support.so.0 (0x00007fb3988e9000)
+	libkeyutils.so.1 => /usr/lib/libkeyutils.so.1 (0x00007fb3988e2000)
+	libresolv.so.2 => /usr/lib/libresolv.so.2 (0x00007fb3988cf000)
+	libbrotlicommon.so.1 => /usr/lib/libbrotlicommon.so.1 (0x00007fb3988ac000)
+	libpcre2-8.so.0 => /usr/lib/libpcre2-8.so.0 (0x00007fb3987f7000)
+	libsndfile.so.1 => /usr/lib/libsndfile.so.1 (0x00007fb39876d000)
+	libsystemd.so.0 => /usr/lib/libsystemd.so.0 (0x00007fb398623000)
+	libasyncns.so.0 => /usr/lib/libasyncns.so.0 (0x00007fb39861b000)
+	libXau.so.6 => /usr/lib/libXau.so.6 (0x00007fb398616000)
+	libXdmcp.so.6 => /usr/lib/libXdmcp.so.6 (0x00007fb39860c000)
+	libogg.so.0 => /usr/lib/libogg.so.0 (0x00007fb398602000)
+	libvorbisenc.so.2 => /usr/lib/libvorbisenc.so.2 (0x00007fb39856a000)
+	libFLAC.so.14 => /usr/lib/libFLAC.so.14 (0x00007fb398521000)
+	libopus.so.0 => /usr/lib/libopus.so.0 (0x00007fb398000000)
+	libmpg123.so.0 => /usr/lib/libmpg123.so.0 (0x00007fb3984c0000)
+	libmp3lame.so.0 => /usr/lib/libmp3lame.so.0 (0x00007fb398472000)
+	libvorbis.so.0 => /usr/lib/libvorbis.so.0 (0x00007fb398444000)

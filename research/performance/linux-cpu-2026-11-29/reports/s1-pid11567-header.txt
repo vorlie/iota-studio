@@ -1,0 +1,55 @@
+# ========
+# captured on    : Sun Nov 29 02:17:50 2026
+# header version : 1
+# data offset    : 3144
+# data size      : 28685024
+# feat offset    : 28688168
+# hostname : fuckwindows2
+# os release : 7.3.6-zen1-1-zen
+# perf version : 7.3.6-1
+# arch : x86_64
+# nrcpus online : 12
+# nrcpus avail : 12
+# cpudesc : AMD Ryzen 5 3600 6-Core Processor
+# cpuid : AuthenticAMD,23,113,0
+# total memory : 16273332 kB
+# cmdline : /usr/bin/perf 
+# event : name = cpu/cycles/P, , id = { 1315, 1316, 1317, 1318, 1319, 1320, 1321, 1322, 1323, 1324, 1325, 1326, 1327, 1328, 1329, 1330, 1331, 1332, 1333, 1334, 1335, 1336, 1337, 1338, 1339, 1340, 1341, 1342, 1343, 1344, 1345, 1346, 1347, 1348, 1349, 1350, 1351, 1352, 1353, 1354, 1355, 1356, 1357, 1358, 1359, 1360, 1361, 1362, 1363, 1364, 1365, 1366, 1367, 1368, 1369, 1370, 1371, 1372, 1373, 1374, 1375, 1376, 1377, 1378, 1379, 1380, 1381, 1382, 1383, 1384, 1385, 1386, 1387, 1388, 1389, 1390, 1391, 1392, 1393, 1394, 1395, 1396, 1397, 1398, 1399, 1400, 1401, 1402, 1403, 1404, 1405, 1406, 1407, 1408, 1409, 1410, 1411, 1412, 1413, 1414, 1415, 1416, 1417, 1418, 1419, 1420, 1421, 1422, 1423, 1424, 1425, 1426, 1427, 1428, 1429, 1430, 1431, 1432, 1433, 1434, 1435, 1436, 1437, 1438, 1439, 1440, 1441, 1442, 1443, 1444, 1445, 1446, 1447, 1448, 1449, 1450, 1451, 1452, 1453, 1454, 1455, 1456, 1457, 1458, 1459, 1460, 1461, 1462, 1463, 1464, 1465, 1466, 1467, 1468, 1469, 1470, 1471, 1472, 1473, 1474, 1475, 1476, 1477, 1478, 1479, 1480, 1481, 1482, 1483, 1484, 1485, 1486, 1487, 1488, 1489, 1490, 1491, 1492, 1493, 1494, 1495, 1496, 1497, 1498, 1499, 1500, 1501, 1502, 1503, 1504, 1505, 1506, 1507, 1508, 1509, 1510, 1511, 1512, 1513, 1514, 1515, 1516, 1517, 1518, 1519, 1520, 1521, 1522, 1523, 1524, 1525, 1526, 1527, 1528, 1529, 1530, 1531, 1532, 1533, 1534, 1535, 1536, 1537, 1538, 1539, 1540, 1541, 1542, 1543, 1544, 1545, 1546, 1547, 1548, 1549, 1550, 1551, 1552, 1553, 1554, 1555, 1556, 1557, 1558, 1559, 1560, 1561, 1562, 1563, 1564, 1565, 1566, 1567, 1568, 1569, 1570, 1571, 1572, 1573, 1574, 1575, 1576, 1577, 1578, 1579, 1580, 1581, 1582, 1583, 1584, 1585, 1586, 1587, 1588, 1589, 1590, 1591, 1592, 1593, 1594, 1595, 1596, 1597, 1598, 1599, 1600, 1601, 1602, 1603, 1604, 1605, 1606, 1607, 1608, 1609, 1610, 1611, 1612, 1613, 1614, 1615, 1616, 1617, 1618, 1619, 1620, 1621, 1622, 1623, 1624, 1625, 1626, 1627, 1628, 1629, 1630, 1631, 1632, 1633, 1634, 1635, 1636, 1637, 1638, 1639, 1640, 1641, 1642, 1643, 1644, 1645, 1646, 1647, 1648, 1649, 1650, 1651, 1652, 1653, 1654, 1655, 1656, 1657, 1658, 1659, 1660, 1661, 1662, 1663, 1664, 1665, 1666, 1667, 1668, 1669, 1670, 1671, 1672, 1673, 1674 }, type = 0 (PERF_TYPE_HARDWARE), size = 144, config = 0 (PERF_COUNT_HW_CPU_CYCLES), { sample_period, sample_freq } = 199, sample_type = IP|TID|TIME|CALLCHAIN|PERIOD|REGS_USER|STACK_USER, read_format = ID|LOST, disabled = 1, inherit = 1, mmap = 1, comm = 1, freq = 1, task = 1, precise_ip = 2, mmap_data = 1, sample_id_all = 1, exclude_callchain_user = 1, mmap2 = 1, comm_exec = 1, ksymbol = 1, bpf_event = 1, build_id = 1, sample_regs_user = 0xff0fff, sample_stack_user = 8192
+# CPU_TOPOLOGY info available, use -I to display
+# NUMA_TOPOLOGY info available, use -I to display
+# pmu mappings: cpu = 4, amd_iommu_0 = 12, breakpoint = 5, drm_amdgpu = 4294836224, hwmon_amdgpu = 4294901761, hwmon_asus = 4294901763, hwmon_k10temp = 4294901762, hwmon_nvme = 4294901760, ibs_fetch = 10, ibs_op = 11, kprobe = 8, msr = 13, power = 14, power_core = 15, software = 1, tool = 4294967294, tracepoint = 2, uprobe = 9
+# CACHE info available, use -I to display
+# time of first sample : 2376.329545
+# time of last sample : 2396.325512
+# sample duration :  19995.966 ms
+# MEM_TOPOLOGY info available, use -I to display
+# bpf_prog_info 18: bpf_prog_31693491f67d18ed_restrict_filesystems addr 0xffffffffc0400ea0 size 297
+# bpf_prog_info 33: bpf_prog_772db7720b2728e9_sd_fw_egress addr 0xffffffffc040d910 size 67
+# bpf_prog_info 34: bpf_prog_772db7720b2728e9_sd_fw_ingress addr 0xffffffffc040d9ac size 67
+# bpf_prog_info 46: bpf_prog_1b5c9b2e86a31c63 addr 0xffffffffc04115a8 size 467
+# bpf_prog_info 50: bpf_prog_a97c143260cd9940_sd_devices addr 0xffffffffc0411790 size 271
+# bpf_prog_info 51: bpf_prog_feaab199760324c9_sd_devices addr 0xffffffffc04118e8 size 322
+# bpf_prog_info 52: bpf_prog_772db7720b2728e9_sd_fw_egress addr 0xffffffffc0411510 size 67
+# bpf_prog_info 53: bpf_prog_772db7720b2728e9_sd_fw_ingress addr 0xffffffffc0411ce4 size 67
+# bpf_prog_info 54: bpf_prog_772db7720b2728e9_sd_fw_egress addr 0xffffffffc0411d48 size 67
+# bpf_prog_info 55: bpf_prog_772db7720b2728e9_sd_fw_ingress addr 0xffffffffc0411dc8 size 67
+# bpf_prog_info 56: bpf_prog_a97c143260cd9940_sd_devices addr 0xffffffffc0411e6c size 271
+# bpf_prog_info 57: bpf_prog_772db7720b2728e9_sd_fw_egress addr 0xffffffffc0411fa4 size 67
+# bpf_prog_info 58: bpf_prog_772db7720b2728e9_sd_fw_ingress addr 0xffffffffc041202c size 67
+# bpf_prog_info 59: bpf_prog_772db7720b2728e9_sd_fw_egress addr 0xffffffffc04120b4 size 67
+# bpf_prog_info 60: bpf_prog_772db7720b2728e9_sd_fw_ingress addr 0xffffffffc0412120 size 67
+# bpf_prog_info 61: bpf_prog_a97c143260cd9940_sd_devices addr 0xffffffffc04121ac size 271
+# bpf_prog_info 62: bpf_prog_71bba91db5466642_sd_devices addr 0xffffffffc04122d4 size 493
+# bpf_prog_info 63: bpf_prog_772db7720b2728e9_sd_fw_egress addr 0xffffffffc0412510 size 67
+# bpf_prog_info 64: bpf_prog_772db7720b2728e9_sd_fw_ingress addr 0xffffffffc04125a8 size 67
+# bpf_prog_info 65: bpf_prog_98b7b6f166b26c8a_sd_devices addr 0xffffffffc0412608 size 114
+# btf info of id 36
+# cpu pmu capabilities: max_precise=0
+# AMD systems uses ibs_op// PMU for some precise events, e.g.: cycles:p, see the 'perf list' man page for further details.
+# CPU_DOMAIN_INFO info available, use -I to display
+# e_machine : 62
+#   e_flags : 0
+# cacheline size: 64
+# missing features: TRACING_DATA BUILD_ID BRANCH_STACK GROUP_DESC AUXTRACE STAT CLOCKID DIR_FORMAT COMPRESSED CLOCK_DATA HYBRID_TOPOLOGY 
+# ========
+#

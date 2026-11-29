@@ -1,0 +1,57 @@
+[2026-11-29T02:12:27+01:00] lscpu > research/performance/linux-cpu-2026-11-29/raw/env-lscpu.txt
+[2026-11-29T02:12:27+01:00] lstopo --of txt --no-io > research/performance/linux-cpu-2026-11-29/raw/env-lstopo.txt
+[2026-11-29T02:12:27+01:00] collect system metadata > research/performance/linux-cpu-2026-11-29/raw/env-system.txt
+[2026-11-29T02:12:27+01:00] collect binary metadata > research/performance/linux-cpu-2026-11-29/raw/binary-metadata.txt
+[2026-11-29T02:12:27+01:00] objdump/nm ISA check > research/performance/linux-cpu-2026-11-29/raw/binary-isa-check.txt
+[2026-11-29T02:12:56+01:00] capture s1-proc-snapshot.txt
+[2026-11-29T02:12:56+01:00] pidstat -t -p 11567 1 10 > research/performance/linux-cpu-2026-11-29/raw/s1-pidstat-p11567.txt
+[2026-11-29T02:13:06+01:00] mpstat -P ALL 1 5 > research/performance/linux-cpu-2026-11-29/raw/s1-mpstat.txt
+[2026-11-29T02:13:11+01:00] perf stat -d -d -p 11567 -- sleep 10 > research/performance/linux-cpu-2026-11-29/raw/s1-perf-stat-pid11567.txt
+[2026-11-29T02:13:21+01:00] perf stat -d -d -t 11567 -- sleep 10 > research/performance/linux-cpu-2026-11-29/raw/s1-perf-stat-tid11567.txt
+[2026-11-29T02:13:31+01:00] capture post-baseline GPU sysfs
+[2026-11-29T02:13:46+01:00] inspect hot disasm & makepkg.conf & lround/fmod sites
+[2026-11-29T02:14:08+01:00] inspect Goertzel loop disasm & ColorRgba::lerp source
+[2026-11-29T02:14:21+01:00] copy MCP step snapshots & inspect Goertzel disasm 0x3d6100..0x3d6550
+[2026-11-29T02:14:31+01:00] inspect Goertzel loop 0x3d6e00..0x3d7350
+[2026-11-29T02:20:14+01:00] perf report --header-only > research/performance/linux-cpu-2026-11-29/reports/s1-pid11567-header.txt
+[2026-11-29T02:20:14+01:00] perf report s1-pid11567 self (--no-children --sort comm,tid,dso,symbol)
+[2026-11-29T02:20:14+01:00] perf report s1-pid11567 callgraph (--children)
+[2026-11-29T02:20:38+01:00] perf report --header-only > research/performance/linux-cpu-2026-11-29/reports/s1-pid11567-header.txt
+[2026-11-29T02:20:38+01:00] perf report s1-pid11567 self (--no-children --sort comm,pid,dso,symbol)
+[2026-11-29T02:20:50+01:00] perf report s1-pid11567 callgraph (--children)
+[2026-11-29T02:20:51+01:00] perf report s1-tid11567 self (--no-children --sort dso,symbol)
+[2026-11-29T02:20:52+01:00] perf report s1-tid11567 callgraph (--children)
+[2026-11-29T02:21:05+01:00] perf report s1-pid11567 flat self (-g none)
+[2026-11-29T02:21:05+01:00] perf report s1-tid11567 flat self (-g none)
+[2026-11-29T02:21:05+01:00] perf annotate s1-tid11567 hot symbols
+[2026-11-29T02:21:13+01:00] perf annotate AudioAnalyzer::process & renderSegment (no head SIGPIPE)
+[2026-11-29T02:22:07+01:00] capture s2-proc-snapshot.txt
+[2026-11-29T02:22:07+01:00] pidstat -t -p 11567 1 10 > research/performance/linux-cpu-2026-11-29/raw/s2-pidstat-p11567.txt
+[2026-11-29T02:22:17+01:00] perf stat -d -d -p 11567 -- sleep 10 > research/performance/linux-cpu-2026-11-29/raw/s2-perf-stat-pid11567.txt
+[2026-11-29T02:22:27+01:00] perf stat -d -d -t 11567 -- sleep 10 > research/performance/linux-cpu-2026-11-29/raw/s2-perf-stat-tid11567.txt
+[2026-11-29T02:22:37+01:00] perf report s2 header/flat/callgraph
+[2026-11-29T02:23:06+01:00] s2 annotate & check PID 11567 live CPU
+[2026-11-29T02:28:27+01:00] capture s4-proc-snapshot.txt
+[2026-11-29T02:28:27+01:00] perf report s3 header/flat/callgraph
+[2026-11-29T02:28:28+01:00] perf report s4 header/flat/callgraph
+[2026-11-29T02:28:56+01:00] perf annotate s3 particle & audio symbols
+[2026-11-29T02:28:57+01:00] perf annotate s4 particle & audio symbols
+[USER-EXECUTED S1-S4 PERF RECORD & SCENARIO CAPTURES]
+# S1 (~02:17-02:18 CET): Audio playing, Comp 5 particles hidden
+#   sudo perf record -F 199 -g --call-graph dwarf -p 11567 -o research/performance/linux-cpu-2026-11-29/raw/s1-current-pid11567.perf.data -- sleep 20
+#   sudo perf record -F 199 -g --call-graph dwarf -t 11567 -o research/performance/linux-cpu-2026-11-29/raw/s1-current-tid11567.perf.data -- sleep 20
+#   sudo chown "$USER:$USER" research/performance/linux-cpu-2026-11-29/raw/s1-*.perf.data
+# S2 (~02:20-02:21 CET): Audio paused (0.0s), Comp 5 particles hidden
+#   sudo perf record -F 199 -g --call-graph dwarf -p 11567 -o research/performance/linux-cpu-2026-11-29/raw/s2-paused-pid11567.perf.data -- sleep 20
+#   sudo perf record -F 199 -g --call-graph dwarf -t 11567 -o research/performance/linux-cpu-2026-11-29/raw/s2-paused-tid11567.perf.data -- sleep 20
+#   sudo chown "$USER:$USER" research/performance/linux-cpu-2026-11-29/raw/s2-*.perf.data
+# S3 (~02:24-02:25 CET): Audio paused, Comp 5 particles visible
+#   sudo perf record -F 199 -g --call-graph dwarf -p 11567 -o research/performance/linux-cpu-2026-11-29/raw/s3-particles-paused-pid11567.perf.data -- sleep 20
+#   sudo perf record -F 199 -g --call-graph dwarf -t 11567 -o research/performance/linux-cpu-2026-11-29/raw/s3-particles-paused-tid11567.perf.data -- sleep 20
+#   sudo chown "$USER:$USER" research/performance/linux-cpu-2026-11-29/raw/s3-*.perf.data
+# S4 (~02:26-02:27 CET): Audio playing + Comp 5 particles visible
+#   pidstat -t -p 11567 1 10 > research/performance/linux-cpu-2026-11-29/raw/s4-pidstat-p11567.txt
+#   perf stat -d -d -t 11567 -- sleep 10 2> research/performance/linux-cpu-2026-11-29/raw/s4-perf-stat-tid11567.txt
+#   sudo perf record -F 199 -g --call-graph dwarf -p 11567 -o research/performance/linux-cpu-2026-11-29/raw/s4-combined-pid11567.perf.data -- sleep 20
+#   sudo perf record -F 199 -g --call-graph dwarf -t 11567 -o research/performance/linux-cpu-2026-11-29/raw/s4-combined-tid11567.perf.data -- sleep 20
+#   sudo chown "$USER:$USER" research/performance/linux-cpu-2026-11-29/raw/s4-*.perf.data

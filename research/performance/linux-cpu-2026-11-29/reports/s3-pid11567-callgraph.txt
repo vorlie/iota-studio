@@ -1,0 +1,867 @@
+# To display the perf.data header info, please use --header/--header-only options.
+#
+#
+# Total Lost Samples: 0
+#
+# Samples: 3K of event 'cpu/cycles/P'
+# Event count (approx.): 60983695015
+#
+# Children      Self       Samples  Command          Shared Object                 Symbol                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          
+# ........  ........  ............  ...............  ............................  ................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................
+#
+    96.40%     0.00%             0  iota_studio      iota_studio                   [.] main
+            |
+            ---main
+               iota::studio::EditorApp::run() (inlined)
+               iota::studio::EditorApp::tickFrame() (inlined)
+               |          
+               |--94.47%--iota::engine::SceneRenderer::renderFrame(iota::model::Project const&, iota::audio::AudioEngine const&, iota::engine::FrameTiming const&, int, int, iota::rhi::RenderTargetHandle, iota::engine::RenderFrameStats*) [clone .constprop.0]
+               |          |          
+               |          |--68.59%--iota::dsp::AudioAnalyzer::process(iota::dsp::AudioFrameInput const&)
+               |          |          
+               |          |--13.27%--iota::engine::SceneRenderer::Impl::renderParticlesElement(iota::model::Project const&, int, int, iota::model::Element const&, iota::rhi::RenderTargetHandle, iota::dsp::MVarEvalContext const&, iota::engine::RenderFrameStats*)
+               |          |          |          
+               |          |          |--11.35%--iota::engine::ParticleSystem::step(iota::engine::ParticleSimConfig const&, iota::core::RectF const&, int, int, float, std::span<iota::engine::EmitterSamplePoint const, 18446744073709551615ul>) (inlined)
+               |          |          |          |          
+               |          |          |           --11.02%--iota::engine::ParticleSystem::stepSubstep(iota::engine::ParticleSimConfig const&, iota::core::RectF const&, int, int, float, float, iota::core::Vec2, std::span<iota::engine::EmitterSamplePoint const, 18446744073709551615ul>) [clone .isra.0]
+               |          |          |                     |          
+               |          |          |                      --10.96%--iota::engine::curlNoise3D(float, float, float, int) (inlined)
+               |          |          |                                |          
+               |          |          |                                |--8.56%--iota::engine::(anonymous namespace)::gradientNoise3DDeriv(float, float, float)
+               |          |          |                                |          |          
+               |          |          |                                |          |--5.51%--iota::engine::(anonymous namespace)::hashGrad3DWithDeriv(int, int, int, float, float, float)
+               |          |          |                                |          |          
+               |          |          |                                |           --0.57%--std::floor(float) (inlined)
+               |          |          |                                |          
+               |          |          |                                |--1.76%--0x1
+               |          |          |                                |          iota::engine::(anonymous namespace)::hashGrad3DWithDeriv(int, int, int, float, float, float)
+               |          |          |                                |          
+               |          |          |                                 --0.65%--iota::engine::ParticleSystem::stepSubstep(iota::engine::ParticleSimConfig const&, iota::core::RectF const&, int, int, float, float, iota::core::Vec2, std::span<iota::engine::EmitterSamplePoint const, 18446744073709551615ul>) [clone .isra.0]
+               |          |          |          
+               |          |          |--0.98%--iota::engine::ParticleSystem::buildGeometry(iota::engine::ParticleSimConfig const&, iota::core::RectF const&, int, int, bool, bool, std::vector<iota::rhi::VertexPosColUv, std::allocator<iota::rhi::VertexPosColUv> >&, std::vector<unsigned int, std::allocator<unsigned int> >&) const (inlined)
+               |          |          |          |          
+               |          |          |           --0.53%--iota::engine::ParticleSystem::buildGeometry(iota::engine::ParticleSimConfig const&, iota::core::RectF const&, int, int, bool, bool, std::vector<iota::rhi::VertexPosColUv, std::allocator<iota::rhi::VertexPosColUv> >&, std::vector<unsigned int, std::allocator<unsigned int> >&) const::{lambda(float, float, iota::engine::ParticleSystem::DrawItem const&)#1}::operator()(float, float, iota::engine::ParticleSystem::DrawItem const&) const [clone .lto_priv.0]
+               |          |          |          
+               |          |           --0.59%--iota::rhi::Gl45RenderDevice::drawIndexed(iota::rhi::PrimitiveTopology, std::span<iota::rhi::VertexPosColUv const, 18446744073709551615ul>, std::span<unsigned int const, 18446744073709551615ul>)
+               |          |                     memcpy (inlined)
+               |          |          
+               |           --11.44%--iota::engine::SceneRenderer::Impl::renderBarsElement(iota::model::Project const&, int, int, iota::model::Element const&, iota::dsp::MVarEvalContext const&, int, iota::engine::RenderFrameStats*)
+               |                     |          
+               |                     |--3.83%--iota::engine::SceneRenderer::Impl::renderSegment(iota::model::PropertyEntry const&, std::vector<iota::engine::(anonymous namespace)::ShapePoint, std::allocator<iota::engine::(anonymous namespace)::ShapePoint> > const&, std::vector<float, std::allocator<float> > const&, float, bool, iota::core::BlendMode)
+               |                     |          |          
+               |                     |          |--2.51%--operator() (inlined)
+               |                     |          |          |          
+               |                     |          |           --1.21%--iota::core::ColorRgba::lerp(iota::core::ColorRgba, iota::core::ColorRgba, float) (inlined)
+               |                     |          |                     |          
+               |                     |          |                      --1.12%--operator() (inlined)
+               |                     |          |                                |          
+               |                     |          |                                 --0.65%--std::lround(float) (inlined)
+               |                     |          |          
+               |                     |           --0.77%--std::vector<unsigned int, std::allocator<unsigned int> >::push_back(unsigned int&&) (inlined)
+               |                     |          
+               |                     |--3.33%--iota::rhi::Gl45RenderDevice::drawIndexed(iota::rhi::PrimitiveTopology, std::span<iota::rhi::VertexPosColUv const, 18446744073709551615ul>, std::span<unsigned int const, 18446744073709551615ul>)
+               |                     |          memcpy (inlined)
+               |                     |          |          
+               |                     |          |--0.62%--0x7fca9bd76945
+               |                     |          |          
+               |                     |           --0.53%--0x7fca9bd76940
+               |                     |          
+               |                     |--2.80%--iota::dsp::interpolateBarCurve(std::span<float const, 18446744073709551615ul>, iota::dsp::CurveInterpolationMode, int, bool, std::vector<float, std::allocator<float> >&) (inlined)
+               |                     |          |          
+               |                     |          |--1.93%--iota::dsp::interpolateBarCurve(std::span<float const, 18446744073709551615ul>, iota::dsp::CurveInterpolationMode, int, bool, std::vector<float, std::allocator<float> >&)::{lambda(int, float)#1}::operator()(int, float) const (inlined)
+               |                     |          |          |          
+               |                     |          |           --0.63%--iota::dsp::interpolateBarCurve(std::span<float const, 18446744073709551615ul>, iota::dsp::CurveInterpolationMode, int, bool, std::vector<float, std::allocator<float> >&)::{lambda(int)#1}::operator()(int) const (inlined)
+               |                     |          |          
+               |                     |           --0.52%--std::vector<float, std::allocator<float> >::push_back(float&&) (inlined)
+               |                     |                     float& std::vector<float, std::allocator<float> >::emplace_back<float>(float&&) (inlined)
+               |                     |          
+               |                      --1.09%--iota::engine::(anonymous namespace)::buildShapePathPoints(iota::model::PropertyEntry const*, iota::core::RectF, int, std::vector<iota::engine::(anonymous namespace)::ShapePoint, std::allocator<iota::engine::(anonymous namespace)::ShapePoint> >&) [clone .lto_priv.0]
+               |          
+                --0.57%--iota::studio::EditorApp::drawHierarchyPanel()
+
+    96.40%     0.00%             0  iota_studio      iota_studio                   [.] iota::studio::EditorApp::run() (inlined)
+            |
+            ---iota::studio::EditorApp::run() (inlined)
+               iota::studio::EditorApp::tickFrame() (inlined)
+               |          
+               |--94.47%--iota::engine::SceneRenderer::renderFrame(iota::model::Project const&, iota::audio::AudioEngine const&, iota::engine::FrameTiming const&, int, int, iota::rhi::RenderTargetHandle, iota::engine::RenderFrameStats*) [clone .constprop.0]
+               |          |          
+               |          |--68.59%--iota::dsp::AudioAnalyzer::process(iota::dsp::AudioFrameInput const&)
+               |          |          
+               |          |--13.27%--iota::engine::SceneRenderer::Impl::renderParticlesElement(iota::model::Project const&, int, int, iota::model::Element const&, iota::rhi::RenderTargetHandle, iota::dsp::MVarEvalContext const&, iota::engine::RenderFrameStats*)
+               |          |          |          
+               |          |          |--11.35%--iota::engine::ParticleSystem::step(iota::engine::ParticleSimConfig const&, iota::core::RectF const&, int, int, float, std::span<iota::engine::EmitterSamplePoint const, 18446744073709551615ul>) (inlined)
+               |          |          |          |          
+               |          |          |           --11.02%--iota::engine::ParticleSystem::stepSubstep(iota::engine::ParticleSimConfig const&, iota::core::RectF const&, int, int, float, float, iota::core::Vec2, std::span<iota::engine::EmitterSamplePoint const, 18446744073709551615ul>) [clone .isra.0]
+               |          |          |                     |          
+               |          |          |                      --10.96%--iota::engine::curlNoise3D(float, float, float, int) (inlined)
+               |          |          |                                |          
+               |          |          |                                |--8.56%--iota::engine::(anonymous namespace)::gradientNoise3DDeriv(float, float, float)
+               |          |          |                                |          |          
+               |          |          |                                |          |--5.51%--iota::engine::(anonymous namespace)::hashGrad3DWithDeriv(int, int, int, float, float, float)
+               |          |          |                                |          |          
+               |          |          |                                |           --0.57%--std::floor(float) (inlined)
+               |          |          |                                |          
+               |          |          |                                |--1.76%--0x1
+               |          |          |                                |          iota::engine::(anonymous namespace)::hashGrad3DWithDeriv(int, int, int, float, float, float)
+               |          |          |                                |          
+               |          |          |                                 --0.65%--iota::engine::ParticleSystem::stepSubstep(iota::engine::ParticleSimConfig const&, iota::core::RectF const&, int, int, float, float, iota::core::Vec2, std::span<iota::engine::EmitterSamplePoint const, 18446744073709551615ul>) [clone .isra.0]
+               |          |          |          
+               |          |          |--0.98%--iota::engine::ParticleSystem::buildGeometry(iota::engine::ParticleSimConfig const&, iota::core::RectF const&, int, int, bool, bool, std::vector<iota::rhi::VertexPosColUv, std::allocator<iota::rhi::VertexPosColUv> >&, std::vector<unsigned int, std::allocator<unsigned int> >&) const (inlined)
+               |          |          |          |          
+               |          |          |           --0.53%--iota::engine::ParticleSystem::buildGeometry(iota::engine::ParticleSimConfig const&, iota::core::RectF const&, int, int, bool, bool, std::vector<iota::rhi::VertexPosColUv, std::allocator<iota::rhi::VertexPosColUv> >&, std::vector<unsigned int, std::allocator<unsigned int> >&) const::{lambda(float, float, iota::engine::ParticleSystem::DrawItem const&)#1}::operator()(float, float, iota::engine::ParticleSystem::DrawItem const&) const [clone .lto_priv.0]
+               |          |          |          
+               |          |           --0.59%--iota::rhi::Gl45RenderDevice::drawIndexed(iota::rhi::PrimitiveTopology, std::span<iota::rhi::VertexPosColUv const, 18446744073709551615ul>, std::span<unsigned int const, 18446744073709551615ul>)
+               |          |                     memcpy (inlined)
+               |          |          
+               |           --11.44%--iota::engine::SceneRenderer::Impl::renderBarsElement(iota::model::Project const&, int, int, iota::model::Element const&, iota::dsp::MVarEvalContext const&, int, iota::engine::RenderFrameStats*)
+               |                     |          
+               |                     |--3.83%--iota::engine::SceneRenderer::Impl::renderSegment(iota::model::PropertyEntry const&, std::vector<iota::engine::(anonymous namespace)::ShapePoint, std::allocator<iota::engine::(anonymous namespace)::ShapePoint> > const&, std::vector<float, std::allocator<float> > const&, float, bool, iota::core::BlendMode)
+               |                     |          |          
+               |                     |          |--2.51%--operator() (inlined)
+               |                     |          |          |          
+               |                     |          |           --1.21%--iota::core::ColorRgba::lerp(iota::core::ColorRgba, iota::core::ColorRgba, float) (inlined)
+               |                     |          |                     |          
+               |                     |          |                      --1.12%--operator() (inlined)
+               |                     |          |                                |          
+               |                     |          |                                 --0.65%--std::lround(float) (inlined)
+               |                     |          |          
+               |                     |           --0.77%--std::vector<unsigned int, std::allocator<unsigned int> >::push_back(unsigned int&&) (inlined)
+               |                     |          
+               |                     |--3.33%--iota::rhi::Gl45RenderDevice::drawIndexed(iota::rhi::PrimitiveTopology, std::span<iota::rhi::VertexPosColUv const, 18446744073709551615ul>, std::span<unsigned int const, 18446744073709551615ul>)
+               |                     |          memcpy (inlined)
+               |                     |          |          
+               |                     |          |--0.62%--0x7fca9bd76945
+               |                     |          |          
+               |                     |           --0.53%--0x7fca9bd76940
+               |                     |          
+               |                     |--2.80%--iota::dsp::interpolateBarCurve(std::span<float const, 18446744073709551615ul>, iota::dsp::CurveInterpolationMode, int, bool, std::vector<float, std::allocator<float> >&) (inlined)
+               |                     |          |          
+               |                     |          |--1.93%--iota::dsp::interpolateBarCurve(std::span<float const, 18446744073709551615ul>, iota::dsp::CurveInterpolationMode, int, bool, std::vector<float, std::allocator<float> >&)::{lambda(int, float)#1}::operator()(int, float) const (inlined)
+               |                     |          |          |          
+               |                     |          |           --0.63%--iota::dsp::interpolateBarCurve(std::span<float const, 18446744073709551615ul>, iota::dsp::CurveInterpolationMode, int, bool, std::vector<float, std::allocator<float> >&)::{lambda(int)#1}::operator()(int) const (inlined)
+               |                     |          |          
+               |                     |           --0.52%--std::vector<float, std::allocator<float> >::push_back(float&&) (inlined)
+               |                     |                     float& std::vector<float, std::allocator<float> >::emplace_back<float>(float&&) (inlined)
+               |                     |          
+               |                      --1.09%--iota::engine::(anonymous namespace)::buildShapePathPoints(iota::model::PropertyEntry const*, iota::core::RectF, int, std::vector<iota::engine::(anonymous namespace)::ShapePoint, std::allocator<iota::engine::(anonymous namespace)::ShapePoint> >&) [clone .lto_priv.0]
+               |          
+                --0.57%--iota::studio::EditorApp::drawHierarchyPanel()
+
+    96.40%     0.00%             0  iota_studio      iota_studio                   [.] iota::studio::EditorApp::tickFrame() (inlined)
+            |
+            ---iota::studio::EditorApp::tickFrame() (inlined)
+               |          
+               |--94.47%--iota::engine::SceneRenderer::renderFrame(iota::model::Project const&, iota::audio::AudioEngine const&, iota::engine::FrameTiming const&, int, int, iota::rhi::RenderTargetHandle, iota::engine::RenderFrameStats*) [clone .constprop.0]
+               |          |          
+               |          |--68.59%--iota::dsp::AudioAnalyzer::process(iota::dsp::AudioFrameInput const&)
+               |          |          
+               |          |--13.27%--iota::engine::SceneRenderer::Impl::renderParticlesElement(iota::model::Project const&, int, int, iota::model::Element const&, iota::rhi::RenderTargetHandle, iota::dsp::MVarEvalContext const&, iota::engine::RenderFrameStats*)
+               |          |          |          
+               |          |          |--11.35%--iota::engine::ParticleSystem::step(iota::engine::ParticleSimConfig const&, iota::core::RectF const&, int, int, float, std::span<iota::engine::EmitterSamplePoint const, 18446744073709551615ul>) (inlined)
+               |          |          |          |          
+               |          |          |           --11.02%--iota::engine::ParticleSystem::stepSubstep(iota::engine::ParticleSimConfig const&, iota::core::RectF const&, int, int, float, float, iota::core::Vec2, std::span<iota::engine::EmitterSamplePoint const, 18446744073709551615ul>) [clone .isra.0]
+               |          |          |                     |          
+               |          |          |                      --10.96%--iota::engine::curlNoise3D(float, float, float, int) (inlined)
+               |          |          |                                |          
+               |          |          |                                |--8.56%--iota::engine::(anonymous namespace)::gradientNoise3DDeriv(float, float, float)
+               |          |          |                                |          |          
+               |          |          |                                |          |--5.51%--iota::engine::(anonymous namespace)::hashGrad3DWithDeriv(int, int, int, float, float, float)
+               |          |          |                                |          |          
+               |          |          |                                |           --0.57%--std::floor(float) (inlined)
+               |          |          |                                |          
+               |          |          |                                |--1.76%--0x1
+               |          |          |                                |          iota::engine::(anonymous namespace)::hashGrad3DWithDeriv(int, int, int, float, float, float)
+               |          |          |                                |          
+               |          |          |                                 --0.65%--iota::engine::ParticleSystem::stepSubstep(iota::engine::ParticleSimConfig const&, iota::core::RectF const&, int, int, float, float, iota::core::Vec2, std::span<iota::engine::EmitterSamplePoint const, 18446744073709551615ul>) [clone .isra.0]
+               |          |          |          
+               |          |          |--0.98%--iota::engine::ParticleSystem::buildGeometry(iota::engine::ParticleSimConfig const&, iota::core::RectF const&, int, int, bool, bool, std::vector<iota::rhi::VertexPosColUv, std::allocator<iota::rhi::VertexPosColUv> >&, std::vector<unsigned int, std::allocator<unsigned int> >&) const (inlined)
+               |          |          |          |          
+               |          |          |           --0.53%--iota::engine::ParticleSystem::buildGeometry(iota::engine::ParticleSimConfig const&, iota::core::RectF const&, int, int, bool, bool, std::vector<iota::rhi::VertexPosColUv, std::allocator<iota::rhi::VertexPosColUv> >&, std::vector<unsigned int, std::allocator<unsigned int> >&) const::{lambda(float, float, iota::engine::ParticleSystem::DrawItem const&)#1}::operator()(float, float, iota::engine::ParticleSystem::DrawItem const&) const [clone .lto_priv.0]
+               |          |          |          
+               |          |           --0.59%--iota::rhi::Gl45RenderDevice::drawIndexed(iota::rhi::PrimitiveTopology, std::span<iota::rhi::VertexPosColUv const, 18446744073709551615ul>, std::span<unsigned int const, 18446744073709551615ul>)
+               |          |                     memcpy (inlined)
+               |          |          
+               |           --11.44%--iota::engine::SceneRenderer::Impl::renderBarsElement(iota::model::Project const&, int, int, iota::model::Element const&, iota::dsp::MVarEvalContext const&, int, iota::engine::RenderFrameStats*)
+               |                     |          
+               |                     |--3.83%--iota::engine::SceneRenderer::Impl::renderSegment(iota::model::PropertyEntry const&, std::vector<iota::engine::(anonymous namespace)::ShapePoint, std::allocator<iota::engine::(anonymous namespace)::ShapePoint> > const&, std::vector<float, std::allocator<float> > const&, float, bool, iota::core::BlendMode)
+               |                     |          |          
+               |                     |          |--2.51%--operator() (inlined)
+               |                     |          |          |          
+               |                     |          |           --1.21%--iota::core::ColorRgba::lerp(iota::core::ColorRgba, iota::core::ColorRgba, float) (inlined)
+               |                     |          |                     |          
+               |                     |          |                      --1.12%--operator() (inlined)
+               |                     |          |                                |          
+               |                     |          |                                 --0.65%--std::lround(float) (inlined)
+               |                     |          |          
+               |                     |           --0.77%--std::vector<unsigned int, std::allocator<unsigned int> >::push_back(unsigned int&&) (inlined)
+               |                     |          
+               |                     |--3.33%--iota::rhi::Gl45RenderDevice::drawIndexed(iota::rhi::PrimitiveTopology, std::span<iota::rhi::VertexPosColUv const, 18446744073709551615ul>, std::span<unsigned int const, 18446744073709551615ul>)
+               |                     |          memcpy (inlined)
+               |                     |          |          
+               |                     |          |--0.62%--0x7fca9bd76945
+               |                     |          |          
+               |                     |           --0.53%--0x7fca9bd76940
+               |                     |          
+               |                     |--2.80%--iota::dsp::interpolateBarCurve(std::span<float const, 18446744073709551615ul>, iota::dsp::CurveInterpolationMode, int, bool, std::vector<float, std::allocator<float> >&) (inlined)
+               |                     |          |          
+               |                     |          |--1.93%--iota::dsp::interpolateBarCurve(std::span<float const, 18446744073709551615ul>, iota::dsp::CurveInterpolationMode, int, bool, std::vector<float, std::allocator<float> >&)::{lambda(int, float)#1}::operator()(int, float) const (inlined)
+               |                     |          |          |          
+               |                     |          |           --0.63%--iota::dsp::interpolateBarCurve(std::span<float const, 18446744073709551615ul>, iota::dsp::CurveInterpolationMode, int, bool, std::vector<float, std::allocator<float> >&)::{lambda(int)#1}::operator()(int) const (inlined)
+               |                     |          |          
+               |                     |           --0.52%--std::vector<float, std::allocator<float> >::push_back(float&&) (inlined)
+               |                     |                     float& std::vector<float, std::allocator<float> >::emplace_back<float>(float&&) (inlined)
+               |                     |          
+               |                      --1.09%--iota::engine::(anonymous namespace)::buildShapePathPoints(iota::model::PropertyEntry const*, iota::core::RectF, int, std::vector<iota::engine::(anonymous namespace)::ShapePoint, std::allocator<iota::engine::(anonymous namespace)::ShapePoint> >&) [clone .lto_priv.0]
+               |          
+                --0.57%--iota::studio::EditorApp::drawHierarchyPanel()
+
+    94.50%     0.06%             3  iota_studio      iota_studio                   [.] iota::engine::SceneRenderer::renderFrame(iota::model::Project const&, iota::audio::AudioEngine const&, iota::engine::FrameTiming const&, int, int, iota::rhi::RenderTargetHandle, iota::engine::RenderFrameStats*) [clone .constprop.0]
+            |          
+             --94.44%--iota::engine::SceneRenderer::renderFrame(iota::model::Project const&, iota::audio::AudioEngine const&, iota::engine::FrameTiming const&, int, int, iota::rhi::RenderTargetHandle, iota::engine::RenderFrameStats*) [clone .constprop.0]
+                       |          
+                       |--68.59%--iota::dsp::AudioAnalyzer::process(iota::dsp::AudioFrameInput const&)
+                       |          
+                       |--13.27%--iota::engine::SceneRenderer::Impl::renderParticlesElement(iota::model::Project const&, int, int, iota::model::Element const&, iota::rhi::RenderTargetHandle, iota::dsp::MVarEvalContext const&, iota::engine::RenderFrameStats*)
+                       |          |          
+                       |          |--11.35%--iota::engine::ParticleSystem::step(iota::engine::ParticleSimConfig const&, iota::core::RectF const&, int, int, float, std::span<iota::engine::EmitterSamplePoint const, 18446744073709551615ul>) (inlined)
+                       |          |          |          
+                       |          |           --11.02%--iota::engine::ParticleSystem::stepSubstep(iota::engine::ParticleSimConfig const&, iota::core::RectF const&, int, int, float, float, iota::core::Vec2, std::span<iota::engine::EmitterSamplePoint const, 18446744073709551615ul>) [clone .isra.0]
+                       |          |                     |          
+                       |          |                      --10.96%--iota::engine::curlNoise3D(float, float, float, int) (inlined)
+                       |          |                                |          
+                       |          |                                |--8.56%--iota::engine::(anonymous namespace)::gradientNoise3DDeriv(float, float, float)
+                       |          |                                |          |          
+                       |          |                                |          |--5.51%--iota::engine::(anonymous namespace)::hashGrad3DWithDeriv(int, int, int, float, float, float)
+                       |          |                                |          |          
+                       |          |                                |           --0.57%--std::floor(float) (inlined)
+                       |          |                                |          
+                       |          |                                |--1.76%--0x1
+                       |          |                                |          iota::engine::(anonymous namespace)::hashGrad3DWithDeriv(int, int, int, float, float, float)
+                       |          |                                |          
+                       |          |                                 --0.65%--iota::engine::ParticleSystem::stepSubstep(iota::engine::ParticleSimConfig const&, iota::core::RectF const&, int, int, float, float, iota::core::Vec2, std::span<iota::engine::EmitterSamplePoint const, 18446744073709551615ul>) [clone .isra.0]
+                       |          |          
+                       |          |--0.98%--iota::engine::ParticleSystem::buildGeometry(iota::engine::ParticleSimConfig const&, iota::core::RectF const&, int, int, bool, bool, std::vector<iota::rhi::VertexPosColUv, std::allocator<iota::rhi::VertexPosColUv> >&, std::vector<unsigned int, std::allocator<unsigned int> >&) const (inlined)
+                       |          |          |          
+                       |          |           --0.53%--iota::engine::ParticleSystem::buildGeometry(iota::engine::ParticleSimConfig const&, iota::core::RectF const&, int, int, bool, bool, std::vector<iota::rhi::VertexPosColUv, std::allocator<iota::rhi::VertexPosColUv> >&, std::vector<unsigned int, std::allocator<unsigned int> >&) const::{lambda(float, float, iota::engine::ParticleSystem::DrawItem const&)#1}::operator()(float, float, iota::engine::ParticleSystem::DrawItem const&) const [clone .lto_priv.0]
+                       |          |          
+                       |           --0.59%--iota::rhi::Gl45RenderDevice::drawIndexed(iota::rhi::PrimitiveTopology, std::span<iota::rhi::VertexPosColUv const, 18446744073709551615ul>, std::span<unsigned int const, 18446744073709551615ul>)
+                       |                     memcpy (inlined)
+                       |          
+                        --11.44%--iota::engine::SceneRenderer::Impl::renderBarsElement(iota::model::Project const&, int, int, iota::model::Element const&, iota::dsp::MVarEvalContext const&, int, iota::engine::RenderFrameStats*)
+                                  |          
+                                  |--3.83%--iota::engine::SceneRenderer::Impl::renderSegment(iota::model::PropertyEntry const&, std::vector<iota::engine::(anonymous namespace)::ShapePoint, std::allocator<iota::engine::(anonymous namespace)::ShapePoint> > const&, std::vector<float, std::allocator<float> > const&, float, bool, iota::core::BlendMode)
+                                  |          |          
+                                  |          |--2.51%--operator() (inlined)
+                                  |          |          |          
+                                  |          |           --1.21%--iota::core::ColorRgba::lerp(iota::core::ColorRgba, iota::core::ColorRgba, float) (inlined)
+                                  |          |                     |          
+                                  |          |                      --1.12%--operator() (inlined)
+                                  |          |                                |          
+                                  |          |                                 --0.65%--std::lround(float) (inlined)
+                                  |          |          
+                                  |           --0.77%--std::vector<unsigned int, std::allocator<unsigned int> >::push_back(unsigned int&&) (inlined)
+                                  |          
+                                  |--3.33%--iota::rhi::Gl45RenderDevice::drawIndexed(iota::rhi::PrimitiveTopology, std::span<iota::rhi::VertexPosColUv const, 18446744073709551615ul>, std::span<unsigned int const, 18446744073709551615ul>)
+                                  |          memcpy (inlined)
+                                  |          |          
+                                  |          |--0.62%--0x7fca9bd76945
+                                  |          |          
+                                  |           --0.53%--0x7fca9bd76940
+                                  |          
+                                  |--2.80%--iota::dsp::interpolateBarCurve(std::span<float const, 18446744073709551615ul>, iota::dsp::CurveInterpolationMode, int, bool, std::vector<float, std::allocator<float> >&) (inlined)
+                                  |          |          
+                                  |          |--1.93%--iota::dsp::interpolateBarCurve(std::span<float const, 18446744073709551615ul>, iota::dsp::CurveInterpolationMode, int, bool, std::vector<float, std::allocator<float> >&)::{lambda(int, float)#1}::operator()(int, float) const (inlined)
+                                  |          |          |          
+                                  |          |           --0.63%--iota::dsp::interpolateBarCurve(std::span<float const, 18446744073709551615ul>, iota::dsp::CurveInterpolationMode, int, bool, std::vector<float, std::allocator<float> >&)::{lambda(int)#1}::operator()(int) const (inlined)
+                                  |          |          
+                                  |           --0.52%--std::vector<float, std::allocator<float> >::push_back(float&&) (inlined)
+                                  |                     float& std::vector<float, std::allocator<float> >::emplace_back<float>(float&&) (inlined)
+                                  |          
+                                   --1.09%--iota::engine::(anonymous namespace)::buildShapePathPoints(iota::model::PropertyEntry const*, iota::core::RectF, int, std::vector<iota::engine::(anonymous namespace)::ShapePoint, std::allocator<iota::engine::(anonymous namespace)::ShapePoint> >&) [clone .lto_priv.0]
+
+    84.93%     0.00%             0  iota_studio      libc.so.6                     [.] __libc_start_main
+            |
+            ---__libc_start_main
+               0x7fca9bc27780
+               main
+               iota::studio::EditorApp::run() (inlined)
+               iota::studio::EditorApp::tickFrame() (inlined)
+               |          
+               |--83.12%--iota::engine::SceneRenderer::renderFrame(iota::model::Project const&, iota::audio::AudioEngine const&, iota::engine::FrameTiming const&, int, int, iota::rhi::RenderTargetHandle, iota::engine::RenderFrameStats*) [clone .constprop.0]
+               |          |          
+               |          |--68.59%--iota::dsp::AudioAnalyzer::process(iota::dsp::AudioFrameInput const&)
+               |          |          
+               |          |--11.44%--iota::engine::SceneRenderer::Impl::renderBarsElement(iota::model::Project const&, int, int, iota::model::Element const&, iota::dsp::MVarEvalContext const&, int, iota::engine::RenderFrameStats*)
+               |          |          |          
+               |          |          |--3.83%--iota::engine::SceneRenderer::Impl::renderSegment(iota::model::PropertyEntry const&, std::vector<iota::engine::(anonymous namespace)::ShapePoint, std::allocator<iota::engine::(anonymous namespace)::ShapePoint> > const&, std::vector<float, std::allocator<float> > const&, float, bool, iota::core::BlendMode)
+               |          |          |          |          
+               |          |          |          |--2.51%--operator() (inlined)
+               |          |          |          |          |          
+               |          |          |          |           --1.21%--iota::core::ColorRgba::lerp(iota::core::ColorRgba, iota::core::ColorRgba, float) (inlined)
+               |          |          |          |                     |          
+               |          |          |          |                      --1.12%--operator() (inlined)
+               |          |          |          |                                |          
+               |          |          |          |                                 --0.65%--std::lround(float) (inlined)
+               |          |          |          |          
+               |          |          |           --0.77%--std::vector<unsigned int, std::allocator<unsigned int> >::push_back(unsigned int&&) (inlined)
+               |          |          |          
+               |          |          |--3.33%--iota::rhi::Gl45RenderDevice::drawIndexed(iota::rhi::PrimitiveTopology, std::span<iota::rhi::VertexPosColUv const, 18446744073709551615ul>, std::span<unsigned int const, 18446744073709551615ul>)
+               |          |          |          memcpy (inlined)
+               |          |          |          |          
+               |          |          |          |--0.62%--0x7fca9bd76945
+               |          |          |          |          
+               |          |          |           --0.53%--0x7fca9bd76940
+               |          |          |          
+               |          |          |--2.80%--iota::dsp::interpolateBarCurve(std::span<float const, 18446744073709551615ul>, iota::dsp::CurveInterpolationMode, int, bool, std::vector<float, std::allocator<float> >&) (inlined)
+               |          |          |          |          
+               |          |          |          |--1.93%--iota::dsp::interpolateBarCurve(std::span<float const, 18446744073709551615ul>, iota::dsp::CurveInterpolationMode, int, bool, std::vector<float, std::allocator<float> >&)::{lambda(int, float)#1}::operator()(int, float) const (inlined)
+               |          |          |          |          |          
+               |          |          |          |           --0.63%--iota::dsp::interpolateBarCurve(std::span<float const, 18446744073709551615ul>, iota::dsp::CurveInterpolationMode, int, bool, std::vector<float, std::allocator<float> >&)::{lambda(int)#1}::operator()(int) const (inlined)
+               |          |          |          |          
+               |          |          |           --0.52%--std::vector<float, std::allocator<float> >::push_back(float&&) (inlined)
+               |          |          |                     float& std::vector<float, std::allocator<float> >::emplace_back<float>(float&&) (inlined)
+               |          |          |          
+               |          |           --1.09%--iota::engine::(anonymous namespace)::buildShapePathPoints(iota::model::PropertyEntry const*, iota::core::RectF, int, std::vector<iota::engine::(anonymous namespace)::ShapePoint, std::allocator<iota::engine::(anonymous namespace)::ShapePoint> >&) [clone .lto_priv.0]
+               |          |          
+               |           --1.92%--iota::engine::SceneRenderer::Impl::renderParticlesElement(iota::model::Project const&, int, int, iota::model::Element const&, iota::rhi::RenderTargetHandle, iota::dsp::MVarEvalContext const&, iota::engine::RenderFrameStats*)
+               |                     |          
+               |                     |--0.98%--iota::engine::ParticleSystem::buildGeometry(iota::engine::ParticleSimConfig const&, iota::core::RectF const&, int, int, bool, bool, std::vector<iota::rhi::VertexPosColUv, std::allocator<iota::rhi::VertexPosColUv> >&, std::vector<unsigned int, std::allocator<unsigned int> >&) const (inlined)
+               |                     |          |          
+               |                     |           --0.53%--iota::engine::ParticleSystem::buildGeometry(iota::engine::ParticleSimConfig const&, iota::core::RectF const&, int, int, bool, bool, std::vector<iota::rhi::VertexPosColUv, std::allocator<iota::rhi::VertexPosColUv> >&, std::vector<unsigned int, std::allocator<unsigned int> >&) const::{lambda(float, float, iota::engine::ParticleSystem::DrawItem const&)#1}::operator()(float, float, iota::engine::ParticleSystem::DrawItem const&) const [clone .lto_priv.0]
+               |                     |          
+               |                      --0.59%--iota::rhi::Gl45RenderDevice::drawIndexed(iota::rhi::PrimitiveTopology, std::span<iota::rhi::VertexPosColUv const, 18446744073709551615ul>, std::span<unsigned int const, 18446744073709551615ul>)
+               |                                memcpy (inlined)
+               |          
+                --0.57%--iota::studio::EditorApp::drawHierarchyPanel()
+
+    84.93%     0.00%             0  iota_studio      libc.so.6                     [.] 0x00007fca9bc27780
+            |
+            ---0x7fca9bc27780
+               main
+               iota::studio::EditorApp::run() (inlined)
+               iota::studio::EditorApp::tickFrame() (inlined)
+               |          
+               |--83.12%--iota::engine::SceneRenderer::renderFrame(iota::model::Project const&, iota::audio::AudioEngine const&, iota::engine::FrameTiming const&, int, int, iota::rhi::RenderTargetHandle, iota::engine::RenderFrameStats*) [clone .constprop.0]
+               |          |          
+               |          |--68.59%--iota::dsp::AudioAnalyzer::process(iota::dsp::AudioFrameInput const&)
+               |          |          
+               |          |--11.44%--iota::engine::SceneRenderer::Impl::renderBarsElement(iota::model::Project const&, int, int, iota::model::Element const&, iota::dsp::MVarEvalContext const&, int, iota::engine::RenderFrameStats*)
+               |          |          |          
+               |          |          |--3.83%--iota::engine::SceneRenderer::Impl::renderSegment(iota::model::PropertyEntry const&, std::vector<iota::engine::(anonymous namespace)::ShapePoint, std::allocator<iota::engine::(anonymous namespace)::ShapePoint> > const&, std::vector<float, std::allocator<float> > const&, float, bool, iota::core::BlendMode)
+               |          |          |          |          
+               |          |          |          |--2.51%--operator() (inlined)
+               |          |          |          |          |          
+               |          |          |          |           --1.21%--iota::core::ColorRgba::lerp(iota::core::ColorRgba, iota::core::ColorRgba, float) (inlined)
+               |          |          |          |                     |          
+               |          |          |          |                      --1.12%--operator() (inlined)
+               |          |          |          |                                |          
+               |          |          |          |                                 --0.65%--std::lround(float) (inlined)
+               |          |          |          |          
+               |          |          |           --0.77%--std::vector<unsigned int, std::allocator<unsigned int> >::push_back(unsigned int&&) (inlined)
+               |          |          |          
+               |          |          |--3.33%--iota::rhi::Gl45RenderDevice::drawIndexed(iota::rhi::PrimitiveTopology, std::span<iota::rhi::VertexPosColUv const, 18446744073709551615ul>, std::span<unsigned int const, 18446744073709551615ul>)
+               |          |          |          memcpy (inlined)
+               |          |          |          |          
+               |          |          |          |--0.62%--0x7fca9bd76945
+               |          |          |          |          
+               |          |          |           --0.53%--0x7fca9bd76940
+               |          |          |          
+               |          |          |--2.80%--iota::dsp::interpolateBarCurve(std::span<float const, 18446744073709551615ul>, iota::dsp::CurveInterpolationMode, int, bool, std::vector<float, std::allocator<float> >&) (inlined)
+               |          |          |          |          
+               |          |          |          |--1.93%--iota::dsp::interpolateBarCurve(std::span<float const, 18446744073709551615ul>, iota::dsp::CurveInterpolationMode, int, bool, std::vector<float, std::allocator<float> >&)::{lambda(int, float)#1}::operator()(int, float) const (inlined)
+               |          |          |          |          |          
+               |          |          |          |           --0.63%--iota::dsp::interpolateBarCurve(std::span<float const, 18446744073709551615ul>, iota::dsp::CurveInterpolationMode, int, bool, std::vector<float, std::allocator<float> >&)::{lambda(int)#1}::operator()(int) const (inlined)
+               |          |          |          |          
+               |          |          |           --0.52%--std::vector<float, std::allocator<float> >::push_back(float&&) (inlined)
+               |          |          |                     float& std::vector<float, std::allocator<float> >::emplace_back<float>(float&&) (inlined)
+               |          |          |          
+               |          |           --1.09%--iota::engine::(anonymous namespace)::buildShapePathPoints(iota::model::PropertyEntry const*, iota::core::RectF, int, std::vector<iota::engine::(anonymous namespace)::ShapePoint, std::allocator<iota::engine::(anonymous namespace)::ShapePoint> >&) [clone .lto_priv.0]
+               |          |          
+               |           --1.92%--iota::engine::SceneRenderer::Impl::renderParticlesElement(iota::model::Project const&, int, int, iota::model::Element const&, iota::rhi::RenderTargetHandle, iota::dsp::MVarEvalContext const&, iota::engine::RenderFrameStats*)
+               |                     |          
+               |                     |--0.98%--iota::engine::ParticleSystem::buildGeometry(iota::engine::ParticleSimConfig const&, iota::core::RectF const&, int, int, bool, bool, std::vector<iota::rhi::VertexPosColUv, std::allocator<iota::rhi::VertexPosColUv> >&, std::vector<unsigned int, std::allocator<unsigned int> >&) const (inlined)
+               |                     |          |          
+               |                     |           --0.53%--iota::engine::ParticleSystem::buildGeometry(iota::engine::ParticleSimConfig const&, iota::core::RectF const&, int, int, bool, bool, std::vector<iota::rhi::VertexPosColUv, std::allocator<iota::rhi::VertexPosColUv> >&, std::vector<unsigned int, std::allocator<unsigned int> >&) const::{lambda(float, float, iota::engine::ParticleSystem::DrawItem const&)#1}::operator()(float, float, iota::engine::ParticleSystem::DrawItem const&) const [clone .lto_priv.0]
+               |                     |          
+               |                      --0.59%--iota::rhi::Gl45RenderDevice::drawIndexed(iota::rhi::PrimitiveTopology, std::span<iota::rhi::VertexPosColUv const, 18446744073709551615ul>, std::span<unsigned int const, 18446744073709551615ul>)
+               |                                memcpy (inlined)
+               |          
+                --0.57%--iota::studio::EditorApp::drawHierarchyPanel()
+
+    84.87%     0.00%             0  iota_studio      iota_studio                   [.] _start
+            |
+            ---_start
+               __libc_start_main
+               0x7fca9bc27780
+               main
+               iota::studio::EditorApp::run() (inlined)
+               iota::studio::EditorApp::tickFrame() (inlined)
+               |          
+               |--83.09%--iota::engine::SceneRenderer::renderFrame(iota::model::Project const&, iota::audio::AudioEngine const&, iota::engine::FrameTiming const&, int, int, iota::rhi::RenderTargetHandle, iota::engine::RenderFrameStats*) [clone .constprop.0]
+               |          |          
+               |          |--68.59%--iota::dsp::AudioAnalyzer::process(iota::dsp::AudioFrameInput const&)
+               |          |          
+               |          |--11.44%--iota::engine::SceneRenderer::Impl::renderBarsElement(iota::model::Project const&, int, int, iota::model::Element const&, iota::dsp::MVarEvalContext const&, int, iota::engine::RenderFrameStats*)
+               |          |          |          
+               |          |          |--3.83%--iota::engine::SceneRenderer::Impl::renderSegment(iota::model::PropertyEntry const&, std::vector<iota::engine::(anonymous namespace)::ShapePoint, std::allocator<iota::engine::(anonymous namespace)::ShapePoint> > const&, std::vector<float, std::allocator<float> > const&, float, bool, iota::core::BlendMode)
+               |          |          |          |          
+               |          |          |          |--2.51%--operator() (inlined)
+               |          |          |          |          |          
+               |          |          |          |           --1.21%--iota::core::ColorRgba::lerp(iota::core::ColorRgba, iota::core::ColorRgba, float) (inlined)
+               |          |          |          |                     |          
+               |          |          |          |                      --1.12%--operator() (inlined)
+               |          |          |          |                                |          
+               |          |          |          |                                 --0.65%--std::lround(float) (inlined)
+               |          |          |          |          
+               |          |          |           --0.77%--std::vector<unsigned int, std::allocator<unsigned int> >::push_back(unsigned int&&) (inlined)
+               |          |          |          
+               |          |          |--3.33%--iota::rhi::Gl45RenderDevice::drawIndexed(iota::rhi::PrimitiveTopology, std::span<iota::rhi::VertexPosColUv const, 18446744073709551615ul>, std::span<unsigned int const, 18446744073709551615ul>)
+               |          |          |          memcpy (inlined)
+               |          |          |          |          
+               |          |          |          |--0.62%--0x7fca9bd76945
+               |          |          |          |          
+               |          |          |           --0.53%--0x7fca9bd76940
+               |          |          |          
+               |          |          |--2.80%--iota::dsp::interpolateBarCurve(std::span<float const, 18446744073709551615ul>, iota::dsp::CurveInterpolationMode, int, bool, std::vector<float, std::allocator<float> >&) (inlined)
+               |          |          |          |          
+               |          |          |          |--1.93%--iota::dsp::interpolateBarCurve(std::span<float const, 18446744073709551615ul>, iota::dsp::CurveInterpolationMode, int, bool, std::vector<float, std::allocator<float> >&)::{lambda(int, float)#1}::operator()(int, float) const (inlined)
+               |          |          |          |          |          
+               |          |          |          |           --0.63%--iota::dsp::interpolateBarCurve(std::span<float const, 18446744073709551615ul>, iota::dsp::CurveInterpolationMode, int, bool, std::vector<float, std::allocator<float> >&)::{lambda(int)#1}::operator()(int) const (inlined)
+               |          |          |          |          
+               |          |          |           --0.52%--std::vector<float, std::allocator<float> >::push_back(float&&) (inlined)
+               |          |          |                     float& std::vector<float, std::allocator<float> >::emplace_back<float>(float&&) (inlined)
+               |          |          |          
+               |          |           --1.09%--iota::engine::(anonymous namespace)::buildShapePathPoints(iota::model::PropertyEntry const*, iota::core::RectF, int, std::vector<iota::engine::(anonymous namespace)::ShapePoint, std::allocator<iota::engine::(anonymous namespace)::ShapePoint> >&) [clone .lto_priv.0]
+               |          |          
+               |           --1.92%--iota::engine::SceneRenderer::Impl::renderParticlesElement(iota::model::Project const&, int, int, iota::model::Element const&, iota::rhi::RenderTargetHandle, iota::dsp::MVarEvalContext const&, iota::engine::RenderFrameStats*)
+               |                     |          
+               |                     |--0.98%--iota::engine::ParticleSystem::buildGeometry(iota::engine::ParticleSimConfig const&, iota::core::RectF const&, int, int, bool, bool, std::vector<iota::rhi::VertexPosColUv, std::allocator<iota::rhi::VertexPosColUv> >&, std::vector<unsigned int, std::allocator<unsigned int> >&) const (inlined)
+               |                     |          |          
+               |                     |           --0.53%--iota::engine::ParticleSystem::buildGeometry(iota::engine::ParticleSimConfig const&, iota::core::RectF const&, int, int, bool, bool, std::vector<iota::rhi::VertexPosColUv, std::allocator<iota::rhi::VertexPosColUv> >&, std::vector<unsigned int, std::allocator<unsigned int> >&) const::{lambda(float, float, iota::engine::ParticleSystem::DrawItem const&)#1}::operator()(float, float, iota::engine::ParticleSystem::DrawItem const&) const [clone .lto_priv.0]
+               |                     |          
+               |                      --0.59%--iota::rhi::Gl45RenderDevice::drawIndexed(iota::rhi::PrimitiveTopology, std::span<iota::rhi::VertexPosColUv const, 18446744073709551615ul>, std::span<unsigned int const, 18446744073709551615ul>)
+               |                                memcpy (inlined)
+               |          
+                --0.57%--iota::studio::EditorApp::drawHierarchyPanel()
+
+    68.63%    68.31%          2311  iota_studio      iota_studio                   [.] iota::dsp::AudioAnalyzer::process(iota::dsp::AudioFrameInput const&)
+            |          
+             --68.27%--_start
+                       __libc_start_main
+                       0x7fca9bc27780
+                       main
+                       iota::studio::EditorApp::run() (inlined)
+                       iota::studio::EditorApp::tickFrame() (inlined)
+                       iota::engine::SceneRenderer::renderFrame(iota::model::Project const&, iota::audio::AudioEngine const&, iota::engine::FrameTiming const&, int, int, iota::rhi::RenderTargetHandle, iota::engine::RenderFrameStats*) [clone .constprop.0]
+                       iota::dsp::AudioAnalyzer::process(iota::dsp::AudioFrameInput const&)
+
+    13.30%     0.36%            12  iota_studio      iota_studio                   [.] iota::engine::SceneRenderer::Impl::renderParticlesElement(iota::model::Project const&, int, int, iota::model::Element const&, iota::rhi::RenderTargetHandle, iota::dsp::MVarEvalContext const&, iota::engine::RenderFrameStats*)
+            |          
+             --12.94%--iota::engine::SceneRenderer::Impl::renderParticlesElement(iota::model::Project const&, int, int, iota::model::Element const&, iota::rhi::RenderTargetHandle, iota::dsp::MVarEvalContext const&, iota::engine::RenderFrameStats*)
+                       |          
+                       |--11.35%--iota::engine::ParticleSystem::step(iota::engine::ParticleSimConfig const&, iota::core::RectF const&, int, int, float, std::span<iota::engine::EmitterSamplePoint const, 18446744073709551615ul>) (inlined)
+                       |          |          
+                       |           --11.02%--iota::engine::ParticleSystem::stepSubstep(iota::engine::ParticleSimConfig const&, iota::core::RectF const&, int, int, float, float, iota::core::Vec2, std::span<iota::engine::EmitterSamplePoint const, 18446744073709551615ul>) [clone .isra.0]
+                       |                     |          
+                       |                      --10.96%--iota::engine::curlNoise3D(float, float, float, int) (inlined)
+                       |                                |          
+                       |                                |--8.56%--iota::engine::(anonymous namespace)::gradientNoise3DDeriv(float, float, float)
+                       |                                |          |          
+                       |                                |          |--5.51%--iota::engine::(anonymous namespace)::hashGrad3DWithDeriv(int, int, int, float, float, float)
+                       |                                |          |          
+                       |                                |           --0.57%--std::floor(float) (inlined)
+                       |                                |          
+                       |                                |--1.76%--0x1
+                       |                                |          iota::engine::(anonymous namespace)::hashGrad3DWithDeriv(int, int, int, float, float, float)
+                       |                                |          
+                       |                                 --0.65%--iota::engine::ParticleSystem::stepSubstep(iota::engine::ParticleSimConfig const&, iota::core::RectF const&, int, int, float, float, iota::core::Vec2, std::span<iota::engine::EmitterSamplePoint const, 18446744073709551615ul>) [clone .isra.0]
+                       |          
+                       |--0.65%--iota::engine::ParticleSystem::buildGeometry(iota::engine::ParticleSimConfig const&, iota::core::RectF const&, int, int, bool, bool, std::vector<iota::rhi::VertexPosColUv, std::allocator<iota::rhi::VertexPosColUv> >&, std::vector<unsigned int, std::allocator<unsigned int> >&) const (inlined)
+                       |          |          
+                       |           --0.53%--iota::engine::ParticleSystem::buildGeometry(iota::engine::ParticleSimConfig const&, iota::core::RectF const&, int, int, bool, bool, std::vector<iota::rhi::VertexPosColUv, std::allocator<iota::rhi::VertexPosColUv> >&, std::vector<unsigned int, std::allocator<unsigned int> >&) const::{lambda(float, float, iota::engine::ParticleSystem::DrawItem const&)#1}::operator()(float, float, iota::engine::ParticleSystem::DrawItem const&) const [clone .lto_priv.0]
+                       |          
+                        --0.59%--iota::rhi::Gl45RenderDevice::drawIndexed(iota::rhi::PrimitiveTopology, std::span<iota::rhi::VertexPosColUv const, 18446744073709551615ul>, std::span<unsigned int const, 18446744073709551615ul>)
+                                  memcpy (inlined)
+
+    11.44%     2.77%            94  iota_studio      iota_studio                   [.] iota::engine::SceneRenderer::Impl::renderBarsElement(iota::model::Project const&, int, int, iota::model::Element const&, iota::dsp::MVarEvalContext const&, int, iota::engine::RenderFrameStats*)
+            |          
+            |--8.67%--iota::engine::SceneRenderer::Impl::renderBarsElement(iota::model::Project const&, int, int, iota::model::Element const&, iota::dsp::MVarEvalContext const&, int, iota::engine::RenderFrameStats*)
+            |          |          
+            |          |--3.83%--iota::engine::SceneRenderer::Impl::renderSegment(iota::model::PropertyEntry const&, std::vector<iota::engine::(anonymous namespace)::ShapePoint, std::allocator<iota::engine::(anonymous namespace)::ShapePoint> > const&, std::vector<float, std::allocator<float> > const&, float, bool, iota::core::BlendMode)
+            |          |          |          
+            |          |          |--2.51%--operator() (inlined)
+            |          |          |          |          
+            |          |          |           --1.21%--iota::core::ColorRgba::lerp(iota::core::ColorRgba, iota::core::ColorRgba, float) (inlined)
+            |          |          |                     |          
+            |          |          |                      --1.12%--operator() (inlined)
+            |          |          |                                |          
+            |          |          |                                 --0.65%--std::lround(float) (inlined)
+            |          |          |          
+            |          |           --0.77%--std::vector<unsigned int, std::allocator<unsigned int> >::push_back(unsigned int&&) (inlined)
+            |          |          
+            |          |--3.33%--iota::rhi::Gl45RenderDevice::drawIndexed(iota::rhi::PrimitiveTopology, std::span<iota::rhi::VertexPosColUv const, 18446744073709551615ul>, std::span<unsigned int const, 18446744073709551615ul>)
+            |          |          memcpy (inlined)
+            |          |          |          
+            |          |          |--0.62%--0x7fca9bd76945
+            |          |          |          
+            |          |           --0.53%--0x7fca9bd76940
+            |          |          
+            |           --1.09%--iota::engine::(anonymous namespace)::buildShapePathPoints(iota::model::PropertyEntry const*, iota::core::RectF, int, std::vector<iota::engine::(anonymous namespace)::ShapePoint, std::allocator<iota::engine::(anonymous namespace)::ShapePoint> >&) [clone .lto_priv.0]
+            |          
+             --2.77%--_start
+                       __libc_start_main
+                       0x7fca9bc27780
+                       main
+                       iota::studio::EditorApp::run() (inlined)
+                       iota::studio::EditorApp::tickFrame() (inlined)
+                       iota::engine::SceneRenderer::renderFrame(iota::model::Project const&, iota::audio::AudioEngine const&, iota::engine::FrameTiming const&, int, int, iota::rhi::RenderTargetHandle, iota::engine::RenderFrameStats*) [clone .constprop.0]
+                       iota::engine::SceneRenderer::Impl::renderBarsElement(iota::model::Project const&, int, int, iota::model::Element const&, iota::dsp::MVarEvalContext const&, int, iota::engine::RenderFrameStats*)
+                       iota::dsp::interpolateBarCurve(std::span<float const, 18446744073709551615ul>, iota::dsp::CurveInterpolationMode, int, bool, std::vector<float, std::allocator<float> >&) (inlined)
+                       |          
+                       |--1.90%--iota::dsp::interpolateBarCurve(std::span<float const, 18446744073709551615ul>, iota::dsp::CurveInterpolationMode, int, bool, std::vector<float, std::allocator<float> >&)::{lambda(int, float)#1}::operator()(int, float) const (inlined)
+                       |          |          
+                       |           --0.60%--iota::dsp::interpolateBarCurve(std::span<float const, 18446744073709551615ul>, iota::dsp::CurveInterpolationMode, int, bool, std::vector<float, std::allocator<float> >&)::{lambda(int)#1}::operator()(int) const (inlined)
+                       |          
+                        --0.52%--std::vector<float, std::allocator<float> >::push_back(float&&) (inlined)
+                                  float& std::vector<float, std::allocator<float> >::emplace_back<float>(float&&) (inlined)
+
+    11.35%     0.00%             0  iota_studio      iota_studio                   [.] iota::engine::ParticleSystem::step(iota::engine::ParticleSimConfig const&, iota::core::RectF const&, int, int, float, std::span<iota::engine::EmitterSamplePoint const, 18446744073709551615ul>) (inlined)
+            |
+            ---iota::engine::ParticleSystem::step(iota::engine::ParticleSimConfig const&, iota::core::RectF const&, int, int, float, std::span<iota::engine::EmitterSamplePoint const, 18446744073709551615ul>) (inlined)
+               |          
+                --11.02%--iota::engine::ParticleSystem::stepSubstep(iota::engine::ParticleSimConfig const&, iota::core::RectF const&, int, int, float, float, iota::core::Vec2, std::span<iota::engine::EmitterSamplePoint const, 18446744073709551615ul>) [clone .isra.0]
+                          |          
+                           --10.96%--iota::engine::curlNoise3D(float, float, float, int) (inlined)
+                                     |          
+                                     |--8.56%--iota::engine::(anonymous namespace)::gradientNoise3DDeriv(float, float, float)
+                                     |          |          
+                                     |          |--5.51%--iota::engine::(anonymous namespace)::hashGrad3DWithDeriv(int, int, int, float, float, float)
+                                     |          |          
+                                     |           --0.57%--std::floor(float) (inlined)
+                                     |          
+                                     |--1.76%--0x1
+                                     |          iota::engine::(anonymous namespace)::hashGrad3DWithDeriv(int, int, int, float, float, float)
+                                     |          
+                                      --0.65%--iota::engine::ParticleSystem::stepSubstep(iota::engine::ParticleSimConfig const&, iota::core::RectF const&, int, int, float, float, iota::core::Vec2, std::span<iota::engine::EmitterSamplePoint const, 18446744073709551615ul>) [clone .isra.0]
+
+    11.02%     0.68%            23  iota_studio      iota_studio                   [.] iota::engine::ParticleSystem::stepSubstep(iota::engine::ParticleSimConfig const&, iota::core::RectF const&, int, int, float, float, iota::core::Vec2, std::span<iota::engine::EmitterSamplePoint const, 18446744073709551615ul>) [clone .isra.0]
+            |          
+            |--10.35%--iota::engine::ParticleSystem::stepSubstep(iota::engine::ParticleSimConfig const&, iota::core::RectF const&, int, int, float, float, iota::core::Vec2, std::span<iota::engine::EmitterSamplePoint const, 18446744073709551615ul>) [clone .isra.0]
+            |          |          
+            |           --10.32%--iota::engine::curlNoise3D(float, float, float, int) (inlined)
+            |                     |          
+            |                     |--8.56%--iota::engine::(anonymous namespace)::gradientNoise3DDeriv(float, float, float)
+            |                     |          |          
+            |                     |          |--5.51%--iota::engine::(anonymous namespace)::hashGrad3DWithDeriv(int, int, int, float, float, float)
+            |                     |          |          
+            |                     |           --0.57%--std::floor(float) (inlined)
+            |                     |          
+            |                      --1.76%--0x1
+            |                                iota::engine::(anonymous namespace)::hashGrad3DWithDeriv(int, int, int, float, float, float)
+            |          
+             --0.68%--main
+                       iota::studio::EditorApp::run() (inlined)
+                       iota::studio::EditorApp::tickFrame() (inlined)
+                       iota::engine::SceneRenderer::renderFrame(iota::model::Project const&, iota::audio::AudioEngine const&, iota::engine::FrameTiming const&, int, int, iota::rhi::RenderTargetHandle, iota::engine::RenderFrameStats*) [clone .constprop.0]
+                       iota::engine::SceneRenderer::Impl::renderParticlesElement(iota::model::Project const&, int, int, iota::model::Element const&, iota::rhi::RenderTargetHandle, iota::dsp::MVarEvalContext const&, iota::engine::RenderFrameStats*)
+                       iota::engine::ParticleSystem::step(iota::engine::ParticleSimConfig const&, iota::core::RectF const&, int, int, float, std::span<iota::engine::EmitterSamplePoint const, 18446744073709551615ul>) (inlined)
+                       iota::engine::ParticleSystem::stepSubstep(iota::engine::ParticleSimConfig const&, iota::core::RectF const&, int, int, float, float, iota::core::Vec2, std::span<iota::engine::EmitterSamplePoint const, 18446744073709551615ul>) [clone .isra.0]
+                       |          
+                        --0.65%--iota::engine::curlNoise3D(float, float, float, int) (inlined)
+                                  iota::engine::ParticleSystem::stepSubstep(iota::engine::ParticleSimConfig const&, iota::core::RectF const&, int, int, float, float, iota::core::Vec2, std::span<iota::engine::EmitterSamplePoint const, 18446744073709551615ul>) [clone .isra.0]
+
+    10.96%     0.00%             0  iota_studio      iota_studio                   [.] iota::engine::curlNoise3D(float, float, float, int) (inlined)
+            |
+            ---iota::engine::curlNoise3D(float, float, float, int) (inlined)
+               |          
+               |--8.56%--iota::engine::(anonymous namespace)::gradientNoise3DDeriv(float, float, float)
+               |          |          
+               |          |--5.51%--iota::engine::(anonymous namespace)::hashGrad3DWithDeriv(int, int, int, float, float, float)
+               |          |          
+               |           --0.57%--std::floor(float) (inlined)
+               |          
+               |--1.76%--0x1
+               |          iota::engine::(anonymous namespace)::hashGrad3DWithDeriv(int, int, int, float, float, float)
+               |          
+                --0.65%--iota::engine::ParticleSystem::stepSubstep(iota::engine::ParticleSimConfig const&, iota::core::RectF const&, int, int, float, float, iota::core::Vec2, std::span<iota::engine::EmitterSamplePoint const, 18446744073709551615ul>) [clone .isra.0]
+
+     8.61%     3.10%           105  iota_studio      iota_studio                   [.] iota::engine::(anonymous namespace)::gradientNoise3DDeriv(float, float, float)
+            |          
+            |--5.51%--iota::engine::(anonymous namespace)::gradientNoise3DDeriv(float, float, float)
+            |          iota::engine::(anonymous namespace)::hashGrad3DWithDeriv(int, int, int, float, float, float)
+            |          
+             --3.10%--main
+                       iota::studio::EditorApp::run() (inlined)
+                       iota::studio::EditorApp::tickFrame() (inlined)
+                       iota::engine::SceneRenderer::renderFrame(iota::model::Project const&, iota::audio::AudioEngine const&, iota::engine::FrameTiming const&, int, int, iota::rhi::RenderTargetHandle, iota::engine::RenderFrameStats*) [clone .constprop.0]
+                       iota::engine::SceneRenderer::Impl::renderParticlesElement(iota::model::Project const&, int, int, iota::model::Element const&, iota::rhi::RenderTargetHandle, iota::dsp::MVarEvalContext const&, iota::engine::RenderFrameStats*)
+                       iota::engine::ParticleSystem::step(iota::engine::ParticleSimConfig const&, iota::core::RectF const&, int, int, float, std::span<iota::engine::EmitterSamplePoint const, 18446744073709551615ul>) (inlined)
+                       |          
+                        --3.04%--iota::engine::ParticleSystem::stepSubstep(iota::engine::ParticleSimConfig const&, iota::core::RectF const&, int, int, float, float, iota::core::Vec2, std::span<iota::engine::EmitterSamplePoint const, 18446744073709551615ul>) [clone .isra.0]
+                                  iota::engine::curlNoise3D(float, float, float, int) (inlined)
+                                  iota::engine::(anonymous namespace)::gradientNoise3DDeriv(float, float, float)
+                                  |          
+                                   --0.57%--std::floor(float) (inlined)
+
+     7.60%     7.57%           252  iota_studio      iota_studio                   [.] iota::engine::(anonymous namespace)::hashGrad3DWithDeriv(int, int, int, float, float, float)
+            |          
+             --7.51%--main
+                       iota::studio::EditorApp::run() (inlined)
+                       iota::studio::EditorApp::tickFrame() (inlined)
+                       iota::engine::SceneRenderer::renderFrame(iota::model::Project const&, iota::audio::AudioEngine const&, iota::engine::FrameTiming const&, int, int, iota::rhi::RenderTargetHandle, iota::engine::RenderFrameStats*) [clone .constprop.0]
+                       iota::engine::SceneRenderer::Impl::renderParticlesElement(iota::model::Project const&, int, int, iota::model::Element const&, iota::rhi::RenderTargetHandle, iota::dsp::MVarEvalContext const&, iota::engine::RenderFrameStats*)
+                       iota::engine::ParticleSystem::step(iota::engine::ParticleSimConfig const&, iota::core::RectF const&, int, int, float, std::span<iota::engine::EmitterSamplePoint const, 18446744073709551615ul>) (inlined)
+                       |          
+                        --7.27%--iota::engine::ParticleSystem::stepSubstep(iota::engine::ParticleSimConfig const&, iota::core::RectF const&, int, int, float, float, iota::core::Vec2, std::span<iota::engine::EmitterSamplePoint const, 18446744073709551615ul>) [clone .isra.0]
+                                  |          
+                                   --7.24%--iota::engine::curlNoise3D(float, float, float, int) (inlined)
+                                             |          
+                                             |--5.48%--iota::engine::(anonymous namespace)::gradientNoise3DDeriv(float, float, float)
+                                             |          iota::engine::(anonymous namespace)::hashGrad3DWithDeriv(int, int, int, float, float, float)
+                                             |          
+                                              --1.76%--0x1
+                                                        iota::engine::(anonymous namespace)::hashGrad3DWithDeriv(int, int, int, float, float, float)
+
+     3.92%     0.00%             0  iota_studio      iota_studio                   [.] iota::rhi::Gl45RenderDevice::drawIndexed(iota::rhi::PrimitiveTopology, std::span<iota::rhi::VertexPosColUv const, 18446744073709551615ul>, std::span<unsigned int const, 18446744073709551615ul>)
+            |
+            ---iota::rhi::Gl45RenderDevice::drawIndexed(iota::rhi::PrimitiveTopology, std::span<iota::rhi::VertexPosColUv const, 18446744073709551615ul>, std::span<unsigned int const, 18446744073709551615ul>)
+               memcpy (inlined)
+               |          
+               |--0.65%--0x7fca9bd76945
+               |          
+               |--0.60%--0x7fca9bd7694a
+               |          
+                --0.59%--0x7fca9bd76940
+
+     3.92%     0.00%             0  iota_studio      iota_studio                   [.] memcpy (inlined)
+            |
+            ---memcpy (inlined)
+               |          
+               |--0.65%--0x7fca9bd76945
+               |          
+               |--0.60%--0x7fca9bd7694a
+               |          
+                --0.59%--0x7fca9bd76940
+
+     3.83%     2.97%           101  iota_studio      iota_studio                   [.] iota::engine::SceneRenderer::Impl::renderSegment(iota::model::PropertyEntry const&, std::vector<iota::engine::(anonymous namespace)::ShapePoint, std::allocator<iota::engine::(anonymous namespace)::ShapePoint> > const&, std::vector<float, std::allocator<float> > const&, float, bool, iota::core::BlendMode)
+            |          
+            |--2.97%--_start
+            |          __libc_start_main
+            |          0x7fca9bc27780
+            |          main
+            |          iota::studio::EditorApp::run() (inlined)
+            |          iota::studio::EditorApp::tickFrame() (inlined)
+            |          iota::engine::SceneRenderer::renderFrame(iota::model::Project const&, iota::audio::AudioEngine const&, iota::engine::FrameTiming const&, int, int, iota::rhi::RenderTargetHandle, iota::engine::RenderFrameStats*) [clone .constprop.0]
+            |          iota::engine::SceneRenderer::Impl::renderBarsElement(iota::model::Project const&, int, int, iota::model::Element const&, iota::dsp::MVarEvalContext const&, int, iota::engine::RenderFrameStats*)
+            |          iota::engine::SceneRenderer::Impl::renderSegment(iota::model::PropertyEntry const&, std::vector<iota::engine::(anonymous namespace)::ShapePoint, std::allocator<iota::engine::(anonymous namespace)::ShapePoint> > const&, std::vector<float, std::allocator<float> > const&, float, bool, iota::core::BlendMode)
+            |          |          
+            |           --2.13%--operator() (inlined)
+            |                     |          
+            |                      --0.89%--iota::core::ColorRgba::lerp(iota::core::ColorRgba, iota::core::ColorRgba, float) (inlined)
+            |                                |          
+            |                                 --0.80%--operator() (inlined)
+            |          
+             --0.86%--iota::engine::SceneRenderer::Impl::renderSegment(iota::model::PropertyEntry const&, std::vector<iota::engine::(anonymous namespace)::ShapePoint, std::allocator<iota::engine::(anonymous namespace)::ShapePoint> > const&, std::vector<float, std::allocator<float> > const&, float, bool, iota::core::BlendMode)
+
+     2.80%     0.00%             0  iota_studio      iota_studio                   [.] iota::dsp::interpolateBarCurve(std::span<float const, 18446744073709551615ul>, iota::dsp::CurveInterpolationMode, int, bool, std::vector<float, std::allocator<float> >&) (inlined)
+            |
+            ---iota::dsp::interpolateBarCurve(std::span<float const, 18446744073709551615ul>, iota::dsp::CurveInterpolationMode, int, bool, std::vector<float, std::allocator<float> >&) (inlined)
+               |          
+               |--1.93%--iota::dsp::interpolateBarCurve(std::span<float const, 18446744073709551615ul>, iota::dsp::CurveInterpolationMode, int, bool, std::vector<float, std::allocator<float> >&)::{lambda(int, float)#1}::operator()(int, float) const (inlined)
+               |          |          
+               |           --0.63%--iota::dsp::interpolateBarCurve(std::span<float const, 18446744073709551615ul>, iota::dsp::CurveInterpolationMode, int, bool, std::vector<float, std::allocator<float> >&)::{lambda(int)#1}::operator()(int) const (inlined)
+               |          
+                --0.52%--std::vector<float, std::allocator<float> >::push_back(float&&) (inlined)
+                          float& std::vector<float, std::allocator<float> >::emplace_back<float>(float&&) (inlined)
+
+     2.51%     0.00%             0  iota_studio      iota_studio                   [.] operator() (inlined)
+            |
+            ---operator() (inlined)
+               |          
+                --1.21%--iota::core::ColorRgba::lerp(iota::core::ColorRgba, iota::core::ColorRgba, float) (inlined)
+                          |          
+                           --1.12%--operator() (inlined)
+                                     |          
+                                      --0.65%--std::lround(float) (inlined)
+
+     2.01%     2.01%            68  iota_studio      libm.so.6                     [.] lroundf32
+            |          
+             --1.60%--lroundf32
+
+     1.93%     0.00%             0  iota_studio      iota_studio                   [.] iota::dsp::interpolateBarCurve(std::span<float const, 18446744073709551615ul>, iota::dsp::CurveInterpolationMode, int, bool, std::vector<float, std::allocator<float> >&)::{lambda(int, float)#1}::operator()(int, float) const (inlined)
+            |
+            ---iota::dsp::interpolateBarCurve(std::span<float const, 18446744073709551615ul>, iota::dsp::CurveInterpolationMode, int, bool, std::vector<float, std::allocator<float> >&)::{lambda(int, float)#1}::operator()(int, float) const (inlined)
+               |          
+                --0.63%--iota::dsp::interpolateBarCurve(std::span<float const, 18446744073709551615ul>, iota::dsp::CurveInterpolationMode, int, bool, std::vector<float, std::allocator<float> >&)::{lambda(int)#1}::operator()(int) const (inlined)
+
+     1.76%     0.00%             0  iota_studio      [unknown]                     [.] 0x0000000000000001
+            |
+            ---0x1
+               iota::engine::(anonymous namespace)::hashGrad3DWithDeriv(int, int, int, float, float, float)
+
+     1.21%     0.00%             0  iota_studio      iota_studio                   [.] iota::core::ColorRgba::lerp(iota::core::ColorRgba, iota::core::ColorRgba, float) (inlined)
+            |
+            ---iota::core::ColorRgba::lerp(iota::core::ColorRgba, iota::core::ColorRgba, float) (inlined)
+               |          
+                --1.12%--operator() (inlined)
+                          |          
+                           --0.65%--std::lround(float) (inlined)
+
+     1.09%     1.00%            34  iota_studio      iota_studio                   [.] iota::engine::(anonymous namespace)::buildShapePathPoints(iota::model::PropertyEntry const*, iota::core::RectF, int, std::vector<iota::engine::(anonymous namespace)::ShapePoint, std::allocator<iota::engine::(anonymous namespace)::ShapePoint> >&) [clone .lto_priv.0]
+            |          
+             --1.00%--_start
+                       __libc_start_main
+                       0x7fca9bc27780
+                       main
+                       iota::studio::EditorApp::run() (inlined)
+                       iota::studio::EditorApp::tickFrame() (inlined)
+                       iota::engine::SceneRenderer::renderFrame(iota::model::Project const&, iota::audio::AudioEngine const&, iota::engine::FrameTiming const&, int, int, iota::rhi::RenderTargetHandle, iota::engine::RenderFrameStats*) [clone .constprop.0]
+                       iota::engine::SceneRenderer::Impl::renderBarsElement(iota::model::Project const&, int, int, iota::model::Element const&, iota::dsp::MVarEvalContext const&, int, iota::engine::RenderFrameStats*)
+                       iota::engine::(anonymous namespace)::buildShapePathPoints(iota::model::PropertyEntry const*, iota::core::RectF, int, std::vector<iota::engine::(anonymous namespace)::ShapePoint, std::allocator<iota::engine::(anonymous namespace)::ShapePoint> >&) [clone .lto_priv.0]
+
+     0.98%     0.00%             0  iota_studio      iota_studio                   [.] iota::engine::ParticleSystem::buildGeometry(iota::engine::ParticleSimConfig const&, iota::core::RectF const&, int, int, bool, bool, std::vector<iota::rhi::VertexPosColUv, std::allocator<iota::rhi::VertexPosColUv> >&, std::vector<unsigned int, std::allocator<unsigned int> >&) const (inlined)
+            |
+            ---iota::engine::ParticleSystem::buildGeometry(iota::engine::ParticleSimConfig const&, iota::core::RectF const&, int, int, bool, bool, std::vector<iota::rhi::VertexPosColUv, std::allocator<iota::rhi::VertexPosColUv> >&, std::vector<unsigned int, std::allocator<unsigned int> >&) const (inlined)
+               |          
+                --0.53%--iota::engine::ParticleSystem::buildGeometry(iota::engine::ParticleSimConfig const&, iota::core::RectF const&, int, int, bool, bool, std::vector<iota::rhi::VertexPosColUv, std::allocator<iota::rhi::VertexPosColUv> >&, std::vector<unsigned int, std::allocator<unsigned int> >&) const::{lambda(float, float, iota::engine::ParticleSystem::DrawItem const&)#1}::operator()(float, float, iota::engine::ParticleSystem::DrawItem const&) const [clone .lto_priv.0]
+
+     0.90%     0.90%            30  iota_studio      iota_studio                   [.] unsigned int& std::vector<unsigned int, std::allocator<unsigned int> >::emplace_back<unsigned int>(unsigned int&&) [clone .isra.0]
+            |          
+             --0.60%--_start
+                       __libc_start_main
+                       0x7fca9bc27780
+                       main
+                       iota::studio::EditorApp::run() (inlined)
+                       iota::studio::EditorApp::tickFrame() (inlined)
+                       iota::engine::SceneRenderer::renderFrame(iota::model::Project const&, iota::audio::AudioEngine const&, iota::engine::FrameTiming const&, int, int, iota::rhi::RenderTargetHandle, iota::engine::RenderFrameStats*) [clone .constprop.0]
+                       iota::engine::SceneRenderer::Impl::renderBarsElement(iota::model::Project const&, int, int, iota::model::Element const&, iota::dsp::MVarEvalContext const&, int, iota::engine::RenderFrameStats*)
+
+     0.77%     0.00%             0  iota_studio      iota_studio                   [.] std::vector<unsigned int, std::allocator<unsigned int> >::push_back(unsigned int&&) (inlined)
+            |
+            ---std::vector<unsigned int, std::allocator<unsigned int> >::push_back(unsigned int&&) (inlined)
+
+     0.67%     0.00%             0  iota_studio      [kernel.kallsyms]             [.] 0xffffffff8e20012f
+            |
+            ---0xffffffff8e20012f
+               0xffffffff8fae2b1e
+
+     0.67%     0.00%             0  iota_studio      [kernel.kallsyms]             [.] 0xffffffff8fae2b1e
+            |
+            ---0xffffffff8fae2b1e
+
+     0.65%     0.65%            22  iota_studio      libc.so.6                     [.] 0x0000000000176945
+            |
+            ---_start
+               __libc_start_main
+               0x7fca9bc27780
+               main
+               iota::studio::EditorApp::run() (inlined)
+               iota::studio::EditorApp::tickFrame() (inlined)
+               iota::engine::SceneRenderer::renderFrame(iota::model::Project const&, iota::audio::AudioEngine const&, iota::engine::FrameTiming const&, int, int, iota::rhi::RenderTargetHandle, iota::engine::RenderFrameStats*) [clone .constprop.0]
+               |          
+                --0.62%--iota::engine::SceneRenderer::Impl::renderBarsElement(iota::model::Project const&, int, int, iota::model::Element const&, iota::dsp::MVarEvalContext const&, int, iota::engine::RenderFrameStats*)
+                          iota::rhi::Gl45RenderDevice::drawIndexed(iota::rhi::PrimitiveTopology, std::span<iota::rhi::VertexPosColUv const, 18446744073709551615ul>, std::span<unsigned int const, 18446744073709551615ul>)
+                          memcpy (inlined)
+                          0x7fca9bd76945
+
+     0.65%     0.00%             0  iota_studio      libc.so.6                     [.] 0x00007fca9bd76945
+            |
+            ---0x7fca9bd76945
+
+     0.65%     0.00%             0  iota_studio      iota_studio                   [.] std::lround(float) (inlined)
+            |
+            ---std::lround(float) (inlined)
+
+     0.63%     0.63%            21  iota_studio      libc.so.6                     [.] 0x000000000017694a
+            |
+            ---_start
+               __libc_start_main
+               0x7fca9bc27780
+               main
+               iota::studio::EditorApp::run() (inlined)
+               iota::studio::EditorApp::tickFrame() (inlined)
+               iota::engine::SceneRenderer::renderFrame(iota::model::Project const&, iota::audio::AudioEngine const&, iota::engine::FrameTiming const&, int, int, iota::rhi::RenderTargetHandle, iota::engine::RenderFrameStats*) [clone .constprop.0]
+               |          
+                --0.51%--iota::engine::SceneRenderer::Impl::renderBarsElement(iota::model::Project const&, int, int, iota::model::Element const&, iota::dsp::MVarEvalContext const&, int, iota::engine::RenderFrameStats*)
+
+     0.63%     0.00%             0  iota_studio      libc.so.6                     [.] 0x00007fca9bd7694a
+            |
+            ---0x7fca9bd7694a
+
+     0.63%     0.00%             0  iota_studio      iota_studio                   [.] iota::dsp::interpolateBarCurve(std::span<float const, 18446744073709551615ul>, iota::dsp::CurveInterpolationMode, int, bool, std::vector<float, std::allocator<float> >&)::{lambda(int)#1}::operator()(int) const (inlined)
+            |
+            ---iota::dsp::interpolateBarCurve(std::span<float const, 18446744073709551615ul>, iota::dsp::CurveInterpolationMode, int, bool, std::vector<float, std::allocator<float> >&)::{lambda(int)#1}::operator()(int) const (inlined)
+
+     0.62%     0.62%            21  iota_studio      libc.so.6                     [.] 0x0000000000176940
+            |
+            ---_start
+               __libc_start_main
+               0x7fca9bc27780
+               main
+               iota::studio::EditorApp::run() (inlined)
+               iota::studio::EditorApp::tickFrame() (inlined)
+               iota::engine::SceneRenderer::renderFrame(iota::model::Project const&, iota::audio::AudioEngine const&, iota::engine::FrameTiming const&, int, int, iota::rhi::RenderTargetHandle, iota::engine::RenderFrameStats*) [clone .constprop.0]
+               |          
+                --0.53%--iota::engine::SceneRenderer::Impl::renderBarsElement(iota::model::Project const&, int, int, iota::model::Element const&, iota::dsp::MVarEvalContext const&, int, iota::engine::RenderFrameStats*)
+                          iota::rhi::Gl45RenderDevice::drawIndexed(iota::rhi::PrimitiveTopology, std::span<iota::rhi::VertexPosColUv const, 18446744073709551615ul>, std::span<unsigned int const, 18446744073709551615ul>)
+                          memcpy (inlined)
+                          0x7fca9bd76940
+
+     0.62%     0.00%             0  iota_studio      libc.so.6                     [.] 0x00007fca9bd76940
+            |
+            ---0x7fca9bd76940
+
+     0.59%     0.59%            20  iota_studio      iota_studio                   [.] iota::engine::ParticleSystem::buildGeometry(iota::engine::ParticleSimConfig const&, iota::core::RectF const&, int, int, bool, bool, std::vector<iota::rhi::VertexPosColUv, std::allocator<iota::rhi::VertexPosColUv> >&, std::vector<unsigned int, std::allocator<unsigned int> >&) const::{lambda(float, float, iota::engine::ParticleSystem::DrawItem const&)#1}::operator()(float, float, iota::engine::ParticleSystem::DrawItem const&) const [clone .lto_priv.0]
+            |          
+             --0.56%--_start
+                       __libc_start_main
+                       0x7fca9bc27780
+                       main
+                       iota::studio::EditorApp::run() (inlined)
+                       iota::studio::EditorApp::tickFrame() (inlined)
+                       iota::engine::SceneRenderer::renderFrame(iota::model::Project const&, iota::audio::AudioEngine const&, iota::engine::FrameTiming const&, int, int, iota::rhi::RenderTargetHandle, iota::engine::RenderFrameStats*) [clone .constprop.0]
+                       |          
+                        --0.53%--iota::engine::SceneRenderer::Impl::renderParticlesElement(iota::model::Project const&, int, int, iota::model::Element const&, iota::rhi::RenderTargetHandle, iota::dsp::MVarEvalContext const&, iota::engine::RenderFrameStats*)
+                                  iota::engine::ParticleSystem::buildGeometry(iota::engine::ParticleSimConfig const&, iota::core::RectF const&, int, int, bool, bool, std::vector<iota::rhi::VertexPosColUv, std::allocator<iota::rhi::VertexPosColUv> >&, std::vector<unsigned int, std::allocator<unsigned int> >&) const (inlined)
+                                  iota::engine::ParticleSystem::buildGeometry(iota::engine::ParticleSimConfig const&, iota::core::RectF const&, int, int, bool, bool, std::vector<iota::rhi::VertexPosColUv, std::allocator<iota::rhi::VertexPosColUv> >&, std::vector<unsigned int, std::allocator<unsigned int> >&) const::{lambda(float, float, iota::engine::ParticleSystem::DrawItem const&)#1}::operator()(float, float, iota::engine::ParticleSystem::DrawItem const&) const [clone .lto_priv.0]
+
+     0.57%     0.00%             0  iota_studio      iota_studio                   [.] iota::studio::EditorApp::drawHierarchyPanel()
+            |
+            ---iota::studio::EditorApp::drawHierarchyPanel()
+
+     0.57%     0.00%             0  iota_studio      iota_studio                   [.] std::floor(float) (inlined)
+            |
+            ---std::floor(float) (inlined)
+
+     0.56%     0.56%            19  iota_studio      libc.so.6                     [.] 0x000000000017693b
+            |          
+             --0.53%--_start
+                       __libc_start_main
+                       0x7fca9bc27780
+                       main
+                       iota::studio::EditorApp::run() (inlined)
+                       iota::studio::EditorApp::tickFrame() (inlined)
+
+     0.56%     0.00%             0  iota_studio      libc.so.6                     [.] 0x00007fca9bd7693b
+            |
+            ---0x7fca9bd7693b
+
+     0.52%     0.00%             0  iota_studio      iota_studio                   [.] std::vector<float, std::allocator<float> >::push_back(float&&) (inlined)
+            |
+            ---std::vector<float, std::allocator<float> >::push_back(float&&) (inlined)
+               float& std::vector<float, std::allocator<float> >::emplace_back<float>(float&&) (inlined)
+
+     0.52%     0.00%             0  iota_studio      iota_studio                   [.] float& std::vector<float, std::allocator<float> >::emplace_back<float>(float&&) (inlined)
+            |
+            ---float& std::vector<float, std::allocator<float> >::emplace_back<float>(float&&) (inlined)
+
+     0.50%     0.00%             0  iota_studio      [kernel.kallsyms]             [.] 0xffffffff8e20160a
+            |
+            ---0xffffffff8e20160a
+
+
+
+#
+# (Tip: Show current config key-value pairs: perf config --list)
+#

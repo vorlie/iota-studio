@@ -1,0 +1,21 @@
+=== TIMESTAMP: 2026-11-29T02:13:11+01:00 ===
+
+ Performance counter stats for process id '11567':
+
+                 0      context-switches:u               #      0.0 cs/sec  cs_per_second     
+                 0      cpu-migrations:u                 #      0.0 migrations/sec  migrations_per_second
+                 0      page-faults:u                    #      0.0 faults/sec  page_faults_per_second
+          8,562.25 msec task-clock:u                     #      0.9 CPUs  CPUs_utilized       
+       160,310,310      L1-dcache-load-misses:u          #      2.9 %  l1d_miss_rate            (20.43%)
+         7,420,982      L1-icache-load-misses:u          #      1.6 %  l1i_miss_rate            (20.38%)
+        11,354,985      branch-misses:u                  #      0.3 %  branch_miss_rate         (19.88%)
+     3,717,510,811      branches:u                       #    434.2 M/sec  branch_frequency     (29.80%)
+    29,566,538,664      cpu-cycles:u                     #      3.5 GHz  cycles_frequency       (29.95%)
+    80,512,387,302      instructions:u                   #      2.7 instructions  insn_per_cycle  (29.92%)
+       634,309,340      stalled-cycles-frontend:u        #     0.02 frontend_cycles_idle        (29.86%)
+         2,388,640      dTLB-loads:u                     #     35.7 %  dtlb_miss_rate           (29.77%)
+         1,714,073      iTLB-loads:u                     #     39.3 %  itlb_miss_rate           (29.84%)
+
+      10.002330480 seconds time elapsed
+
+=== END: 2026-11-29T02:13:21+01:00 ===

@@ -1,0 +1,23 @@
+{
+  "captured_at": "2026-11-29T02:14:20+01:00",
+  "audio_duration_sec": 477.0539909297052,
+  "audio_loaded": true,
+  "audio_path": "/mnt/media/Music/Cosmic/ANTHEM II - Lukrative, Night Grind, COSMIC, NOIXES, Noax, vowl., théos, SYNC & hyperforms.mp3",
+  "audio_playing": true,
+  "audio_time_sec": 298.363800656,
+  "audio_title": "ANTHEM II - Lukrative, Night Grind, COSMIC, NOIXES, Noax, vowl., théos, SYNC & hyperforms",
+  "can_redo": false,
+  "can_undo": true,
+  "client_attached": true,
+  "composition_count": 8,
+  "current_project_path": "/home/vorlie/Documents/Iota Studio Projects/Beyond SDR/Beyond SDR.mcp.iota",
+  "is_mcp_working_copy": true,
+  "live_bridge_connected": true,
+  "local_asset_count": 26,
+  "mode": "live_studio",
+  "pipe_name": "/run/user/1000/iota_studio_mcp.sock",
+  "preview_height": 1080,
+  "preview_width": 1920,
+  "requests_handled": 19,
+  "target_fps": 60
+}
