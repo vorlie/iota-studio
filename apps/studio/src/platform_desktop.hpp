@@ -90,6 +90,11 @@ void requestFetchBundledTemplate(const std::string& templateFilename,
                                  std::function<void(std::vector<uint8_t>)> onLoaded,
                                  std::function<void(std::string)> onError);
 
+void requestFetchUrl(const std::string& url,
+                     size_t maxBytes,
+                     std::function<void(std::vector<uint8_t>)> onLoaded,
+                     std::function<void(std::string)> onError);
+
 void applyWindowHintsBeforeCreate();
 void applyWindowIcon(GLFWwindow* window, void*& outBigHandle, void*& outSmallHandle);
 void destroyWindowIcons(void*& bigHandle, void*& smallHandle);

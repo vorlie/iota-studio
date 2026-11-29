@@ -51,6 +51,51 @@ struct BundledTemplateInfo {
   int defaultFps = 60;
 };
 
+inline constexpr const char* kDefaultCommunityCatalogUrl =
+    "https://vorlie.github.io/iota-studio-templates/index.json";
+inline constexpr const char* kCommunityTemplatesRepoUrl =
+    "https://github.com/vorlie/iota-studio-templates";
+
+struct CommunityTemplateInfo {
+  std::string id;
+  std::string title;
+  std::string summary;
+  std::string authorName;
+  std::string authorUrl;
+  std::string license;
+  std::string category;
+  std::vector<std::string> tags;
+  std::string minVersion;
+  bool featured = false;
+  std::string createdAt;
+  std::string updatedAt;
+  int defaultWidth = 1920;
+  int defaultHeight = 1080;
+  int defaultFps = 60;
+  int compositionCount = 0;
+  int elementCount = 0;
+  bool hasCustomShaders = false;
+  std::string previewUrl;
+  std::string archiveUrl;
+  uint64_t archiveSize = 0;
+  std::string archiveSha256;
+};
+
+[[nodiscard]] std::optional<std::vector<CommunityTemplateInfo>> parseCommunityCatalogJson(
+    std::string_view jsonBody,
+    std::string* outError = nullptr);
+
+[[nodiscard]] std::filesystem::path defaultCommunityTemplatesCacheDir();
+
+std::optional<iota::model::Project> loadProjectFromCommunityTemplateMemory(
+    std::span<const uint8_t> bytes,
+    const CommunityTemplateInfo& tpl,
+    std::string nameOverride = {},
+    int widthOverride = 0,
+    int heightOverride = 0,
+    int fpsOverride = 0,
+    std::string* outError = nullptr);
+
 const std::vector<ProjectTemplateInfo>& projectTemplates() noexcept;
 
 iota::model::Project createProjectFromTemplate(ProjectTemplateKind kind,

@@ -15,15 +15,38 @@
 
 #include "project_manager_modal.hpp"
 
+#include "iota/core/update_checker.hpp"
 #include "iota/core/utf8_path.hpp"
 
 #include "imgui.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cstdio>
 #include <system_error>
 
 namespace iota::studio {
+
+namespace {
+
+bool containsCaseInsensitive(std::string_view haystack, std::string_view needle) noexcept {
+  if (needle.empty()) return true;
+  if (needle.size() > haystack.size()) return false;
+  for (size_t i = 0; i + needle.size() <= haystack.size(); ++i) {
+    bool match = true;
+    for (size_t j = 0; j < needle.size(); ++j) {
+      if (std::tolower(static_cast<unsigned char>(haystack[i + j])) !=
+          std::tolower(static_cast<unsigned char>(needle[j]))) {
+        match = false;
+        break;
+      }
+    }
+    if (match) return true;
+  }
+  return false;
+}
+
+}  // namespace
 
 void renderProjectManagerModal(bool& openRequested,
                                iota::model::Project& project,
@@ -31,6 +54,7 @@ void renderProjectManagerModal(bool& openRequested,
                                bool projectDirty,
                                iota::preset_io::ProjectLibrary& library,
                                const std::vector<iota::preset_io::BundledTemplateInfo>& bundledTemplates,
+                               const CommunityTemplatesView& community,
                                ProjectManagerModalState& state,
                                ProjectManagerActions& actions) {
   if (openRequested) {
@@ -222,6 +246,179 @@ void renderProjectManagerModal(bool& openRequested,
       ImGui::SameLine();
       if (ImGui::Button("Create & Save (.iota)...")) {
         dispatchSelection(true);
+      }
+      ImGui::EndTabItem();
+    }
+
+    const ImGuiTabItemFlags commFlags =
+        state.focusCommunityTab ? ImGuiTabItemFlags_SetSelected : ImGuiTabItemFlags_None;
+    if (ImGui::BeginTabItem("Community", nullptr, commFlags)) {
+      state.focusCommunityTab = false;
+      if (!state.communityAutoRequested && community.templates.empty() && !community.loading) {
+        state.communityAutoRequested = true;
+        actions.refreshCommunityCatalog = true;
+      }
+
+      static constexpr const char* kCommunityCats[] = {
+          "All", "Shader Showcase", "Spectrum", "Particles", "Minimal", "HUD & Telemetry", "Starter",
+      };
+      ImGui::SetNextItemWidth(220.0f);
+      ImGui::InputTextWithHint("##comm_search", "Search title, author, tag...",
+                               state.communitySearch, sizeof(state.communitySearch));
+      ImGui::SameLine();
+      ImGui::SetNextItemWidth(155.0f);
+      ImGui::Combo("##comm_cat", &state.communityCategoryIdx, kCommunityCats,
+                   static_cast<int>(sizeof(kCommunityCats) / sizeof(kCommunityCats[0])));
+      ImGui::SameLine();
+      ImGui::BeginDisabled(community.loading || community.downloading);
+      if (ImGui::Button(community.loading ? "Refreshing..." : "Refresh")) {
+        actions.refreshCommunityCatalog = true;
+      }
+      ImGui::EndDisabled();
+      ImGui::SameLine();
+      if (ImGui::Button("Submit Template...")) {
+        actions.openSubmitTemplateUrl = true;
+      }
+
+      if (!community.errorText.empty()) {
+        ImGui::TextColored(ImVec4(0.95f, 0.45f, 0.40f, 1.0f), "%s", community.errorText.c_str());
+      } else if (!community.statusText.empty()) {
+        ImGui::TextDisabled("%s%s",
+                            community.statusText.c_str(),
+                            community.fromCache ? " (cached)" : "");
+      }
+
+      const char* activeCat =
+          (state.communityCategoryIdx > 0 &&
+           state.communityCategoryIdx < static_cast<int>(sizeof(kCommunityCats) / sizeof(kCommunityCats[0])))
+              ? kCommunityCats[state.communityCategoryIdx]
+              : "";
+      const std::string_view q(state.communitySearch);
+
+      std::vector<int> filteredIndices;
+      filteredIndices.reserve(community.templates.size());
+      for (int i = 0; i < static_cast<int>(community.templates.size()); ++i) {
+        const auto& tpl = community.templates[static_cast<size_t>(i)];
+        if (activeCat[0] != '\0' && tpl.category != activeCat) {
+          continue;
+        }
+        bool matches = q.empty() || containsCaseInsensitive(tpl.title, q) ||
+                       containsCaseInsensitive(tpl.summary, q) ||
+                       containsCaseInsensitive(tpl.authorName, q);
+        if (!matches) {
+          for (const auto& t : tpl.tags) {
+            if (containsCaseInsensitive(t, q)) {
+              matches = true;
+              break;
+            }
+          }
+        }
+        if (matches) {
+          filteredIndices.push_back(i);
+        }
+      }
+
+      if (filteredIndices.empty()) {
+        state.selectedCommunity = -1;
+      } else if (std::find(filteredIndices.begin(), filteredIndices.end(), state.selectedCommunity) ==
+                 filteredIndices.end()) {
+        state.selectedCommunity = filteredIndices.front();
+      }
+
+      const float availW = ImGui::GetContentRegionAvail().x;
+      const float leftW = std::max(240.0f, availW * 0.54f);
+      ImGui::BeginChild("##comm_split_left", ImVec2(leftW, -42.0f), true);
+      if (filteredIndices.empty()) {
+        if (community.loading) {
+          ImGui::TextDisabled("Fetching community template catalog...");
+        } else {
+          ImGui::TextDisabled("No community templates match your filter.");
+        }
+      } else {
+        for (int idx : filteredIndices) {
+          const auto& tpl = community.templates[static_cast<size_t>(idx)];
+          const bool sel = (state.selectedCommunity == idx);
+          ImGui::PushID(2000 + idx);
+          std::string rowLabel = tpl.featured ? ("[Featured] " + tpl.title) : tpl.title;
+          if (ImGui::Selectable(rowLabel.c_str(), sel)) {
+            state.selectedCommunity = idx;
+          }
+          ImGui::Indent(12.0f);
+          ImGui::TextDisabled("%s · by %s · %dx%d",
+                              tpl.category.c_str(),
+                              tpl.authorName.empty() ? "Community" : tpl.authorName.c_str(),
+                              tpl.defaultWidth,
+                              tpl.defaultHeight);
+          ImGui::Unindent(12.0f);
+          ImGui::Spacing();
+          ImGui::PopID();
+        }
+      }
+      ImGui::EndChild();
+
+      ImGui::SameLine();
+      ImGui::BeginChild("##comm_split_right", ImVec2(0.0f, -42.0f), true);
+      if (state.selectedCommunity >= 0 &&
+          state.selectedCommunity < static_cast<int>(community.templates.size())) {
+        const auto& selTpl = community.templates[static_cast<size_t>(state.selectedCommunity)];
+        ImGui::TextWrapped("%s", selTpl.title.c_str());
+        ImGui::TextDisabled("by %s  |  %s  |  %s",
+                            selTpl.authorName.empty() ? "Community" : selTpl.authorName.c_str(),
+                            selTpl.license.empty() ? "Unspecified License" : selTpl.license.c_str(),
+                            selTpl.category.c_str());
+        ImGui::Separator();
+        ImGui::TextWrapped("%s", selTpl.summary.c_str());
+        ImGui::Spacing();
+        ImGui::Text("Preset: %dx%d @ %d FPS", selTpl.defaultWidth, selTpl.defaultHeight, selTpl.defaultFps);
+        ImGui::Text("Scene: %d compositions · %d layers%s",
+                    selTpl.compositionCount,
+                    selTpl.elementCount,
+                    selTpl.hasCustomShaders ? " · Custom GLSL Shaders" : "");
+        if (selTpl.archiveSize > 0) {
+          const double kib = static_cast<double>(selTpl.archiveSize) / 1024.0;
+          ImGui::Text("Archive: %.1f KiB", kib);
+        }
+        if (!selTpl.tags.empty()) {
+          std::string tagLine = "Tags: ";
+          for (size_t ti = 0; ti < selTpl.tags.size(); ++ti) {
+            if (ti > 0) tagLine += ", ";
+            tagLine += selTpl.tags[ti];
+          }
+          ImGui::TextDisabled("%s", tagLine.c_str());
+        }
+        if (!selTpl.minVersion.empty() &&
+            iota::core::isNewerVersion(IOTA_STUDIO_VERSION, selTpl.minVersion)) {
+          ImGui::Spacing();
+          ImGui::TextColored(ImVec4(0.98f, 0.72f, 0.25f, 1.0f),
+                             "Requires Iota Studio v%s+ (running v%s).",
+                             selTpl.minVersion.c_str(),
+                             IOTA_STUDIO_VERSION);
+        }
+      } else {
+        ImGui::TextDisabled("Select a template to inspect details.");
+      }
+      ImGui::EndChild();
+
+      const bool canCreate = !community.downloading && state.selectedCommunity >= 0 &&
+                             state.selectedCommunity < static_cast<int>(community.templates.size());
+      ImGui::BeginDisabled(!canCreate);
+      if (ImGui::Button("Create Project##comm")) {
+        actions.createCommunityTemplate = true;
+        actions.communityTemplateIndex = state.selectedCommunity;
+        actions.createAndSaveProject = false;
+        ImGui::CloseCurrentPopup();
+      }
+      ImGui::SameLine();
+      if (ImGui::Button("Create & Save (.iota)...##comm")) {
+        actions.createCommunityTemplate = true;
+        actions.communityTemplateIndex = state.selectedCommunity;
+        actions.createAndSaveProject = true;
+        ImGui::CloseCurrentPopup();
+      }
+      ImGui::EndDisabled();
+      if (community.downloading) {
+        ImGui::SameLine();
+        ImGui::TextDisabled("Downloading %s...", community.activeDownloadId.c_str());
       }
       ImGui::EndTabItem();
     }

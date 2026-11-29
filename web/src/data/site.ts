@@ -9,6 +9,8 @@ export const SITE = {
   releasesUrl: 'https://github.com/vorlie/iota-studio/releases',
   issuesUrl: 'https://github.com/vorlie/iota-studio/issues',
   apiLatestUrl: 'https://api.github.com/repos/vorlie/iota-studio/releases/latest',
+  templatesCatalogUrl: 'https://vorlie.github.io/iota-studio-templates/index.json',
+  templatesRepoUrl: 'https://github.com/vorlie/iota-studio-templates',
   fallbackVersion: '1.16.0',
 };
 
@@ -22,6 +24,7 @@ export const NAV_ITEMS: NavItem[] = [
   { label: 'Home', href: '/' },
   { label: 'Features', href: '/features/' },
   { label: 'Web Studio', href: '/studio/' },
+  { label: 'Templates', href: '/templates/' },
   { label: 'Download', href: '/download/' },
   { label: 'Docs', href: '/docs/', matchPrefix: '/docs/' },
   { label: 'Palette Manager', href: '/palette/' },

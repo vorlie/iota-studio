@@ -197,6 +197,50 @@ const iconUrl = withBase('/icon.png');
               }, 350);
             }
             canvas.focus();
+
+            try {
+              var params = new URLSearchParams(window.location.search || '');
+              var rawTpl = params.get('template');
+              if (rawTpl) {
+                var fetchUrl = '';
+                var safeName = 'community_template.iota';
+                if (/^templates\/[a-zA-Z0-9._-]+\.iota$/.test(rawTpl)) {
+                  fetchUrl = studioBaseUrl + rawTpl;
+                  safeName = rawTpl.slice('templates/'.length);
+                } else if (
+                  /^https:\/\/(?:vorlie\.github\.io|raw\.githubusercontent\.com)\/vorlie\/iota-studio-templates\/[^\s"'<>]+\.iota$/.test(
+                    rawTpl
+                  ) &&
+                  rawTpl.indexOf('..') === -1
+                ) {
+                  fetchUrl = rawTpl;
+                  var parts = rawTpl.split('/');
+                  var lastPart = parts[parts.length - 1].replace(/[^a-zA-Z0-9._-]/g, '_');
+                  if (lastPart) safeName = lastPart;
+                }
+                if (fetchUrl) {
+                  fetch(fetchUrl)
+                    .then(function (resp) {
+                      if (!resp.ok) throw new Error('HTTP ' + resp.status);
+                      return resp.arrayBuffer();
+                    })
+                    .then(function (buf) {
+                      if (buf.byteLength > 12 * 1024 * 1024) {
+                        throw new Error('Template exceeds 12 MiB limit');
+                      }
+                      FS.mkdirTree('/uploads');
+                      var vpath = '/uploads/' + safeName;
+                      FS.writeFile(vpath, new Uint8Array(buf));
+                      Module.ccall('iota_web_on_file_dropped', null, ['string'], [vpath]);
+                    })
+                    .catch(function (err) {
+                      console.warn('[IotaStudio] Failed loading ?template= archive:', err);
+                    });
+                }
+              }
+            } catch (err) {
+              console.warn('[IotaStudio] Template query handling error:', err);
+            }
           },
           onAbort: function (what) {
             showError('WebAssembly runtime aborted: ' + String(what || 'unknown error'));

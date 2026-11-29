@@ -253,6 +253,33 @@ EM_JS(void, jsFetchBundledTemplate, (int requestId, const char* filenameUtf8), {
   });
 });
 
+EM_JS(void, jsFetchExternalUrl, (int requestId, const char* urlUtf8, int maxBytes), {
+  var url = UTF8ToString(urlUtf8);
+  var limit = maxBytes > 0 ? maxBytes : (12 * 1024 * 1024);
+  fetch(url).then(function (resp) {
+    if (!resp.ok) {
+      throw new Error('HTTP ' + resp.status + ' fetching ' + url);
+    }
+    return resp.arrayBuffer();
+  }).then(function (buf) {
+    if (buf.byteLength > limit) {
+      throw new Error('Remote payload exceeds maximum allowed size');
+    }
+    var u8 = new Uint8Array(buf);
+    var ptr = _malloc(u8.length);
+    if (!ptr) {
+      throw new Error('Out of Wasm memory loading remote payload');
+    }
+    HEAPU8.set(u8, ptr);
+    Module.ccall('iota_web_on_template_fetched', null, ['number', 'number', 'number'],
+                 [requestId, ptr, u8.length]);
+    _free(ptr);
+  }).catch(function (err) {
+    Module.ccall('iota_web_on_template_error', null, ['number', 'string'],
+                 [requestId, String(err && err.message ? err.message : err)]);
+  });
+});
+
 }  // namespace
 
 extern "C" {
@@ -525,6 +552,23 @@ void requestFetchBundledTemplate(const std::string& templateFilename,
   pending.onError = std::move(onError);
   gPendingTemplateFetches.emplace(reqId, std::move(pending));
   jsFetchBundledTemplate(reqId, templateFilename.c_str());
+}
+
+void requestFetchUrl(const std::string& url,
+                     size_t maxBytes,
+                     std::function<void(std::vector<uint8_t>)> onLoaded,
+                     std::function<void(std::string)> onError) {
+  if (url.rfind("https://", 0) != 0) {
+    if (onError) onError("Only HTTPS URLs are supported.");
+    return;
+  }
+  const int reqId = gNextRequestId++;
+  PendingTemplateFetch pending;
+  pending.onLoaded = std::move(onLoaded);
+  pending.onError = std::move(onError);
+  gPendingTemplateFetches.emplace(reqId, std::move(pending));
+  const int limit = static_cast<int>(std::min<size_t>(maxBytes, 64u * 1024u * 1024u));
+  jsFetchExternalUrl(reqId, url.c_str(), limit);
 }
 
 void applyWindowHintsBeforeCreate() {

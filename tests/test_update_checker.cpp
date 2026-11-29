@@ -15,9 +15,15 @@
 
 #include "doctest/doctest.h"
 
+#include "iota/core/http_client.hpp"
 #include "iota/core/update_checker.hpp"
+#include "iota/core/utf8_path.hpp"
+#include "iota/preset_io/project_manager.hpp"
 
+#include <filesystem>
+#include <fstream>
 #include <string>
+#include <vector>
 
 TEST_CASE("UpdateChecker SemVer parsing, comparison, and HTTPS URL safety") {
   using namespace iota::core;
@@ -235,5 +241,94 @@ TEST_CASE("parseGitHubReleaseJson extracts release metadata, assets, and update 
 #else
     CHECK(fallbackRel->assetName == "source-archive.zip");
 #endif
+  }
+}
+
+TEST_CASE("sha256Hex, parseCommunityCatalogJson, and community template checksum verification") {
+  using namespace iota::core;
+  using namespace iota::preset_io;
+
+  SUBCASE("sha256Hex matches standard NIST test vectors") {
+    CHECK(sha256Hex({}) == "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
+    const std::string abc = "abc";
+    CHECK(sha256Hex({reinterpret_cast<const uint8_t*>(abc.data()), abc.size()}) ==
+          "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+    const std::string longVec = "abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq";
+    CHECK(sha256Hex({reinterpret_cast<const uint8_t*>(longVec.data()), longVec.size()}) ==
+          "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1");
+  }
+
+  SUBCASE("parseCommunityCatalogJson validates HTTPS URLs and rejects invalid payloads") {
+    const char* kCatalog = R"({
+      "schemaVersion": 1,
+      "templates": [
+        {
+          "id": "beyond-sdr",
+          "title": "Beyond SDR",
+          "summary": "Shader showcase",
+          "author": {"name": "Charlie", "url": "https://github.com/vorlie"},
+          "license": "GPL-3.0-or-later",
+          "category": "Shader Showcase",
+          "tags": ["shaders", "bloom"],
+          "minVersion": "1.16.0",
+          "featured": true,
+          "width": 1920,
+          "height": 1080,
+          "fps": 60,
+          "compositionCount": 8,
+          "elementCount": 44,
+          "hasCustomShaders": true,
+          "previewUrl": "https://vorlie.github.io/iota-studio-templates/templates/beyond-sdr/preview.webp",
+          "archiveUrl": "https://vorlie.github.io/iota-studio-templates/templates/beyond-sdr/template.iota",
+          "archiveSize": 149296,
+          "archiveSha256": "3695C1A4314EA4283C3BBD631F58C2CED13B71B6FE492C8843F8AED525233B11"
+        },
+        {
+          "id": "bad-http",
+          "title": "Insecure HTTP",
+          "archiveUrl": "http://example.com/bad.iota"
+        }
+      ]
+    })";
+
+    std::string err;
+    const auto parsed = parseCommunityCatalogJson(kCatalog, &err);
+    REQUIRE(parsed.has_value());
+    REQUIRE(parsed->size() == 1);
+    CHECK((*parsed)[0].id == "beyond-sdr");
+    CHECK((*parsed)[0].authorName == "Charlie");
+    CHECK((*parsed)[0].hasCustomShaders == true);
+    CHECK((*parsed)[0].archiveSha256 == "3695c1a4314ea4283c3bbd631f58c2ced13b71b6fe492c8843f8aed525233b11");
+    CHECK(parseCommunityCatalogJson("{bad json", &err) == std::nullopt);
+    CHECK(!err.empty());
+    CHECK(!defaultCommunityTemplatesCacheDir().empty());
+  }
+
+  SUBCASE("loadProjectFromCommunityTemplateMemory enforces SHA-256 verification on real .iota bytes") {
+    const std::filesystem::path samplePath =
+        iota::core::pathFromUtf8(IOTA_SOURCE_DIR) / "assets" / "templates" / "beyond_sdr.iota";
+    std::ifstream ifs(samplePath, std::ios::binary | std::ios::ate);
+    REQUIRE(ifs.is_open());
+    const auto sz = ifs.tellg();
+    REQUIRE(sz > 0);
+    std::vector<uint8_t> bytes(static_cast<size_t>(sz));
+    ifs.seekg(0, std::ios::beg);
+    REQUIRE(ifs.read(reinterpret_cast<char*>(bytes.data()), sz).good());
+
+    CommunityTemplateInfo info;
+    info.id = "beyond-sdr";
+    info.title = "Beyond SDR";
+    info.archiveUrl = "https://vorlie.github.io/iota-studio-templates/templates/beyond-sdr/template.iota";
+    info.archiveSha256 = sha256Hex(bytes);
+
+    std::string err;
+    const auto okProj = loadProjectFromCommunityTemplateMemory(bytes, info, "", 0, 0, 0, &err);
+    REQUIRE(okProj.has_value());
+    CHECK(okProj->compositions.size() == 8);
+
+    info.archiveSha256 = "0000000000000000000000000000000000000000000000000000000000000000";
+    const auto badProj = loadProjectFromCommunityTemplateMemory(bytes, info, "", 0, 0, 0, &err);
+    CHECK(!badProj.has_value());
+    CHECK(err.find("checksum mismatch") != std::string::npos);
   }
 }

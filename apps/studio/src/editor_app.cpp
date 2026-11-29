@@ -225,6 +225,9 @@ bool EditorApp::initialize(bool headlessSmokeTest) {
 }
 
 void EditorApp::shutdown() {
+  if (asyncAlive_) {
+    asyncAlive_->store(false, std::memory_order_release);
+  }
   discordPresence_.shutdown();
 #ifdef IOTA_ENABLE_MCP
   mcpBridgeHost_.stop();
@@ -922,6 +925,10 @@ void EditorApp::drawMenuBar() {
 
   if (ImGui::BeginMenu("File")) {
     if (ImGui::MenuItem("Project Manager...\tCtrl+N")) {
+      openProjectManagerModal_ = true;
+    }
+    if (ImGui::MenuItem("Community Templates...")) {
+      projectManagerState_.focusCommunityTab = true;
       openProjectManagerModal_ = true;
     }
     if (ImGui::BeginMenu("Templates")) {
@@ -3009,12 +3016,22 @@ void EditorApp::drawAssetBrowserPanel() {
 
 void EditorApp::drawProjectManagerModal() {
   ProjectManagerActions actions;
+  CommunityTemplatesView communityView{
+      communityTemplates_,
+      communityLoading_,
+      communityDownloading_,
+      communityFromCache_,
+      communityStatus_,
+      communityError_,
+      communityActiveId_,
+  };
   renderProjectManagerModal(openProjectManagerModal_,
                             project_,
                             currentProjectPath_,
                             projectDirty_,
                             projectLibrary_,
                             bundledTemplates_,
+                            communityView,
                             projectManagerState_,
                             actions);
 
@@ -3028,9 +3045,22 @@ void EditorApp::drawProjectManagerModal() {
   if (actions.openRecentFile && !actions.openPath.empty()) {
     loadProjectFromPath(actions.openPath);
   }
-  if (actions.createBundledTemplate &&
-      actions.bundledTemplateIndex >= 0 &&
-      actions.bundledTemplateIndex < static_cast<int>(bundledTemplates_.size())) {
+  if (actions.refreshCommunityCatalog) {
+    refreshCommunityCatalog();
+  }
+  if (actions.openSubmitTemplateUrl) {
+    platform::openExternalUrl(window_, iota::preset_io::kCommunityTemplatesRepoUrl);
+  }
+  if (actions.createCommunityTemplate &&
+      actions.communityTemplateIndex >= 0 &&
+      actions.communityTemplateIndex < static_cast<int>(communityTemplates_.size())) {
+    openCommunityTemplate(communityTemplates_[static_cast<size_t>(actions.communityTemplateIndex)],
+                          "",
+                          "",
+                          actions.createAndSaveProject);
+  } else if (actions.createBundledTemplate &&
+             actions.bundledTemplateIndex >= 0 &&
+             actions.bundledTemplateIndex < static_cast<int>(bundledTemplates_.size())) {
     openBundledTemplate(bundledTemplates_[static_cast<size_t>(actions.bundledTemplateIndex)],
                         projectManagerState_.newName,
                         projectManagerState_.newWidth,
@@ -3363,6 +3393,140 @@ void EditorApp::openBundledTemplate(const iota::preset_io::BundledTemplateInfo& 
   }
   applyCreatedTemplateProject(std::move(*loaded), promptSaveAsIota);
 #endif
+}
+
+void EditorApp::refreshCommunityCatalog() {
+  if (communityLoading_) return;
+  communityLoading_ = true;
+  communityError_.clear();
+  communityStatus_ = "Fetching community templates...";
+
+  const std::filesystem::path cacheDir = iota::preset_io::defaultCommunityTemplatesCacheDir();
+  const std::filesystem::path cacheIndexPath = cacheDir / "index.json";
+  if (communityTemplates_.empty()) {
+    const auto cachedBytes = readAllBytes(cacheIndexPath);
+    if (!cachedBytes.empty()) {
+      std::string parseErr;
+      const std::string_view sv(reinterpret_cast<const char*>(cachedBytes.data()), cachedBytes.size());
+      if (auto parsed = iota::preset_io::parseCommunityCatalogJson(sv, &parseErr)) {
+        communityTemplates_ = std::move(*parsed);
+        communityFromCache_ = true;
+      }
+    }
+  }
+
+  platform::requestFetchUrl(
+      iota::preset_io::kDefaultCommunityCatalogUrl,
+      2u * 1024u * 1024u,
+      [this, alive = asyncAlive_, cacheDir, cacheIndexPath](std::vector<uint8_t> bytes) {
+        if (!alive->load(std::memory_order_acquire)) return;
+        communityLoading_ = false;
+        std::string parseErr;
+        const std::string_view sv(reinterpret_cast<const char*>(bytes.data()), bytes.size());
+        auto parsed = iota::preset_io::parseCommunityCatalogJson(sv, &parseErr);
+        if (!parsed) {
+          communityError_ = parseErr.empty() ? "Failed parsing community catalog." : parseErr;
+          return;
+        }
+        communityTemplates_ = std::move(*parsed);
+        communityFromCache_ = false;
+        communityError_.clear();
+        communityStatus_ = std::to_string(communityTemplates_.size()) + " template(s) available";
+
+        std::error_code ec;
+        std::filesystem::create_directories(cacheDir, ec);
+        std::ofstream ofs(cacheIndexPath, std::ios::binary | std::ios::trunc);
+        if (ofs) {
+          ofs.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+          ofs.close();
+          platform::syncPersistentStorage();
+        }
+      },
+      [this, alive = asyncAlive_](std::string err) {
+        if (!alive->load(std::memory_order_acquire)) return;
+        communityLoading_ = false;
+        if (!communityTemplates_.empty()) {
+          communityFromCache_ = true;
+          communityStatus_ = std::to_string(communityTemplates_.size()) + " template(s) loaded";
+          communityError_.clear();
+        } else {
+          communityError_ = "Catalog unavailable: " + err;
+          communityStatus_.clear();
+        }
+      });
+}
+
+void EditorApp::openCommunityTemplate(const iota::preset_io::CommunityTemplateInfo& tpl,
+                                      std::string nameOverride,
+                                      std::string notesOverride,
+                                      bool promptSaveAsIota) {
+  if (communityDownloading_) return;
+  const std::filesystem::path cacheDir = iota::preset_io::defaultCommunityTemplatesCacheDir();
+  const std::string shaTag = tpl.archiveSha256.empty() ? std::string("latest") : tpl.archiveSha256.substr(0, 12);
+  std::string safeId = tpl.id;
+  for (char& ch : safeId) {
+    if (ch == '/' || ch == '\\' || ch == '.') ch = '_';
+  }
+  const std::filesystem::path cachedArchivePath = cacheDir / iota::core::pathFromUtf8(safeId + "-" + shaTag + ".iota");
+
+  if (const auto cachedBytes = readAllBytes(cachedArchivePath); !cachedBytes.empty()) {
+    std::string err;
+    if (auto loaded = iota::preset_io::loadProjectFromCommunityTemplateMemory(
+            cachedBytes, tpl, nameOverride, 0, 0, 0, &err)) {
+      if (!notesOverride.empty()) loaded->metadata.notes = notesOverride;
+      applyCreatedTemplateProject(std::move(*loaded), promptSaveAsIota);
+      return;
+    }
+  }
+
+  communityDownloading_ = true;
+  communityActiveId_ = tpl.title;
+  communityError_.clear();
+  statusBanner_ = "Downloading community template " + tpl.title + "...";
+
+  platform::requestFetchUrl(
+      tpl.archiveUrl,
+      12u * 1024u * 1024u,
+      [this,
+       alive = asyncAlive_,
+       tpl,
+       cacheDir,
+       cachedArchivePath,
+       nameOverride = std::move(nameOverride),
+       notesOverride = std::move(notesOverride),
+       promptSaveAsIota](std::vector<uint8_t> bytes) mutable {
+        if (!alive->load(std::memory_order_acquire)) return;
+        communityDownloading_ = false;
+        communityActiveId_.clear();
+
+        std::string err;
+        auto loaded = iota::preset_io::loadProjectFromCommunityTemplateMemory(
+            bytes, tpl, std::move(nameOverride), 0, 0, 0, &err);
+        if (!loaded) {
+          communityError_ = "Failed to load template: " + err;
+          statusBanner_ = communityError_;
+          return;
+        }
+
+        std::error_code ec;
+        std::filesystem::create_directories(cacheDir, ec);
+        std::ofstream ofs(cachedArchivePath, std::ios::binary | std::ios::trunc);
+        if (ofs) {
+          ofs.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+          ofs.close();
+          platform::syncPersistentStorage();
+        }
+
+        if (!notesOverride.empty()) loaded->metadata.notes = std::move(notesOverride);
+        applyCreatedTemplateProject(std::move(*loaded), promptSaveAsIota);
+      },
+      [this, alive = asyncAlive_](std::string err) {
+        if (!alive->load(std::memory_order_acquire)) return;
+        communityDownloading_ = false;
+        communityActiveId_.clear();
+        communityError_ = "Failed to download template: " + err;
+        statusBanner_ = communityError_;
+      });
 }
 
 bool EditorApp::loadProjectFromPath(const std::filesystem::path& path) {

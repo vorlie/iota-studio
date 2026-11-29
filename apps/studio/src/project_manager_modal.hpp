@@ -20,6 +20,7 @@
 
 #include <filesystem>
 #include <string>
+#include <vector>
 
 namespace iota::studio {
 
@@ -32,11 +33,27 @@ struct ProjectManagerModalState {
   int newFps = 60;
   char newNotes[512]{};
 
+  char communitySearch[128]{};
+  int communityCategoryIdx = 0;
+  int selectedCommunity = 0;
+  bool focusCommunityTab = false;
+  bool communityAutoRequested = false;
+
   char curName[128]{};
   char curNotes[512]{};
   int curWidth = 1280;
   int curHeight = 720;
   int curFps = 60;
+};
+
+struct CommunityTemplatesView {
+  const std::vector<iota::preset_io::CommunityTemplateInfo>& templates;
+  bool loading = false;
+  bool downloading = false;
+  bool fromCache = false;
+  std::string statusText;
+  std::string errorText;
+  std::string activeDownloadId;
 };
 
 struct ProjectManagerActions {
@@ -46,9 +63,13 @@ struct ProjectManagerActions {
 
   bool createTemplateProject = false;
   bool createBundledTemplate = false;
+  bool createCommunityTemplate = false;
   bool createAndSaveProject = false;
   int bundledTemplateIndex = -1;
+  int communityTemplateIndex = -1;
   iota::preset_io::ProjectTemplateKind templateKind = iota::preset_io::ProjectTemplateKind::MinimalCircular;
+  bool refreshCommunityCatalog = false;
+  bool openSubmitTemplateUrl = false;
 
   bool applyCurrentSettings = false;
   bool requestChangeAudio = false;
@@ -60,13 +81,14 @@ struct ProjectManagerActions {
   bool registryModified = false;
 };
 
-/// Draws the Project Manager modal dialog (Recent, Templates/New, Current Project).
+/// Draws the Project Manager modal dialog (Recent, Templates/New, Community, Current Project).
 void renderProjectManagerModal(bool& openRequested,
                                iota::model::Project& project,
                                const std::filesystem::path& currentProjectPath,
                                bool projectDirty,
                                iota::preset_io::ProjectLibrary& library,
                                const std::vector<iota::preset_io::BundledTemplateInfo>& bundledTemplates,
+                               const CommunityTemplatesView& community,
                                ProjectManagerModalState& state,
                                ProjectManagerActions& actions);
 

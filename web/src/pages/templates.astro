@@ -1,0 +1,313 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import { SITE } from '../data/site';
+import { withBase } from '../lib/url';
+
+const categories = ['All', 'Shader Showcase', 'Spectrum', 'Particles', 'Minimal', 'HUD & Telemetry', 'Starter'];
+---
+
+<BaseLayout title="Templates — Iota Studio">
+  <section class="border-b border-slate-800/80 bg-slate-900/25">
+    <div class="mx-auto max-w-6xl px-4 py-12 sm:px-6">
+      <div class="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <div class="font-mono text-xs uppercase tracking-wider text-cyan-300">Community &amp; Starters</div>
+          <h1 class="mt-2 text-3xl font-bold tracking-tight text-white sm:text-4xl">Visualizer Templates</h1>
+          <p class="mt-2 max-w-2xl text-sm leading-relaxed text-slate-300 sm:text-base">
+            Browse visual-only <code class="font-mono text-cyan-200">.iota</code> templates curated in the{' '}
+            <a
+              href={SITE.templatesRepoUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              class="text-cyan-300 hover:underline"
+            >
+              iota-studio-templates
+            </a>{' '}
+            repository—download for desktop or launch straight in Web Studio.
+          </p>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-3">
+          <a
+            href={`${SITE.templatesRepoUrl}/blob/main/CONTRIBUTING.md`}
+            target="_blank"
+            rel="noopener noreferrer"
+            class="inline-flex items-center gap-2 rounded-xl bg-cyan-400 px-4 py-2.5 text-sm font-semibold text-slate-950 hover:bg-cyan-300"
+          >
+            Submit a Template ↗
+          </a>
+          <a
+            href={withBase('/studio/')}
+            class="rounded-xl border border-slate-700 bg-slate-900 px-4 py-2.5 text-sm font-medium text-slate-200 hover:border-slate-500"
+          >
+            Open Web Studio
+          </a>
+        </div>
+      </div>
+
+      <!-- Search + Category Filter Bar -->
+      <div class="mt-8 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div class="relative max-w-md flex-1">
+          <input
+            id="tpl-search"
+            type="search"
+            placeholder="Search by name, author, or tag..."
+            class="w-full rounded-xl border border-slate-700 bg-[#080b11] px-4 py-2.5 text-sm text-white placeholder-slate-500 focus:border-cyan-400 focus:outline-none"
+          />
+        </div>
+
+        <div id="tpl-cats" class="flex flex-wrap gap-1.5" role="group" aria-label="Category filter">
+          {
+            categories.map((cat, idx) => (
+              <button
+                type="button"
+                data-tpl-cat={cat}
+                aria-pressed={idx === 0 ? 'true' : 'false'}
+                class={
+                  idx === 0
+                    ? 'cursor-pointer rounded-lg border border-cyan-400/50 bg-cyan-500/15 px-3 py-1.5 text-xs font-semibold text-cyan-200 transition'
+                    : 'cursor-pointer rounded-lg border border-slate-800 bg-slate-900/70 px-3 py-1.5 text-xs font-medium text-slate-300 hover:border-slate-600 transition'
+                }
+              >
+                {cat}
+              </button>
+            ))
+          }
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="mx-auto max-w-6xl px-4 py-10 sm:px-6">
+    <div id="tpl-status" class="mb-6 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
+      <span>Loading catalog...</span>
+    </div>
+
+    <div id="tpl-grid" class="grid gap-6 sm:grid-cols-2 lg:grid-cols-3"></div>
+  </section>
+
+  <script
+    is:inline
+    define:vars={{
+      catalogUrl: SITE.templatesCatalogUrl,
+      fallbackManifestUrl: withBase('/studio/templates/manifest.json'),
+      studioUrl: withBase('/studio/'),
+      studioTplPrefix: withBase('/studio/templates/'),
+    }}
+  >
+    (function () {
+      var gridEl = document.getElementById('tpl-grid');
+      var statusEl = document.getElementById('tpl-status');
+      var searchEl = document.getElementById('tpl-search');
+      var catBtns = document.querySelectorAll('[data-tpl-cat]');
+
+      var allItems = [];
+      var activeCat = 'All';
+      var usingFallback = false;
+
+      function setStatus(text, isWarning) {
+        if (!statusEl) return;
+        statusEl.textContent = '';
+        var span = document.createElement('span');
+        span.className = isWarning ? 'text-amber-300' : 'text-slate-400';
+        span.textContent = text;
+        statusEl.appendChild(span);
+      }
+
+      function normalizeCatalog(data) {
+        var list = (data && Array.isArray(data.templates)) ? data.templates : [];
+        return list.map(function (item) {
+          var isBundledFallback = !item.archiveUrl && item.file;
+          var archiveUrl = item.archiveUrl || (isBundledFallback ? studioTplPrefix + item.file : '');
+          var openParam = isBundledFallback ? ('templates/' + item.file) : archiveUrl;
+          return {
+            id: String(item.id || ''),
+            title: String(item.title || item.id || 'Untitled'),
+            summary: String(item.summary || item.description || ''),
+            authorName: (item.author && item.author.name) ? String(item.author.name) : 'Iota Studio',
+            authorUrl: (item.author && item.author.url) ? String(item.author.url) : '',
+            license: String(item.license || 'GPL-3.0-or-later'),
+            category: String(item.category || 'Spectrum'),
+            tags: Array.isArray(item.tags) ? item.tags.map(String) : [],
+            minVersion: String(item.minVersion || ''),
+            featured: Boolean(item.featured || isBundledFallback),
+            hasCustomShaders: Boolean(item.hasCustomShaders),
+            width: Number(item.width || 1920),
+            height: Number(item.height || 1080),
+            fps: Number(item.fps || 60),
+            previewUrl: item.previewUrl ? String(item.previewUrl) : '',
+            archiveUrl: archiveUrl,
+            openParam: openParam,
+          };
+        }).filter(function (x) { return Boolean(x.archiveUrl); });
+      }
+
+      function renderCards() {
+        if (!gridEl) return;
+        gridEl.textContent = '';
+        var q = (searchEl && searchEl.value ? searchEl.value : '').trim().toLowerCase();
+
+        var filtered = allItems.filter(function (item) {
+          if (activeCat !== 'All' && item.category !== activeCat) return false;
+          if (!q) return true;
+          if (item.title.toLowerCase().indexOf(q) !== -1) return true;
+          if (item.summary.toLowerCase().indexOf(q) !== -1) return true;
+          if (item.authorName.toLowerCase().indexOf(q) !== -1) return true;
+          return item.tags.some(function (t) { return t.toLowerCase().indexOf(q) !== -1; });
+        });
+
+        var suffix = usingFallback ? ' (showing bundled starter catalog while remote GitHub Pages index is unpublished)' : '';
+        setStatus(filtered.length + ' template(s) shown' + suffix, usingFallback);
+
+        if (filtered.length === 0) {
+          var empty = document.createElement('div');
+          empty.className = 'sm:col-span-2 lg:col-span-3 rounded-2xl border border-slate-800 bg-[#0d121c] p-8 text-center text-sm text-slate-400';
+          empty.textContent = 'No templates match your current filter.';
+          gridEl.appendChild(empty);
+          return;
+        }
+
+        filtered.forEach(function (item) {
+          var card = document.createElement('article');
+          card.className = 'flex flex-col overflow-hidden rounded-2xl border border-slate-800 bg-[#0d121c] transition hover:border-slate-600';
+
+          var media = document.createElement('div');
+          media.className = 'relative aspect-video w-full overflow-hidden bg-gradient-to-br from-slate-900 via-[#10192d] to-cyan-950/50';
+          if (item.previewUrl) {
+            var img = document.createElement('img');
+            img.src = item.previewUrl;
+            img.alt = item.title + ' preview';
+            img.loading = 'lazy';
+            img.className = 'h-full w-full object-cover';
+            media.appendChild(img);
+          } else {
+            var ph = document.createElement('div');
+            ph.className = 'flex h-full w-full items-center justify-center font-mono text-xs uppercase tracking-widest text-cyan-300/70';
+            ph.textContent = item.category;
+            media.appendChild(ph);
+          }
+
+          var badgeWrap = document.createElement('div');
+          badgeWrap.className = 'absolute left-3 top-3 flex flex-wrap gap-1.5';
+          var catBadge = document.createElement('span');
+          catBadge.className = 'rounded-md bg-slate-950/80 px-2 py-0.5 font-mono text-[11px] text-cyan-200 backdrop-blur';
+          catBadge.textContent = item.category;
+          badgeWrap.appendChild(catBadge);
+
+          if (item.hasCustomShaders) {
+            var shBadge = document.createElement('span');
+            shBadge.className = 'rounded-md bg-violet-950/80 px-2 py-0.5 font-mono text-[11px] text-violet-200 backdrop-blur';
+            shBadge.textContent = 'GLSL';
+            badgeWrap.appendChild(shBadge);
+          }
+          media.appendChild(badgeWrap);
+          card.appendChild(media);
+
+          var body = document.createElement('div');
+          body.className = 'flex flex-1 flex-col p-5';
+
+          var topRow = document.createElement('div');
+          topRow.className = 'flex items-start justify-between gap-2';
+          var h2 = document.createElement('h2');
+          h2.className = 'text-base font-bold text-white';
+          h2.textContent = item.title;
+          topRow.appendChild(h2);
+
+          if (item.minVersion) {
+            var verBadge = document.createElement('span');
+            verBadge.className = 'shrink-0 rounded border border-slate-700 bg-slate-900 px-1.5 py-0.5 font-mono text-[10px] text-slate-300';
+            verBadge.textContent = 'v' + item.minVersion + '+';
+            topRow.appendChild(verBadge);
+          }
+          body.appendChild(topRow);
+
+          var byline = document.createElement('div');
+          byline.className = 'mt-1 text-xs text-slate-400';
+          byline.textContent = 'by ' + item.authorName + ' · ' + item.width + '×' + item.height + ' · ' + item.fps + ' FPS · ' + item.license;
+          body.appendChild(byline);
+
+          var desc = document.createElement('p');
+          desc.className = 'mt-2.5 flex-1 text-xs leading-relaxed text-slate-300';
+          desc.textContent = item.summary;
+          body.appendChild(desc);
+
+          if (item.tags.length > 0) {
+            var tagRow = document.createElement('div');
+            tagRow.className = 'mt-3 flex flex-wrap gap-1.5';
+            item.tags.slice(0, 5).forEach(function (tag) {
+              var tEl = document.createElement('span');
+              tEl.className = 'rounded-full border border-slate-800 bg-slate-900/70 px-2 py-0.5 font-mono text-[10px] text-slate-300';
+              tEl.textContent = '#' + tag;
+              tagRow.appendChild(tEl);
+            });
+            body.appendChild(tagRow);
+          }
+
+          var actions = document.createElement('div');
+          actions.className = 'mt-4 flex flex-wrap items-center gap-2 border-t border-slate-800/80 pt-3.5';
+
+          var openBtn = document.createElement('a');
+          openBtn.href = studioUrl + '?template=' + encodeURIComponent(item.openParam);
+          openBtn.className = 'rounded-lg bg-cyan-400 px-3 py-1.5 text-xs font-semibold text-slate-950 hover:bg-cyan-300';
+          openBtn.textContent = 'Open in Web Studio';
+          actions.appendChild(openBtn);
+
+          var dlBtn = document.createElement('a');
+          dlBtn.href = item.archiveUrl;
+          dlBtn.setAttribute('download', item.id + '.iota');
+          dlBtn.className = 'rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-200 hover:border-slate-500';
+          dlBtn.textContent = 'Download .iota';
+          actions.appendChild(dlBtn);
+
+          body.appendChild(actions);
+          card.appendChild(body);
+          gridEl.appendChild(card);
+        });
+      }
+
+      catBtns.forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          activeCat = btn.getAttribute('data-tpl-cat') || 'All';
+          catBtns.forEach(function (other) {
+            var sel = (other.getAttribute('data-tpl-cat') || 'All') === activeCat;
+            other.setAttribute('aria-pressed', sel ? 'true' : 'false');
+            other.className = sel
+              ? 'cursor-pointer rounded-lg border border-cyan-400/50 bg-cyan-500/15 px-3 py-1.5 text-xs font-semibold text-cyan-200 transition'
+              : 'cursor-pointer rounded-lg border border-slate-800 bg-slate-900/70 px-3 py-1.5 text-xs font-medium text-slate-300 hover:border-slate-600 transition';
+          });
+          renderCards();
+        });
+      });
+
+      if (searchEl) {
+        searchEl.addEventListener('input', renderCards);
+      }
+
+      fetch(catalogUrl)
+        .then(function (resp) {
+          if (!resp.ok) throw new Error('HTTP ' + resp.status);
+          return resp.json();
+        })
+        .then(function (data) {
+          allItems = normalizeCatalog(data);
+          usingFallback = false;
+          renderCards();
+        })
+        .catch(function () {
+          fetch(fallbackManifestUrl)
+            .then(function (resp) {
+              if (!resp.ok) throw new Error('Fallback HTTP ' + resp.status);
+              return resp.json();
+            })
+            .then(function (data) {
+              allItems = normalizeCatalog(data);
+              usingFallback = true;
+              renderCards();
+            })
+            .catch(function () {
+              setStatus('Could not load template catalog right now.', true);
+            });
+        });
+    })();
+  </script>
+</BaseLayout>

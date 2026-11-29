@@ -15,6 +15,8 @@
 
 #include "iota/preset_io/project_manager.hpp"
 
+#include "iota/core/http_client.hpp"
+#include "iota/core/update_checker.hpp"
 #include "iota/core/utf8_path.hpp"
 #include "iota/preset_io/preset_io.hpp"
 
@@ -325,6 +327,125 @@ std::optional<iota::model::Project> loadProjectFromBundledTemplateMemory(
   }
   applyBundledTemplateOverrides(*proj, tpl, std::move(nameOverride), widthOverride, heightOverride, fpsOverride);
   return proj;
+}
+
+std::optional<std::vector<CommunityTemplateInfo>> parseCommunityCatalogJson(
+    std::string_view jsonBody,
+    std::string* outError) {
+  const std::string_view trimmed = iota::core::stripUtf8Bom(jsonBody);
+  Json root;
+  try {
+    root = Json::parse(trimmed.begin(), trimmed.end());
+  } catch (const std::exception& exc) {
+    if (outError) *outError = std::string("Invalid community catalog JSON: ") + exc.what();
+    return std::nullopt;
+  }
+  if (!root.is_object()) {
+    if (outError) *outError = "Community catalog JSON root must be an object.";
+    return std::nullopt;
+  }
+  const auto it = root.find("templates");
+  if (it == root.end() || !it->is_array()) {
+    if (outError) *outError = "Community catalog JSON missing 'templates' array.";
+    return std::nullopt;
+  }
+
+  std::vector<CommunityTemplateInfo> result;
+  result.reserve(it->size());
+  for (const auto& item : *it) {
+    if (!item.is_object()) continue;
+    CommunityTemplateInfo info;
+    info.id = iota::core::sanitizeUtf8(item.value("id", ""));
+    info.title = iota::core::sanitizeUtf8(item.value("title", ""));
+    info.summary = iota::core::sanitizeUtf8(item.value("summary", ""));
+    if (auto aIt = item.find("author"); aIt != item.end() && aIt->is_object()) {
+      info.authorName = iota::core::sanitizeUtf8(aIt->value("name", ""));
+      info.authorUrl = iota::core::sanitizeUtf8(aIt->value("url", ""));
+      if (!info.authorUrl.empty() && !iota::core::isSafeHttpsUrl(info.authorUrl)) {
+        info.authorUrl.clear();
+      }
+    }
+    info.license = iota::core::sanitizeUtf8(item.value("license", ""));
+    info.category = iota::core::sanitizeUtf8(item.value("category", "Spectrum"));
+    if (auto tIt = item.find("tags"); tIt != item.end() && tIt->is_array()) {
+      for (const auto& tag : *tIt) {
+        if (tag.is_string()) {
+          std::string clean = iota::core::sanitizeUtf8(tag.get<std::string>());
+          if (!clean.empty()) info.tags.push_back(std::move(clean));
+        }
+      }
+    }
+    info.minVersion = iota::core::sanitizeUtf8(item.value("minVersion", ""));
+    info.featured = item.value("featured", false);
+    info.createdAt = iota::core::sanitizeUtf8(item.value("createdAt", ""));
+    info.updatedAt = iota::core::sanitizeUtf8(item.value("updatedAt", ""));
+    info.defaultWidth = std::clamp(item.value("width", 1920), 64, 7680);
+    info.defaultHeight = std::clamp(item.value("height", 1080), 64, 4320);
+    info.defaultFps = std::clamp(item.value("fps", 60), 15, 240);
+    info.compositionCount = std::max(0, item.value("compositionCount", 0));
+    info.elementCount = std::max(0, item.value("elementCount", 0));
+    info.hasCustomShaders = item.value("hasCustomShaders", false);
+    info.previewUrl = iota::core::sanitizeUtf8(item.value("previewUrl", ""));
+    if (!info.previewUrl.empty() && !iota::core::isSafeHttpsUrl(info.previewUrl)) {
+      info.previewUrl.clear();
+    }
+    info.archiveUrl = iota::core::sanitizeUtf8(item.value("archiveUrl", ""));
+    info.archiveSize = item.value("archiveSize", static_cast<uint64_t>(0));
+    info.archiveSha256 = toLowerAscii(iota::core::sanitizeUtf8(item.value("archiveSha256", "")));
+
+    if (info.id.empty() || info.title.empty() || !iota::core::isSafeHttpsUrl(info.archiveUrl)) {
+      continue;
+    }
+    result.push_back(std::move(info));
+  }
+  return result;
+}
+
+std::filesystem::path defaultCommunityTemplatesCacheDir() {
+#ifdef __EMSCRIPTEN__
+  return std::filesystem::path("/persist/cache/templates");
+#elif defined(_WIN32)
+  if (const wchar_t* localAppData = _wgetenv(L"LOCALAPPDATA"); localAppData != nullptr && *localAppData != L'\0') {
+    return std::filesystem::path(localAppData) / "IotaStudio" / "Cache" / "templates";
+  }
+#else
+  if (const char* xdg = std::getenv("XDG_CACHE_HOME"); xdg != nullptr && *xdg != '\0') {
+    return iota::core::pathFromUtf8(xdg) / "IotaStudio" / "templates";
+  }
+  if (const char* home = std::getenv("HOME"); home != nullptr && *home != '\0') {
+    return iota::core::pathFromUtf8(home) / ".cache" / "IotaStudio" / "templates";
+  }
+#endif
+  return std::filesystem::path("iota_templates_cache");
+}
+
+std::optional<iota::model::Project> loadProjectFromCommunityTemplateMemory(
+    std::span<const uint8_t> bytes,
+    const CommunityTemplateInfo& tpl,
+    std::string nameOverride,
+    int widthOverride,
+    int heightOverride,
+    int fpsOverride,
+    std::string* outError) {
+  if (!tpl.archiveSha256.empty()) {
+    const std::string actual = iota::core::sha256Hex(bytes);
+    if (actual != toLowerAscii(tpl.archiveSha256)) {
+      if (outError) {
+        *outError = "Template checksum mismatch (expected " + tpl.archiveSha256.substr(0, 12) +
+                    "..., got " + actual.substr(0, 12) + "...).";
+      }
+      return std::nullopt;
+    }
+  }
+  BundledTemplateInfo shim;
+  shim.id = tpl.id;
+  shim.title = tpl.title;
+  shim.description = tpl.summary;
+  shim.defaultWidth = tpl.defaultWidth;
+  shim.defaultHeight = tpl.defaultHeight;
+  shim.defaultFps = tpl.defaultFps;
+  return loadProjectFromBundledTemplateMemory(
+      bytes, shim, std::move(nameOverride), widthOverride, heightOverride, fpsOverride, outError);
 }
 
 std::filesystem::path ProjectLibrary::defaultRegistryPath() {

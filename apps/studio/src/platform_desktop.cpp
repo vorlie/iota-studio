@@ -15,6 +15,8 @@
 
 #include "platform_desktop.hpp"
 
+#include "iota/core/http_client.hpp"
+#include "iota/core/update_checker.hpp"
 #include "iota/core/utf8_path.hpp"
 
 #include "imgui.h"
@@ -49,12 +51,23 @@
 #include <algorithm>
 #include <chrono>
 #include <fstream>
+#include <mutex>
 #include <sstream>
 #include <string_view>
+#include <thread>
 
 namespace iota::studio::platform {
 
 namespace {
+
+std::mutex gDesktopCallbacksMutex;
+std::vector<std::function<void()>> gDesktopCallbacks;
+
+void enqueueDesktopCallback(std::function<void()> fn) {
+  if (!fn) return;
+  std::lock_guard<std::mutex> lock(gDesktopCallbacksMutex);
+  gDesktopCallbacks.push_back(std::move(fn));
+}
 
 std::vector<std::string> splitSemicolonTokens(std::string_view text) {
   std::vector<std::string> out;
@@ -1004,9 +1017,50 @@ void requestFetchBundledTemplate(const std::string& templateFilename,
   if (onLoaded) onLoaded(std::move(bytes));
 }
 
+void requestFetchUrl(const std::string& url,
+                     size_t maxBytes,
+                     std::function<void(std::vector<uint8_t>)> onLoaded,
+                     std::function<void(std::string)> onError) {
+  if (!iota::core::isSafeHttpsUrl(url)) {
+    if (onError) onError("Invalid or non-HTTPS URL.");
+    return;
+  }
+  std::thread([url,
+               maxBytes,
+               onLoaded = std::move(onLoaded),
+               onError = std::move(onError)]() mutable {
+    auto res = iota::core::httpGetBytes(url, maxBytes);
+    if (res.ok) {
+      if (onLoaded) {
+        enqueueDesktopCallback(
+            [cb = std::move(onLoaded), bytes = std::move(res.bytes)]() mutable {
+              cb(std::move(bytes));
+            });
+      }
+    } else {
+      if (onError) {
+        std::string msg = res.error.empty() ? "HTTPS fetch failed." : std::move(res.error);
+        enqueueDesktopCallback([cb = std::move(onError), msg = std::move(msg)]() mutable {
+          cb(std::move(msg));
+        });
+      }
+    }
+  }).detach();
+}
+
 void triggerWebFileDownload(const std::filesystem::path& /*path*/, const std::string& /*downloadName*/) {}
 void syncPersistentStorage() {}
-void pollPlatformEvents() {}
+void pollPlatformEvents() {
+  std::vector<std::function<void()>> batch;
+  {
+    std::lock_guard<std::mutex> lock(gDesktopCallbacksMutex);
+    if (gDesktopCallbacks.empty()) return;
+    batch.swap(gDesktopCallbacks);
+  }
+  for (auto& fn : batch) {
+    if (fn) fn();
+  }
+}
 void setWebDropHandlers(std::function<void(std::filesystem::path)> /*onFileDropped*/,
                         std::function<void(DecodedAudioPayload)> /*onAudioDropped*/,
                         std::function<void(std::string)> /*onDropError*/) {}

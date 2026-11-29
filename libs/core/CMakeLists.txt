@@ -20,6 +20,7 @@ add_library(iota_core STATIC
   src/zip_archive.cpp
   src/procedural_assets.cpp
   src/update_checker.cpp
+  src/http_client.cpp
 )
 target_include_directories(iota_core PUBLIC include)
 target_compile_definitions(iota_core PUBLIC IOTA_STUDIO_VERSION="${PROJECT_VERSION}")

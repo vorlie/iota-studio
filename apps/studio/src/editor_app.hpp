@@ -42,6 +42,7 @@
 #include "iota/mcp/working_copy.hpp"
 #endif
 
+#include <atomic>
 #include <filesystem>
 #include <memory>
 #include <string>
@@ -119,6 +120,11 @@ class EditorApp {
                            int fpsOverride,
                            std::string notesOverride,
                            bool promptSaveAsIota);
+  void refreshCommunityCatalog();
+  void openCommunityTemplate(const iota::preset_io::CommunityTemplateInfo& tpl,
+                             std::string nameOverride,
+                             std::string notesOverride,
+                             bool promptSaveAsIota);
   bool loadProjectFromPath(const std::filesystem::path& path);
   bool saveCurrentProject();
   bool saveProjectAsDialog(const char* preferredExt);
@@ -213,6 +219,14 @@ class EditorApp {
   ProjectManagerModalState projectManagerState_;
   iota::preset_io::ProjectLibrary projectLibrary_;
   std::vector<iota::preset_io::BundledTemplateInfo> bundledTemplates_;
+  std::vector<iota::preset_io::CommunityTemplateInfo> communityTemplates_;
+  bool communityLoading_ = false;
+  bool communityDownloading_ = false;
+  bool communityFromCache_ = false;
+  std::string communityStatus_;
+  std::string communityError_;
+  std::string communityActiveId_;
+  std::shared_ptr<std::atomic<bool>> asyncAlive_ = std::make_shared<std::atomic<bool>>(true);
   bool openProjectManagerModal_ = false;
 
 #ifdef IOTA_ENABLE_VIDEO_EXPORT
