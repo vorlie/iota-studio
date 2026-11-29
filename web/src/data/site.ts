@@ -11,7 +11,7 @@ export const SITE = {
   apiLatestUrl: 'https://api.github.com/repos/vorlie/iota-studio/releases/latest',
   templatesCatalogUrl: 'https://vorlie.github.io/iota-studio-templates/index.json',
   templatesRepoUrl: 'https://github.com/vorlie/iota-studio-templates',
-  fallbackVersion: '1.16.0',
+  fallbackVersion: '1.17.0',
 };
 
 export interface NavItem {
