@@ -24,6 +24,7 @@
 #include "iota/dsp/sample_providers.hpp"
 #include "iota/dsp/sound_keys.hpp"
 #include "iota/dsp/windows.hpp"
+#include "iota/model/measured_var.hpp"
 
 #include <algorithm>
 #include <array>
@@ -1229,4 +1230,47 @@ TEST_CASE("ColorRgba::lerp, AudioEngine::trackRevision, and ThreadPool::parallel
   for (size_t i = 0; i < kN; ++i) {
     CHECK(values[i] == i * 3u + 1u);
   }
+}
+
+TEST_CASE("Zero-allocation parseF2, parseHsla4f, and parseMVarString handle valid, whitespace-heavy, and malformed inputs") {
+  using namespace iota::core;
+  using namespace iota::model;
+
+  const auto vValid = parseF2("  -1.25\t  3.5e1 \r\n");
+  REQUIRE(vValid.has_value());
+  CHECK(vValid->x == doctest::Approx(-1.25f));
+  CHECK(vValid->y == doctest::Approx(35.0f));
+  CHECK(!parseF2("").has_value());
+  CHECK(!parseF2("1.0").has_value());
+  CHECK(!parseF2("1.0 abc").has_value());
+
+  const auto hValid = parseHsla4f("0.125   0.5\t0.75\n1.0");
+  REQUIRE(hValid.has_value());
+  CHECK(hValid->h == doctest::Approx(0.125f));
+  CHECK(hValid->s == doctest::Approx(0.5f));
+  CHECK(hValid->l == doctest::Approx(0.75f));
+  CHECK(hValid->a == doctest::Approx(1.0f));
+  CHECK(!parseHsla4f("0.1 0.2 0.3").has_value());
+  CHECK(!parseHsla4f("0.1 0.2 nanx 1.0").has_value());
+
+  const auto mvFallback = MVariableFloat::constant(0.42f);
+  const auto mvEmpty = parseMVarString("   ;  ; ", mvFallback);
+  REQUIRE(mvEmpty.slots.size() == 1);
+  CHECK(mvEmpty.slots[0].measureWhat == "Constant");
+  CHECK(mvEmpty.slots[0].a == doctest::Approx(0.42f));
+
+  const auto mvSingle = parseMVarString("  Beat  ", mvFallback);
+  REQUIRE(mvSingle.slots.size() == 1);
+  CHECK(mvSingle.slots[0].measureWhat == "Beat");
+  CHECK(mvSingle.slots[0].a == doctest::Approx(0.5f));
+  CHECK(mvSingle.slots[0].b == doctest::Approx(0.5f));
+
+  const auto mvMulti = parseMVarString(" Beat 0.25 1.5 ;  ; TotalTimeAndBeat -0.5  2.0 ; BadSlot 1.0 oops", mvFallback);
+  REQUIRE(mvMulti.slots.size() == 2);
+  CHECK(mvMulti.slots[0].measureWhat == "Beat");
+  CHECK(mvMulti.slots[0].a == doctest::Approx(0.25f));
+  CHECK(mvMulti.slots[0].b == doctest::Approx(1.5f));
+  CHECK(mvMulti.slots[1].measureWhat == "TotalTimeAndBeat");
+  CHECK(mvMulti.slots[1].a == doctest::Approx(-0.5f));
+  CHECK(mvMulti.slots[1].b == doctest::Approx(2.0f));
 }

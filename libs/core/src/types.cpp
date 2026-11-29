@@ -175,11 +175,26 @@ std::vector<std::string_view> splitChar(std::string_view sv, char sep) {
   return out;
 }
 
+std::string_view nextWhitespaceToken(std::string_view& sv) noexcept {
+  size_t i = 0;
+  const size_t n = sv.size();
+  while (i < n && (sv[i] == ' ' || sv[i] == '\t' || sv[i] == '\r' || sv[i] == '\n')) {
+    ++i;
+  }
+  const size_t start = i;
+  while (i < n && sv[i] != ' ' && sv[i] != '\t' && sv[i] != '\r' && sv[i] != '\n') {
+    ++i;
+  }
+  sv.remove_prefix(i);
+  return std::string_view(sv.data() - (i - start), i - start);
+}
+
 std::optional<Vec2> parseF2(std::string_view sv) noexcept {
-  auto parts = splitWhitespace(sv);
-  if (parts.size() < 2) return std::nullopt;
-  auto x = parseFloat(parts[0]);
-  auto y = parseFloat(parts[1]);
+  const std::string_view t0 = nextWhitespaceToken(sv);
+  const std::string_view t1 = nextWhitespaceToken(sv);
+  if (t0.empty() || t1.empty()) return std::nullopt;
+  auto x = parseFloat(t0);
+  auto y = parseFloat(t1);
   if (!x || !y) return std::nullopt;
   return Vec2{*x, *y};
 }
@@ -211,12 +226,15 @@ std::string formatF2(Vec2 v) {
 }
 
 std::optional<ColorHslaNorm> parseHsla4f(std::string_view sv) noexcept {
-  auto parts = splitWhitespace(sv);
-  if (parts.size() < 4) return std::nullopt;
-  auto h = parseFloat(parts[0]);
-  auto s = parseFloat(parts[1]);
-  auto l = parseFloat(parts[2]);
-  auto a = parseFloat(parts[3]);
+  const std::string_view t0 = nextWhitespaceToken(sv);
+  const std::string_view t1 = nextWhitespaceToken(sv);
+  const std::string_view t2 = nextWhitespaceToken(sv);
+  const std::string_view t3 = nextWhitespaceToken(sv);
+  if (t0.empty() || t1.empty() || t2.empty() || t3.empty()) return std::nullopt;
+  auto h = parseFloat(t0);
+  auto s = parseFloat(t1);
+  auto l = parseFloat(t2);
+  auto a = parseFloat(t3);
   if (!h || !s || !l || !a) return std::nullopt;
   return ColorHslaNorm{*h, *s, *l, *a};
 }

@@ -1960,6 +1960,184 @@ TEST_CASE("GL45 HDR additive alpha clamp, CustomShader error persistence, and GL
     CHECK(!stSeek.lastBars.empty());
   }
 
+  SUBCASE("Tier 3.1A GPU procedural Bars renders Circle and HorizontalLine across segment modes and CubicBSpline sub8") {
+    auto countBrightPixels = [](const std::vector<uint8_t>& rgba, int ch, int thresh) {
+      int count = 0;
+      for (size_t i = 0; i < rgba.size(); i += 4u) {
+        if (static_cast<int>(rgba[i + static_cast<size_t>(ch)]) > thresh) {
+          ++count;
+        }
+      }
+      return count;
+    };
+
+    // 1. Circle + gap + CubicBSpline subs=8 + PreMulAlpha + Bars (gradient red->blue) + Line
+    {
+      iota::model::Project proj;
+      proj.compositions.push_back(iota::model::createDefaultComposition(0));
+      proj.compositions[0].props.getOrAdd("hdrPipeline").value = false;
+
+      auto ap = iota::model::createDefaultElement(iota::model::ElementType::AudioProvider);
+      ap.props.setInt("sampleOutCount", 32, 4, 256, "audio");
+      proj.compositions[0].elements.push_back(std::move(ap));
+
+      auto bars = iota::model::createDefaultElement(iota::model::ElementType::Bars);
+      bars.props.setString("blendMode", "PreMulAlpha", "appearance", "0_general");
+      bars.props.setString("curveInterpolation", "CubicBSpline", "shape", "0_general");
+      bars.props.setInt("curveSubdivisions", 8, 1, 8, "shape");
+      bars.props.setFloat("minHeightScale", 0.14f, 0.0f, 1.0f, "appearance");
+      bars.props.setFloat("heightScale", 4.0f, -10.0f, 10.0f, "appearance");
+      auto& sp = bars.props.getOrAdd("ShapePath");
+      sp.value = std::string("Circle");
+      sp.getOrAddChild("radius").value = 0.55;
+      sp.getOrAddChild("gap").value = 0.25;
+      auto& s1 = bars.props.getOrAdd("Segment1");
+      s1.value = std::string("Bars");
+      s1.getOrAddChild("colorFrom").value = static_cast<int64_t>(0xFFFF1010);
+      s1.getOrAddChild("colorTo").value = static_cast<int64_t>(0xFF1020FF);
+      s1.getOrAddChild("barWidth").value = 1.5;
+      s1.getOrAddChild("mirror").value = true;
+      auto& s2 = bars.props.getOrAdd("Segment2");
+      s2.value = std::string("Line");
+      s2.getOrAddChild("colorFrom").value = static_cast<int64_t>(0xFF00FF20);
+      s2.getOrAddChild("colorTo").value = static_cast<int64_t>(0xFF00FF20);
+      s2.getOrAddChild("fixedHeight").value = 6.0;
+      proj.compositions[0].elements.push_back(std::move(bars));
+
+      renderer.resetSimulation();
+      iota::engine::RenderFrameStats st;
+      REQUIRE(renderer.renderFrame(proj, audio, {1.0f / 60.0f, 0.05, 0.05, true, 0.0f, false, 60.0f},
+                                   kW, kH, {}, &st));
+      CHECK(st.drawCalls >= 2);
+      const auto px = readRgba();
+      CHECK(countBrightPixels(px, 0, 140) > 80);
+      CHECK(countBrightPixels(px, 2, 140) > 80);
+      CHECK(countBrightPixels(px, 1, 140) > 40);
+    }
+
+    // 2. HorizontalLine + CatmullRom + RoundBars + SharpBars
+    {
+      iota::model::Project proj;
+      proj.compositions.push_back(iota::model::createDefaultComposition(0));
+      proj.compositions[0].props.getOrAdd("hdrPipeline").value = false;
+
+      auto ap = iota::model::createDefaultElement(iota::model::ElementType::AudioProvider);
+      ap.props.setInt("sampleOutCount", 32, 4, 256, "audio");
+      proj.compositions[0].elements.push_back(std::move(ap));
+
+      auto bars = iota::model::createDefaultElement(iota::model::ElementType::Bars);
+      bars.props.setString("blendMode", "Alpha", "appearance", "0_general");
+      bars.props.setString("curveInterpolation", "CatmullRom", "shape", "0_general");
+      bars.props.setInt("curveSubdivisions", 4, 1, 8, "shape");
+      bars.props.setFloat("minHeightScale", 0.20f, 0.0f, 1.0f, "appearance");
+      bars.props.setFloat("heightScale", 4.0f, -10.0f, 10.0f, "appearance");
+      auto& sp = bars.props.getOrAdd("ShapePath");
+      sp.value = std::string("HorizontalLine");
+      auto& s1 = bars.props.getOrAdd("Segment1");
+      s1.value = std::string("RoundBars");
+      s1.getOrAddChild("colorFrom").value = static_cast<int64_t>(0xFF00FF80);
+      s1.getOrAddChild("colorTo").value = static_cast<int64_t>(0xFF00FF80);
+      s1.getOrAddChild("barWidth").value = 1.6;
+      auto& s2 = bars.props.getOrAdd("Segment2");
+      s2.value = std::string("SharpBars");
+      s2.getOrAddChild("colorFrom").value = static_cast<int64_t>(0xFFFF3000);
+      s2.getOrAddChild("colorTo").value = static_cast<int64_t>(0xFFFF3000);
+      s2.getOrAddChild("barHeightMultiplier").value = 0.7;
+      s2.getOrAddChild("barWidth").value = 1.4;
+      proj.compositions[0].elements.push_back(std::move(bars));
+
+      renderer.resetSimulation();
+      iota::engine::RenderFrameStats st;
+      REQUIRE(renderer.renderFrame(proj, audio, {1.0f / 60.0f, 0.08, 0.08, true, 0.0f, false, 60.0f},
+                                   kW, kH, {}, &st));
+      CHECK(st.drawCalls >= 2);
+      const auto px = readRgba();
+      CHECK(countBrightPixels(px, 0, 150) > 60);
+      CHECK(countBrightPixels(px, 1, 150) > 60);
+    }
+  }
+
+  SUBCASE("Tier 3.1A GPU instanced Particles renders procedural GlowSphere and mirrored Sprite quads") {
+    auto maxRgb = [](const std::vector<uint8_t>& rgba) {
+      int m = 0;
+      for (size_t i = 0; i < rgba.size(); i += 4u) {
+        m = std::max({m, static_cast<int>(rgba[i]), static_cast<int>(rgba[i + 1]), static_cast<int>(rgba[i + 2])});
+      }
+      return m;
+    };
+
+    for (const char* shape : {"GlowSphere", "Sprite"}) {
+      iota::model::Project proj;
+      proj.compositions.push_back(iota::model::createDefaultComposition(0));
+      proj.compositions[0].props.getOrAdd("hdrPipeline").value = false;
+
+      auto parts = iota::model::createDefaultElement(iota::model::ElementType::Particles);
+      parts.props.setString("particleShape", shape, "appearance", "0_general");
+      parts.props.setString("customImage", "internalres:white", "appearance", "0_general");
+      parts.props.setInt("CountLimit", 128, 1, 50000, "emission");
+      parts.props.setFloat("particlesPerSec", 400.0f, 0.0f, 10000.0f, "emission");
+      parts.props.setFloat("preRunSec", 0.35f, 0.0f, 10.0f, "emission");
+      parts.props.setFloat("particleScale", 8.0f, 0.1f, 50.0f, "appearance");
+      parts.props.setBool("mirrorX", true, "emission");
+      parts.props.setBool("mirrorY", true, "emission");
+      parts.props.setColorHsla("ColorFrom", {0.0f, 1.0f, 0.5f, 1.0f}, "appearance");
+      parts.props.setColorHsla("ColorTo", {0.0f, 1.0f, 0.5f, 1.0f}, "appearance");
+      proj.compositions[0].elements.push_back(std::move(parts));
+
+      renderer.resetSimulation();
+      iota::engine::RenderFrameStats st;
+      REQUIRE(renderer.renderFrame(proj, audio, {1.0f / 60.0f, 0.05, 0.05, true, 0.0f, false, 60.0f},
+                                   kW, kH, {}, &st));
+      CHECK(st.activeParticles > 10);
+      CHECK(st.drawCalls >= 1);
+      const auto px = readRgba();
+      CHECK(maxRgb(px) > 180);
+    }
+  }
+
+  SUBCASE("Tier 3.2 direct PropertyEntry::value mutation invalidates Bars cache immediately on next frame") {
+    iota::model::Project proj;
+    proj.compositions.push_back(iota::model::createDefaultComposition(0));
+    proj.compositions[0].props.getOrAdd("hdrPipeline").value = false;
+    proj.compositions[0].elements.push_back(iota::model::createDefaultElement(iota::model::ElementType::AudioProvider));
+
+    auto bars = iota::model::createDefaultElement(iota::model::ElementType::Bars);
+    bars.props.setString("blendMode", "Alpha", "appearance", "0_general");
+    bars.props.setString("curveInterpolation", "None", "shape", "0_general");
+    bars.props.setFloat("minHeightScale", 0.30f, 0.0f, 1.0f, "appearance");
+    bars.props.getOrAdd("ShapePath").value = std::string("HorizontalLine");
+    auto& s1 = bars.props.getOrAdd("Segment1");
+    s1.value = std::string("Bars");
+    s1.getOrAddChild("colorFrom").value = static_cast<int64_t>(0xFFFF0000);
+    s1.getOrAddChild("colorTo").value = static_cast<int64_t>(0xFFFF0000);
+    s1.getOrAddChild("barWidth").value = 2.0;
+    proj.compositions[0].elements.push_back(std::move(bars));
+
+    renderer.resetSimulation();
+    iota::engine::RenderFrameStats st;
+    REQUIRE(renderer.renderFrame(proj, audio, {1.0f / 60.0f, 0.05, 0.05, true, 0.0f, false, 60.0f},
+                                 kW, kH, {}, &st));
+    const auto pxRed = readRgba();
+
+    // Mutate Segment1 color directly in-place without resetting renderer caches
+    auto& seg1Mut = proj.compositions[0].elements[1].props.getOrAdd("Segment1");
+    seg1Mut.getOrAddChild("colorFrom").value = static_cast<int64_t>(0xFF0000FF);
+    seg1Mut.getOrAddChild("colorTo").value = static_cast<int64_t>(0xFF0000FF);
+    REQUIRE(renderer.renderFrame(proj, audio, {1.0f / 60.0f, 0.07, 0.07, true, 0.0f, false, 60.0f},
+                                 kW, kH, {}, &st));
+    const auto pxBlue = readRgba();
+
+    auto sumCh = [](const std::vector<uint8_t>& rgba, int ch) {
+      int64_t sum = 0;
+      for (size_t i = 0; i < rgba.size(); i += 4u) {
+        sum += rgba[i + static_cast<size_t>(ch)];
+      }
+      return sum;
+    };
+    CHECK(sumCh(pxRed, 0) > sumCh(pxRed, 2) + 50000);
+    CHECK(sumCh(pxBlue, 2) > sumCh(pxBlue, 0) + 50000);
+  }
+
   renderer.shutdown();
   device.shutdown();
   glfwDestroyWindow(win);

@@ -68,13 +68,22 @@ GLint toGlInternalFormat(PixelFormat fmt) noexcept {
     case PixelFormat::Rgba16F:
     case PixelFormat::R11G11B10F:
       return GL_RGBA16F;
+    case PixelFormat::R32F:
+      return GL_R32F;
     case PixelFormat::Rgba8:
     default:
       return GL_RGBA8;
   }
 }
 
+GLenum toGlUploadFormat(PixelFormat fmt) noexcept {
+  return (fmt == PixelFormat::R32F) ? GL_RED : GL_RGBA;
+}
+
 GLenum toGlUploadPixelType(PixelFormat fmt, bool hasPixelData) noexcept {
+  if (fmt == PixelFormat::R32F) {
+    return GL_FLOAT;
+  }
   if (hasPixelData) {
     return GL_UNSIGNED_BYTE;
   }
@@ -184,10 +193,15 @@ struct WebGl2RenderDevice::Impl {
   GLuint fsVbo = 0;
   GLuint fsIbo = 0;
 
-  // Dynamic streaming geometry buffers (orphaned GL_STREAM_DRAW)
+  // Dynamic streaming geometry buffers (orphaned GL_STREAM_DRAW) & instanced quad/procedural
   GLuint dynVao = 0;
   GLuint dynVbo = 0;
   GLuint dynIbo = 0;
+  GLuint procVao = 0;
+  GLuint staticQuadVbo = 0;
+  GLuint staticQuadIbo = 0;
+  GLuint instVao = 0;
+  GLuint instDynVbo = 0;
 
   std::vector<uint8_t> flipRowScratch;
 
@@ -361,6 +375,47 @@ bool WebGl2RenderDevice::initialize(std::string* outError) {
   glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, impl_->dynIbo);
   Impl::configureVertexAttributes();
 
+  glGenVertexArrays(1, &impl_->procVao);
+  static constexpr float kUnitQuadVerts[16] = {
+      -1.0f, -1.0f, 0.0f, 0.0f,
+      +1.0f, -1.0f, 1.0f, 0.0f,
+      +1.0f, +1.0f, 1.0f, 1.0f,
+      -1.0f, +1.0f, 0.0f, 1.0f,
+  };
+  static constexpr uint32_t kUnitQuadIdx[6] = {0, 1, 2, 0, 2, 3};
+  glGenBuffers(1, &impl_->staticQuadVbo);
+  glGenBuffers(1, &impl_->staticQuadIbo);
+  glBindBuffer(GL_ARRAY_BUFFER, impl_->staticQuadVbo);
+  glBufferData(GL_ARRAY_BUFFER, sizeof(kUnitQuadVerts), kUnitQuadVerts, GL_STATIC_DRAW);
+  glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, impl_->staticQuadIbo);
+  glBufferData(GL_ELEMENT_ARRAY_BUFFER, sizeof(kUnitQuadIdx), kUnitQuadIdx, GL_STATIC_DRAW);
+
+  glGenVertexArrays(1, &impl_->instVao);
+  glGenBuffers(1, &impl_->instDynVbo);
+  glBindVertexArray(impl_->instVao);
+  glBindBuffer(GL_ARRAY_BUFFER, impl_->staticQuadVbo);
+  glEnableVertexAttribArray(0);
+  glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, static_cast<GLsizei>(4u * sizeof(float)), nullptr);
+  glVertexAttribDivisor(0, 0);
+  glEnableVertexAttribArray(1);
+  glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, static_cast<GLsizei>(4u * sizeof(float)),
+                        reinterpret_cast<const void*>(2u * sizeof(float)));
+  glVertexAttribDivisor(1, 0);
+  glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, impl_->staticQuadIbo);
+  glBindBuffer(GL_ARRAY_BUFFER, impl_->instDynVbo);
+  glEnableVertexAttribArray(2);
+  glVertexAttribPointer(2, 4, GL_FLOAT, GL_FALSE, sizeof(QuadInstance),
+                        reinterpret_cast<const void*>(offsetof(QuadInstance, cx)));
+  glVertexAttribDivisor(2, 1);
+  glEnableVertexAttribArray(3);
+  glVertexAttribPointer(3, 3, GL_FLOAT, GL_FALSE, sizeof(QuadInstance),
+                        reinterpret_cast<const void*>(offsetof(QuadInstance, angle)));
+  glVertexAttribDivisor(3, 1);
+  glEnableVertexAttribArray(4);
+  glVertexAttribPointer(4, 4, GL_UNSIGNED_BYTE, GL_TRUE, sizeof(QuadInstance),
+                        reinterpret_cast<const void*>(offsetof(QuadInstance, abgr)));
+  glVertexAttribDivisor(4, 1);
+
   glBindVertexArray(0);
   impl_->invalidateStateCache();
   impl_->ready = true;
@@ -400,6 +455,10 @@ void WebGl2RenderDevice::shutdown() {
   };
   deleteVaoBuf(impl_->fsVao, impl_->fsVbo, impl_->fsIbo);
   deleteVaoBuf(impl_->dynVao, impl_->dynVbo, impl_->dynIbo);
+  GLuint zeroBuf = 0;
+  deleteVaoBuf(impl_->procVao, zeroBuf, zeroBuf);
+  deleteVaoBuf(impl_->instVao, impl_->instDynVbo, impl_->staticQuadIbo);
+  deleteVaoBuf(zeroBuf, impl_->staticQuadVbo, zeroBuf);
 
   impl_->invalidateStateCache();
   impl_->ready = false;
@@ -429,8 +488,10 @@ TextureHandle WebGl2RenderDevice::createTexture2D(const TextureDesc& desc, std::
   }
 
   const PixelFormat effectiveFormat =
-      (desc.rgbaPixels != nullptr) ? PixelFormat::Rgba8
-                                   : resolveSupportedFormat(desc.format, impl_->hasColorBufferFloat);
+      (desc.format == PixelFormat::R32F)
+          ? PixelFormat::R32F
+          : ((desc.rgbaPixels != nullptr) ? PixelFormat::Rgba8
+                                          : resolveSupportedFormat(desc.format, impl_->hasColorBufferFloat));
 
   GLuint glTex = 0;
   glGenTextures(1, &glTex);
@@ -439,10 +500,13 @@ TextureHandle WebGl2RenderDevice::createTexture2D(const TextureDesc& desc, std::
     impl_->cachedBoundTex[static_cast<size_t>(impl_->cachedActiveTexUnit)] = kInvalidGlId;
   }
 
-  const GLint minFilter = desc.generateMipmaps
-                              ? GL_LINEAR_MIPMAP_LINEAR
-                              : (desc.filter == TextureFilter::Nearest ? GL_NEAREST : GL_LINEAR);
-  const GLint magFilter = (desc.filter == TextureFilter::Nearest) ? GL_NEAREST : GL_LINEAR;
+  const bool isR32F = (effectiveFormat == PixelFormat::R32F);
+  const GLint minFilter = isR32F
+                              ? GL_NEAREST
+                              : (desc.generateMipmaps
+                                     ? GL_LINEAR_MIPMAP_LINEAR
+                                     : (desc.filter == TextureFilter::Nearest ? GL_NEAREST : GL_LINEAR));
+  const GLint magFilter = (isR32F || desc.filter == TextureFilter::Nearest) ? GL_NEAREST : GL_LINEAR;
   const GLint wrap = toGlWrap(desc.wrap);
 
   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, minFilter);
@@ -452,6 +516,7 @@ TextureHandle WebGl2RenderDevice::createTexture2D(const TextureDesc& desc, std::
   glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
 
   const GLint internalFormat = toGlInternalFormat(effectiveFormat);
+  const GLenum uploadFormat = toGlUploadFormat(effectiveFormat);
   const GLenum pixelType = toGlUploadPixelType(effectiveFormat, desc.rgbaPixels != nullptr);
   glTexImage2D(GL_TEXTURE_2D,
                0,
@@ -459,7 +524,7 @@ TextureHandle WebGl2RenderDevice::createTexture2D(const TextureDesc& desc, std::
                desc.width,
                desc.height,
                0,
-               GL_RGBA,
+               uploadFormat,
                pixelType,
                desc.rgbaPixels);
 
@@ -511,6 +576,26 @@ void WebGl2RenderDevice::updateTexture2DRegion(TextureHandle tex,
   }
   glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
   glTexSubImage2D(GL_TEXTURE_2D, 0, x, y, width, height, GL_RGBA, GL_UNSIGNED_BYTE, rgbaPixels);
+  glBindTexture(GL_TEXTURE_2D, 0);
+}
+
+void WebGl2RenderDevice::updateTexture2DR32F(TextureHandle tex,
+                                             int x,
+                                             int y,
+                                             int width,
+                                             int height,
+                                             const float* data) {
+  auto* rec = Impl::findSlot(impl_->textures, tex.id);
+  if (!rec || rec->format != PixelFormat::R32F || !data || width <= 0 || height <= 0 ||
+      x < 0 || y < 0 || x + width > rec->width || y + height > rec->height) {
+    return;
+  }
+  glBindTexture(GL_TEXTURE_2D, rec->glId);
+  if (impl_->cachedActiveTexUnit >= 0 && impl_->cachedActiveTexUnit < 16) {
+    impl_->cachedBoundTex[static_cast<size_t>(impl_->cachedActiveTexUnit)] = kInvalidGlId;
+  }
+  glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+  glTexSubImage2D(GL_TEXTURE_2D, 0, x, y, width, height, GL_RED, GL_FLOAT, data);
   glBindTexture(GL_TEXTURE_2D, 0);
 }
 
@@ -951,6 +1036,27 @@ void WebGl2RenderDevice::drawVertices(PrimitiveTopology topology,
   glBufferSubData(GL_ARRAY_BUFFER, 0, static_cast<GLsizeiptr>(vertBytes), vertices.data());
 
   glDrawArrays(toGlTopology(topology), 0, static_cast<GLsizei>(vertices.size()));
+}
+
+void WebGl2RenderDevice::drawProcedural(PrimitiveTopology topology, uint32_t vertexCount) {
+  if (!impl_->ready || vertexCount == 0 || impl_->procVao == 0) {
+    return;
+  }
+  impl_->bindVaoCached(impl_->procVao);
+  glDrawArrays(toGlTopology(topology), 0, static_cast<GLsizei>(vertexCount));
+}
+
+void WebGl2RenderDevice::drawQuadInstanced(std::span<const QuadInstance> instances) {
+  if (!impl_->ready || instances.empty()) {
+    return;
+  }
+  const size_t bytes = instances.size() * sizeof(QuadInstance);
+  impl_->bindVaoCached(impl_->instVao);
+  glBindBuffer(GL_ARRAY_BUFFER, impl_->instDynVbo);
+  glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(bytes), nullptr, GL_STREAM_DRAW);
+  glBufferSubData(GL_ARRAY_BUFFER, 0, static_cast<GLsizeiptr>(bytes), instances.data());
+  glDrawElementsInstanced(
+      GL_TRIANGLES, 6, GL_UNSIGNED_INT, nullptr, static_cast<GLsizei>(instances.size()));
 }
 
 void WebGl2RenderDevice::drawFullscreenQuad() {

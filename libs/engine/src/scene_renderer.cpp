@@ -60,11 +60,15 @@ namespace {
 constexpr float kPi = 3.14159265358979323846f;
 constexpr float kTwoPi = 6.28318530717958647692f;
 
+inline uint8_t asciiLowerFast(char c) noexcept {
+  const auto uc = static_cast<uint8_t>(c);
+  return (uc >= static_cast<uint8_t>('A') && uc <= static_cast<uint8_t>('Z')) ? (uc | 0x20u) : uc;
+}
+
 bool asciiEqualsIgnoreCase(std::string_view a, std::string_view b) noexcept {
   if (a.size() != b.size()) return false;
   for (size_t i = 0; i < a.size(); ++i) {
-    if (std::tolower(static_cast<unsigned char>(a[i])) !=
-        std::tolower(static_cast<unsigned char>(b[i]))) {
+    if (asciiLowerFast(a[i]) != asciiLowerFast(b[i])) {
       return false;
     }
   }
@@ -84,15 +88,199 @@ const iota::model::PropertyEntry* findPropCI(const iota::model::PropertyBag& bag
   return nullptr;
 }
 
-std::string getStringCI(const iota::model::PropertyBag& bag,
-                        std::string_view name,
-                        std::string_view fallback = {}) {
+std::string_view getStringViewCI(const iota::model::PropertyBag& bag,
+                                 std::string_view name,
+                                 std::string_view fallback = {}) noexcept {
   if (const auto* e = findPropCI(bag, name)) {
     if (const auto* s = std::get_if<std::string>(&e->value)) {
       return *s;
     }
   }
-  return std::string(fallback);
+  return fallback;
+}
+
+std::string getStringCI(const iota::model::PropertyBag& bag,
+                        std::string_view name,
+                        std::string_view fallback = {}) {
+  return std::string(getStringViewCI(bag, name, fallback));
+}
+
+inline uint64_t fnvMixBytes(uint64_t h, const void* ptr, size_t len) noexcept {
+  const auto* pBytes = static_cast<const uint8_t*>(ptr);
+  for (size_t i = 0; i < len; ++i) {
+    h ^= static_cast<uint64_t>(pBytes[i]);
+    h *= 1099511628211ULL;
+  }
+  return h;
+}
+
+uint64_t hashPropertyEntry(uint64_t h, const iota::model::PropertyEntry& entry) noexcept {
+  const uint8_t vIdx = static_cast<uint8_t>(entry.value.index());
+  h = fnvMixBytes(h, &vIdx, 1u);
+  if (const auto* b = std::get_if<bool>(&entry.value)) {
+    const uint8_t bv = *b ? 1u : 0u;
+    h = fnvMixBytes(h, &bv, 1u);
+  } else if (const auto* iv = std::get_if<int64_t>(&entry.value)) {
+    h = fnvMixBytes(h, iv, sizeof(*iv));
+  } else if (const auto* dv = std::get_if<double>(&entry.value)) {
+    h = fnvMixBytes(h, dv, sizeof(*dv));
+  } else if (const auto* sv = std::get_if<std::string>(&entry.value)) {
+    const uint32_t sz = static_cast<uint32_t>(sv->size());
+    h = fnvMixBytes(h, &sz, sizeof(sz));
+    h = fnvMixBytes(h, sv->data(), sv->size());
+  }
+  const uint32_t cCount = static_cast<uint32_t>(entry.children.size());
+  h = fnvMixBytes(h, &cCount, sizeof(cCount));
+  for (const auto& ch : entry.children) {
+    const uint32_t kSz = static_cast<uint32_t>(ch.key.size());
+    h = fnvMixBytes(h, &kSz, sizeof(kSz));
+    h = fnvMixBytes(h, ch.key.data(), ch.key.size());
+    h = hashPropertyEntry(h, ch.entry);
+  }
+  return h;
+}
+
+uint64_t hashPropertyBag(const iota::model::PropertyBag& bag) noexcept {
+  uint64_t h = 14695981039346656037ULL;
+  const uint32_t count = static_cast<uint32_t>(bag.items().size());
+  h = fnvMixBytes(h, &count, sizeof(count));
+  for (const auto& item : bag.items()) {
+    const uint32_t kSz = static_cast<uint32_t>(item.key.size());
+    h = fnvMixBytes(h, &kSz, sizeof(kSz));
+    h = fnvMixBytes(h, item.key.data(), item.key.size());
+    h = hashPropertyEntry(h, item.entry);
+  }
+  return h;
+}
+
+enum class CachedSegmentKind : uint8_t {
+  None = 0,
+  Line = 1,
+  Bars = 2,
+  RoundBars = 3,
+  SharpBars = 4,
+};
+
+struct SegmentStaticConfig {
+  bool present = false;
+  CachedSegmentKind segKind = CachedSegmentKind::None;
+  iota::core::ColorRgba cFrom{255, 255, 255, 255};
+  iota::core::ColorRgba cTo{255, 255, 255, 255};
+  float fixedH = 0.0f;
+  float heightMul = 1.0f;
+  float barWidthScale = 0.6f;
+  bool mirror = false;
+  bool flipEveryOther = false;
+};
+
+struct BarsStaticConfig {
+  uint64_t propHash = 0;
+  int providerIdxRaw = 0;
+  int delay = 0;
+  int accDelay = 0;
+  int softness = 0;
+  bool flipInput = false;
+  float heightScaleBase = 2.0f;
+  float minHFrac = 0.01f;
+  float maxHFrac = 1.0f;
+  std::string shapeKind = "Circle";
+  float shapeRadius = 0.7f;
+  float shapeGap = 0.0f;
+  int shapeSides = 6;
+  bool closedShape = true;
+  bool closedCurve = true;
+  iota::dsp::CurveInterpolationMode curveMode = iota::dsp::CurveInterpolationMode::None;
+  int curveSubs = 4;
+  iota::core::BlendMode blend = iota::core::BlendMode::Alpha;
+  iota::model::MVariableFloat colorBlendOffsetMVar;
+  SegmentStaticConfig seg1{};
+  SegmentStaticConfig seg2{};
+};
+
+struct ParticleStaticConfig {
+  uint64_t propHash = 0;
+  ParticleSimConfig baseCfg{};
+  bool hasEmitRateMVar = false;
+  iota::model::MVariableFloat emitRateMVar;
+  iota::model::MVariableFloat overallSpeedMVar;
+  bool hasPhysTimeMVar = false;
+  iota::model::MVariableFloat physTimeMVar;
+  std::string customImage = "internalres:particle_blur01";
+  std::string emitterLayer;
+  iota::core::BlendMode blend = iota::core::BlendMode::Add;
+};
+
+struct LayoutStaticConfig {
+  uint64_t propHash = 0;
+  iota::core::Vec2 position{0.5f, 0.5f};
+  iota::core::Vec2 alignmentPosition{0.5f, 0.5f};
+  iota::core::Vec2 scale{1.0f, 1.0f};
+  AnchorMode anchorX = AnchorMode::Unset;
+  AnchorMode anchorY = AnchorMode::Unset;
+  bool scaleIsUniform = false;
+  float baseRot = 0.0f;
+  iota::model::MVariableFloat measurePos;
+  iota::model::MVariableFloat measureScale;
+  iota::model::MVariableFloat measureRot;
+};
+
+struct AudioProviderCachedCfg {
+  uint64_t propHash = 0;
+  iota::dsp::SpectrumConfig cfg{};
+};
+
+uint64_t makeElementCacheKey(int compIdx, int elemIdx, int rid) noexcept {
+  if (rid >= 0) {
+    return (1ULL << 63) | static_cast<uint64_t>(static_cast<uint32_t>(rid));
+  }
+  return (static_cast<uint64_t>(static_cast<uint32_t>(compIdx)) << 32) |
+         static_cast<uint32_t>(elemIdx);
+}
+
+SegmentStaticConfig parseSegmentStatic(const iota::model::PropertyEntry* segEntry) {
+  SegmentStaticConfig out;
+  if (!segEntry) return out;
+  const auto* sk = std::get_if<std::string>(&segEntry->value);
+  if (!sk || *sk == "None") {
+    return out;
+  }
+  out.present = true;
+  if (*sk == "Line") out.segKind = CachedSegmentKind::Line;
+  else if (*sk == "SharpBars") out.segKind = CachedSegmentKind::SharpBars;
+  else if (*sk == "RoundBars") out.segKind = CachedSegmentKind::RoundBars;
+  else out.segKind = CachedSegmentKind::Bars;
+
+  auto childColor = [&](std::string_view k, iota::core::ColorRgba def) -> iota::core::ColorRgba {
+    if (const auto* c = segEntry->findChild(k)) {
+      if (const auto* iv = std::get_if<int64_t>(&c->value)) {
+        return iota::core::ColorRgba::fromArgbInt32(static_cast<int32_t>(*iv));
+      }
+    }
+    return def;
+  };
+  auto childFloat = [&](std::string_view k, float def) -> float {
+    if (const auto* c = segEntry->findChild(k)) {
+      if (const auto* dv = std::get_if<double>(&c->value)) return static_cast<float>(*dv);
+      if (const auto* iv = std::get_if<int64_t>(&c->value)) return static_cast<float>(*iv);
+    }
+    return def;
+  };
+  auto childBool = [&](std::string_view k, bool def) -> bool {
+    if (const auto* c = segEntry->findChild(k)) {
+      if (const auto* b = std::get_if<bool>(&c->value)) return *b;
+      if (const auto* iv = std::get_if<int64_t>(&c->value)) return *iv != 0;
+    }
+    return def;
+  };
+
+  out.cFrom = childColor("colorFrom", {255, 255, 255, 255});
+  out.cTo = childColor("colorTo", out.cFrom);
+  out.fixedH = childFloat("fixedHeight", 0.0f);
+  out.heightMul = childFloat("barHeightMultiplier", 1.0f);
+  out.barWidthScale = std::clamp(childFloat("barWidth", 0.6f), 0.05f, 3.0f);
+  out.mirror = childBool("mirror", false);
+  out.flipEveryOther = childBool("flipEveryOther", false);
+  return out;
 }
 
 bool getBoolCI(const iota::model::PropertyBag& bag, std::string_view name, bool fallback = false) {
@@ -174,47 +362,6 @@ float evalKeyframeOverride(const iota::model::Project& project,
     }
   }
   return baseValue;
-}
-
-LayoutSpec extractLayoutSpec(const iota::model::Project& project,
-                             int compIdx,
-                             int elemIdx,
-                             const iota::model::Element& el,
-                             iota::dsp::MVarEvaluator& mvarEval,
-                             const iota::dsp::MVarEvalContext& mctx) {
-  LayoutSpec spec;
-  const auto& p = el.props;
-  const int rid = el.runtimeId();
-
-  spec.position = p.getVec2("position", {0.5f, 0.5f});
-  spec.measurePosDelta = mvarEval.evaluateVec2(
-      iota::dsp::MVarEvaluator::makeKey(rid, "MeasurePos"),
-      p.getMVar("MeasurePos"),
-      mctx);
-
-  spec.anchorX = anchorFromString(getStringCI(p, "anchorX", "unset"));
-  spec.anchorY = anchorFromString(getStringCI(p, "anchorY", "unset"));
-  spec.alignmentPosition = p.getVec2("alignmentPosition", {0.5f, 0.5f});
-  spec.scaleIsUniform = getBoolCI(p, "scaleIsUniform", false);
-  spec.scale = p.getVec2("scale", {1.0f, 1.0f});
-  spec.measureScaleDelta = mvarEval.evaluateVec2(
-      iota::dsp::MVarEvaluator::makeKey(rid, "measureScale"),
-      p.getMVar("measureScale"),
-      mctx);
-
-  const float baseRot = getFloatCI(p, "rotation", 0.0f);
-  spec.rotationDeg = evalKeyframeOverride(project, compIdx, elemIdx, "rotation", mctx.trackPositionSec, baseRot);
-  spec.measureRotTurns = mvarEval.evaluateScalar(
-      iota::dsp::MVarEvaluator::makeKey(rid, "measureRot"),
-      p.getMVar("measureRot"),
-      mctx);
-
-  // Allow position/scale keyframe overrides if user keyed them
-  spec.position.x = evalKeyframeOverride(project, compIdx, elemIdx, "position.x", mctx.trackPositionSec, spec.position.x);
-  spec.position.y = evalKeyframeOverride(project, compIdx, elemIdx, "position.y", mctx.trackPositionSec, spec.position.y);
-  spec.scale.x = evalKeyframeOverride(project, compIdx, elemIdx, "scale.x", mctx.trackPositionSec, spec.scale.x);
-  spec.scale.y = evalKeyframeOverride(project, compIdx, elemIdx, "scale.y", mctx.trackPositionSec, spec.scale.y);
-  return spec;
 }
 
 std::optional<int> parseCompositionRef(std::string_view uri) noexcept {
@@ -757,6 +904,8 @@ struct SceneRenderer::Impl {
   iota::rhi::ShaderHandle shMotionBlur{};
   iota::rhi::ShaderHandle shTemporalBlur{};
   iota::rhi::ShaderHandle shParticle{};
+  iota::rhi::ShaderHandle shParticleInstanced{};
+  iota::rhi::ShaderHandle shBarsGpu{};
   iota::rhi::ShaderHandle shShake{};
   iota::rhi::ShaderHandle shTwitch{};
   iota::rhi::ShaderHandle shBloomPrefilter{};
@@ -773,6 +922,11 @@ struct SceneRenderer::Impl {
   // Cached asset textures
   iota::rhi::TextureHandle texWhite{};
   iota::rhi::TextureHandle texBlack{};
+  static constexpr int kBarTexWidth = 2048;
+  static constexpr int kBarTexRows = 64;
+  std::array<iota::rhi::TextureHandle, 3> barHeightsTex{};
+  int barTexRingIdx = 0;
+  int barTexRowCursor = 0;
   std::unordered_map<std::string, iota::rhi::TextureHandle> internalTexCache;
   std::unordered_map<std::string, iota::rhi::TextureHandle> localTexCache;
   std::unordered_set<std::string> missingDiskPaths;
@@ -803,6 +957,10 @@ struct SceneRenderer::Impl {
   std::vector<AnalyzerEvalCache> analyzerCaches{1};
   std::vector<PendingAnalyzerJob> scratchProviderJobs;
   std::vector<size_t> scratchActiveJobIndices;
+  std::unordered_map<uint64_t, AudioProviderCachedCfg> audioProviderCfgCache;
+  std::unordered_map<uint64_t, LayoutStaticConfig> layoutStaticCache;
+  std::unordered_map<uint64_t, BarsStaticConfig> barsStaticCache;
+  std::unordered_map<uint64_t, ParticleStaticConfig> particleStaticCache;
   std::unordered_map<int, ParticleSystem> particleSystems;
   std::unordered_map<int, std::vector<EmitterSamplePoint>> cachedEmitterSamples;
 
@@ -840,6 +998,7 @@ struct SceneRenderer::Impl {
   // Reusable CPU geometry / PCM scratch buffers
   std::vector<iota::rhi::VertexPosColUv> scratchVerts;
   std::vector<uint32_t> scratchIndices;
+  std::vector<iota::rhi::QuadInstance> scratchInstances;
   std::vector<float> scratchPcm;
   std::vector<float> scratchLayerBars;
   std::vector<float> scratchHeightsPx;
@@ -872,6 +1031,10 @@ struct SceneRenderer::Impl {
     if (!shTemporalBlur) return false;
     shParticle = device->createShader(shaders::kParticleVert, shaders::kParticleFrag, outError);
     if (!shParticle) return false;
+    shParticleInstanced = device->createShader(shaders::kParticleInstancedVert, shaders::kParticleFrag, outError);
+    if (!shParticleInstanced) return false;
+    shBarsGpu = device->createShader(shaders::kBarsGpuVert, shaders::kBufferFrag, outError);
+    if (!shBarsGpu) return false;
     shShake = device->createShader(shaders::kBufferVert, shaders::kShakeFrag, outError);
     if (!shShake) return false;
     shTwitch = device->createShader(shaders::kBufferVert, shaders::kTwitchFrag, outError);
@@ -887,7 +1050,7 @@ struct SceneRenderer::Impl {
     shFxaa = device->createShader(shaders::kBlurFullscreenVert, shaders::kFxaaFrag, outError);
     if (!shFxaa) return false;
 
-    for (auto sh : {shBuffer, shFxLight, shRgbSplit, shMotionBlur, shParticle, shShake, shTwitch}) {
+    for (auto sh : {shBuffer, shFxLight, shRgbSplit, shMotionBlur, shParticle, shParticleInstanced, shBarsGpu, shShake, shTwitch}) {
       device->setUniformFloat(sh, "u_hdrGain", 1.0f);
     }
     return true;
@@ -1630,47 +1793,293 @@ struct SceneRenderer::Impl {
     if (stats) stats->drawCalls += 1;
   }
 
-  void renderSegment(const iota::model::PropertyEntry& segEntry,
+  LayoutSpec extractLayoutSpec(const iota::model::Project& project,
+                               int compIdx,
+                               int elemIdx,
+                               const iota::model::Element& el,
+                               iota::dsp::MVarEvaluator& evaluator,
+                               const iota::dsp::MVarEvalContext& mctx) {
+    const auto& p = el.props;
+    const int rid = el.runtimeId();
+    const uint64_t key = makeElementCacheKey(compIdx, elemIdx, rid);
+    const uint64_t h = hashPropertyBag(p);
+
+    if (layoutStaticCache.size() >= 1024u) {
+      layoutStaticCache.clear();
+    }
+    auto& lc = layoutStaticCache[key];
+    if (lc.propHash != h) {
+      lc.propHash = h;
+      lc.position = p.getVec2("position", {0.5f, 0.5f});
+      lc.anchorX = anchorFromString(getStringViewCI(p, "anchorX", "unset"));
+      lc.anchorY = anchorFromString(getStringViewCI(p, "anchorY", "unset"));
+      lc.alignmentPosition = p.getVec2("alignmentPosition", {0.5f, 0.5f});
+      lc.scaleIsUniform = getBoolCI(p, "scaleIsUniform", false);
+      lc.scale = p.getVec2("scale", {1.0f, 1.0f});
+      lc.baseRot = getFloatCI(p, "rotation", 0.0f);
+      lc.measurePos = p.getMVar("MeasurePos");
+      lc.measureScale = p.getMVar("measureScale");
+      lc.measureRot = p.getMVar("measureRot");
+    }
+
+    LayoutSpec spec;
+    spec.position = lc.position;
+    spec.measurePosDelta = evaluator.evaluateVec2(
+        iota::dsp::MVarEvaluator::makeKey(rid, "MeasurePos"), lc.measurePos, mctx);
+    spec.anchorX = lc.anchorX;
+    spec.anchorY = lc.anchorY;
+    spec.alignmentPosition = lc.alignmentPosition;
+    spec.scaleIsUniform = lc.scaleIsUniform;
+    spec.scale = lc.scale;
+    spec.measureScaleDelta = evaluator.evaluateVec2(
+        iota::dsp::MVarEvaluator::makeKey(rid, "measureScale"), lc.measureScale, mctx);
+    spec.rotationDeg = evalKeyframeOverride(project, compIdx, elemIdx, "rotation", mctx.trackPositionSec, lc.baseRot);
+    spec.measureRotTurns = evaluator.evaluateScalar(
+        iota::dsp::MVarEvaluator::makeKey(rid, "measureRot"), lc.measureRot, mctx);
+
+    if (!project.desktopTracks.empty()) {
+      spec.position.x = evalKeyframeOverride(project, compIdx, elemIdx, "position.x", mctx.trackPositionSec, spec.position.x);
+      spec.position.y = evalKeyframeOverride(project, compIdx, elemIdx, "position.y", mctx.trackPositionSec, spec.position.y);
+      spec.scale.x = evalKeyframeOverride(project, compIdx, elemIdx, "scale.x", mctx.trackPositionSec, spec.scale.x);
+      spec.scale.y = evalKeyframeOverride(project, compIdx, elemIdx, "scale.y", mctx.trackPositionSec, spec.scale.y);
+    }
+    return spec;
+  }
+
+  const BarsStaticConfig& getOrBuildBarsConfig(int compIdx, int elemIdx, const iota::model::Element& el) {
+    const auto& p = el.props;
+    const uint64_t key = makeElementCacheKey(compIdx, elemIdx, el.runtimeId());
+    const uint64_t h = hashPropertyBag(p);
+    if (barsStaticCache.size() >= 1024u) {
+      barsStaticCache.clear();
+    }
+    auto& bc = barsStaticCache[key];
+    if (bc.propHash == h) {
+      return bc;
+    }
+
+    bc.propHash = h;
+    bc.providerIdxRaw = getIntCI(p, "audioProviderIndex", 1) - 1;
+    bc.delay = getIntCI(p, "reactionDelay", 0);
+    bc.accDelay = getIntCI(p, "reactionAccumulatedDelay", 0);
+    bc.softness = getIntCI(p, "softness", 0);
+    bc.flipInput = getBoolCI(p, "flipInput", false);
+    bc.heightScaleBase = getFloatCI(p, "heightScale", 2.0f);
+    bc.minHFrac = getFloatCI(p, "minHeightScale", 0.01f);
+    bc.maxHFrac = getFloatCI(p, "maxHeightScale", 1.0f);
+
+    const auto* shapeProp = findPropCI(p, "ShapePath");
+    if (shapeProp && std::get_if<std::string>(&shapeProp->value)) {
+      bc.shapeKind = std::get<std::string>(shapeProp->value);
+    } else {
+      bc.shapeKind = "Circle";
+    }
+    bc.shapeRadius = 0.7f;
+    bc.shapeGap = 0.0f;
+    bc.shapeSides = 6;
+    if (shapeProp) {
+      if (const auto* rChild = shapeProp->findChild("radius")) {
+        if (const auto* dv = std::get_if<double>(&rChild->value)) bc.shapeRadius = static_cast<float>(*dv);
+        else if (const auto* iv = std::get_if<int64_t>(&rChild->value)) bc.shapeRadius = static_cast<float>(*iv);
+      }
+      if (const auto* gChild = shapeProp->findChild("gap")) {
+        if (const auto* dv = std::get_if<double>(&gChild->value)) bc.shapeGap = static_cast<float>(*dv);
+        else if (const auto* iv = std::get_if<int64_t>(&gChild->value)) bc.shapeGap = static_cast<float>(*iv);
+      }
+      if (const auto* sChild = shapeProp->findChild("sides")) {
+        if (const auto* iv = std::get_if<int64_t>(&sChild->value)) bc.shapeSides = static_cast<int>(*iv);
+        else if (const auto* dv = std::get_if<double>(&sChild->value)) bc.shapeSides = static_cast<int>(std::llround(*dv));
+      }
+    }
+
+    bc.closedShape = (bc.shapeKind != "HorizontalLine");
+    bc.closedCurve = bc.closedShape;
+    if (bc.closedCurve && shapeProp && bc.shapeKind != "SidedPolygon" && bc.shapeKind != "Letter" && bc.shapeKind != "Year") {
+      if (bc.shapeGap > 1e-4f) {
+        bc.closedCurve = false;
+      }
+    }
+    bc.curveMode = iota::dsp::curveInterpolationModeFromString(getStringViewCI(p, "curveInterpolation", "None"));
+    bc.curveSubs = std::clamp(getIntCI(p, "curveSubdivisions", 4), 1, 8);
+    bc.blend = iota::core::blendModeFromString(getStringViewCI(p, "blendMode", "Alpha"));
+    bc.colorBlendOffsetMVar = p.getMVar("colorBlendOffset");
+    bc.seg1 = parseSegmentStatic(findPropCI(p, "Segment1"));
+    bc.seg2 = parseSegmentStatic(findPropCI(p, "Segment2"));
+    return bc;
+  }
+
+  const ParticleStaticConfig& getOrBuildParticleConfig(int compIdx, int elemIdx, const iota::model::Element& el) {
+    const auto& p = el.props;
+    const uint64_t key = makeElementCacheKey(compIdx, elemIdx, el.runtimeId());
+    const uint64_t h = hashPropertyBag(p);
+    if (particleStaticCache.size() >= 1024u) {
+      particleStaticCache.clear();
+    }
+    auto& pc = particleStaticCache[key];
+    if (pc.propHash == h) {
+      return pc;
+    }
+
+    pc.propHash = h;
+    ParticleSimConfig cfg;
+    cfg.maxParticles = std::clamp(getIntCI(p, "CountLimit", 400), 1, 50000);
+    cfg.spawnTime = std::clamp(getFloatCI(p, "spawnTime", 0.015f), 0.0005f, 0.5f);
+    cfg.particlesPerSec = getFloatCI(p, "particlesPerSec", 0.0f);
+    pc.hasEmitRateMVar = (findPropCI(p, "measureEmitRate") != nullptr);
+    if (pc.hasEmitRateMVar) {
+      pc.emitRateMVar = p.getMVar("measureEmitRate", iota::model::MVariableFloat::constant(1.0f));
+    } else {
+      pc.emitRateMVar = {};
+    }
+    cfg.velocityFromMotion = getFloatCI(p, "velocityFromMotion", 0.0f);
+    cfg.lifetime = std::clamp(getFloatCI(p, "lifetime", 2.2f), 0.05f, 30.0f);
+    cfg.lifetimeRandom = std::clamp(getFloatCI(p, "lifetimeRandom", 0.25f), 0.0f, 0.95f);
+    cfg.speedBase = getFloatCI(p, "Speed", 90.0f);
+    cfg.speedRandom = getFloatCI(p, "speedRandom", 40.0f);
+    cfg.directionSpreadDeg = std::clamp(getFloatCI(p, "directionSpread", 35.0f), 0.0f, 180.0f);
+    pc.overallSpeedMVar = p.getMVar("MeasureOverallSpeed");
+    pc.hasPhysTimeMVar = (findPropCI(p, "measurePhysicsTime") != nullptr);
+    if (pc.hasPhysTimeMVar) {
+      pc.physTimeMVar = p.getMVar("measurePhysicsTime", iota::model::MVariableFloat::constant(1.0f));
+    } else {
+      pc.physTimeMVar = {};
+    }
+
+    cfg.emitterSizeZ = getFloatCI(p, "emitterSizeZ", 0.0f);
+    cfg.preRunSec = std::clamp(getFloatCI(p, "preRunSec", 0.0f), 0.0f, 10.0f);
+    cfg.mirrorX = getBoolCI(p, "mirrorX", false);
+    cfg.mirrorY = getBoolCI(p, "mirrorY", false);
+    cfg.perspectiveDepth = std::max(0.0f, getFloatCI(p, "perspectiveDepth", 0.0f));
+    cfg.perspectiveFov = std::clamp(getFloatCI(p, "perspectiveFov", 110.0f), 15.0f, 170.0f);
+
+    const auto* spawnArea = findPropCI(p, "SpawnArea");
+    const std::string_view spawnKind =
+        (spawnArea && std::get_if<std::string>(&spawnArea->value))
+            ? std::string_view(*std::get_if<std::string>(&spawnArea->value))
+            : std::string_view("Rectangle");
+    cfg.emitterType = particleEmitterTypeFromString(spawnKind);
+    auto spawnChildBool = [&](std::string_view k, bool def) -> bool {
+      if (spawnArea) {
+        if (const auto* c = spawnArea->findChild(k)) {
+          if (const auto* b = std::get_if<bool>(&c->value)) return *b;
+          if (const auto* iv = std::get_if<int64_t>(&c->value)) return *iv != 0;
+        }
+      }
+      return def;
+    };
+    auto spawnChildFloat = [&](std::string_view k, float def) -> float {
+      if (spawnArea) {
+        if (const auto* c = spawnArea->findChild(k)) {
+          if (const auto* dv = std::get_if<double>(&c->value)) return static_cast<float>(*dv);
+          if (const auto* iv = std::get_if<int64_t>(&c->value)) return static_cast<float>(*iv);
+        }
+      }
+      return def;
+    };
+    cfg.vectorRelativeToCenter = spawnChildBool("vectorRelativeToCenter", true);
+    cfg.useRandomVector = spawnChildBool("useRandomVectorInstead", false);
+    cfg.vectorAngleRad = spawnChildFloat("vectorAngle", 270.0f) * (kPi / 180.0f);
+    cfg.vectorAngleZ = spawnChildFloat("vectorAngleZ", 0.0f);
+
+    cfg.shapeType = particleShapeTypeFromString(getStringViewCI(p, "particleShape", "Sprite"));
+    cfg.feather = std::clamp(getFloatCI(p, "feather", 0.5f), 0.0f, 1.0f);
+    cfg.glowSize = std::clamp(getFloatCI(p, "glowSize", 3.0f), 1.0f, 6.0f);
+    cfg.glowOpacity = std::clamp(getFloatCI(p, "glowOpacity", 0.25f), 0.0f, 1.0f);
+    cfg.glowFeather = std::clamp(getFloatCI(p, "glowFeather", 1.0f), 0.0f, 1.0f);
+    cfg.particleScale = getFloatCI(p, "particleScale", 2.5f);
+    cfg.startSize = getFloatCI(p, "startSize", 1.0f);
+    cfg.fadeInSize = getFloatCI(p, "fadeInSize", 1.0f);
+    cfg.endSize = getFloatCI(p, "endSize", 0.2f);
+    cfg.sizeRandom = std::clamp(getFloatCI(p, "sizeRandom", 0.2f), 0.0f, 1.0f);
+    cfg.endSizeRandom = getFloatCI(p, "endSizeRandom", 0.0f);
+    cfg.endSizeZFactor = getFloatCI(p, "endSizeZFactor", 0.0f);
+    cfg.sizeAspectRatio = std::max(0.1f, getFloatCI(p, "sizeAspectRatio", 1.0f));
+    cfg.opacityRandom = std::clamp(getFloatCI(p, "opacityRandom", 0.0f), 0.0f, 1.0f);
+    cfg.fadeInAndOutTime = std::clamp(getFloatCI(p, "fadeInAndOutTime", 0.25f), 0.01f, 0.49f);
+    cfg.sizeOverLife = particleCurvePresetFromString(getStringViewCI(p, "sizeOverLife", "Linear"));
+    cfg.opacityOverLife = particleCurvePresetFromString(getStringViewCI(p, "opacityOverLife", "FadeInOut"));
+    cfg.baseTint = getColorArgbCI(p, "color", {255, 255, 255, 255});
+    cfg.colorFrom = getColorHslaCI(p, "ColorFrom", {0.55f, 0.8f, 0.65f, 0.85f});
+    cfg.colorMid = getColorHslaCI(p, "ColorMid", {0.70f, 0.9f, 0.65f, 0.90f});
+    cfg.colorTo = getColorHslaCI(p, "ColorTo", {0.85f, 0.9f, 0.55f, 0.0f});
+    cfg.useMidColor = getBoolCI(p, "useMidColor", false);
+    cfg.colorRandomHue = std::clamp(getFloatCI(p, "colorRandomHue", 0.0f), 0.0f, 1.0f);
+    cfg.trailLength = std::max(0.0f, getFloatCI(p, "trailLength", 0.0f));
+    cfg.velocityAngle = getBoolCI(p, "velocityAngle", true);
+    cfg.initialRotationRandom = getBoolCI(p, "initialRotationRandom", false);
+    cfg.spinSpeedDeg = getFloatCI(p, "spinSpeed", 0.0f);
+    cfg.spinRandomDeg = getFloatCI(p, "spinRandom", 0.0f);
+    cfg.orbitalSpinAmp = std::clamp(getFloatCI(p, "orbitalSpinAmp", 0.0f), 0.0f, 500.0f);
+    cfg.orbitalSpinFreq = std::clamp(getFloatCI(p, "orbitalSpinFreq", 0.5f), 0.0f, 20.0f);
+    cfg.orbitalSpinFadeIn = std::clamp(getFloatCI(p, "orbitalSpinFadeIn", 1.0f), 0.0f, 10.0f);
+
+    cfg.gravity = p.getVec2("gravity", {0.0f, 0.0f});
+    cfg.gravityZ = getFloatCI(p, "gravityZ", 0.0f);
+    cfg.wind = {getFloatCI(p, "windX", 0.0f), getFloatCI(p, "windY", 0.0f), getFloatCI(p, "windZ", 0.0f)};
+    cfg.airResistance = std::max(0.0f, getFloatCI(p, "airResistance", 0.0f));
+    cfg.sideSineWaveFreq = getFloatCI(p, "sideSineWaveFreq", 0.0f);
+    cfg.sideSineWaveFreqRandom = getFloatCI(p, "sideSineWaveFreqRandom", 0.0f);
+    cfg.sideSineWaveMag = getFloatCI(p, "sideSineWaveMag", 0.0f);
+    cfg.sideSineWaveMagRandom = getFloatCI(p, "sideSineWaveMagRandom", 0.0f);
+    cfg.forceField = particleForceFieldFromString(getStringViewCI(p, "ForceField", "None"));
+    cfg.forceFieldStrength = getFloatCI(p, "forceFieldStrength", 60.0f);
+    cfg.forceFieldRadius = std::max(20.0f, getFloatCI(p, "forceFieldRadius", 400.0f));
+    cfg.bounceEnabled = getBoolCI(p, "bounceEnabled", false);
+    cfg.bounceFloorY = getFloatCI(p, "bounceFloorY", 0.9f);
+    cfg.bounceRestitution = std::clamp(getFloatCI(p, "bounceRestitution", 0.6f), 0.0f, 1.0f);
+    cfg.bounceFriction = std::clamp(getFloatCI(p, "bounceFriction", 0.2f), 0.0f, 1.0f);
+
+    cfg.turbulenceAffectPos = getFloatCI(p, "turbulenceAffectPos", 0.0f);
+    cfg.turbulenceAffectSize = getFloatCI(p, "turbulenceAffectSize", 0.0f);
+    cfg.turbulenceAffectOpacity = getFloatCI(p, "turbulenceAffectOpacity", 0.0f);
+    cfg.turbulenceScale = getFloatCI(p, "turbulenceScale", 1.5f);
+    cfg.turbulenceEvolution = getFloatCI(p, "turbulenceEvolution", 0.6f);
+    cfg.turbulenceOctaves = std::clamp(getIntCI(p, "turbulenceOctaves", 2), 1, 3);
+    cfg.turbulenceFadeIn = std::max(0.0f, getFloatCI(p, "turbulenceFadeIn", 0.35f));
+
+    cfg.auxMode = particleAuxModeFromString(getStringViewCI(p, "auxEmitMode", "Off"));
+    cfg.auxParticlesPerSec = std::max(0.0f, getFloatCI(p, "auxParticlesPerSec", 12.0f));
+    cfg.auxBurstCount = std::clamp(getIntCI(p, "auxBurstCount", 6), 1, 32);
+    cfg.auxLifetime = std::clamp(getFloatCI(p, "auxLifetime", 0.6f), 0.05f, 10.0f);
+    cfg.auxSizeScale = std::max(0.05f, getFloatCI(p, "auxSizeScale", 0.45f));
+    cfg.auxVelocityScale = std::max(0.0f, getFloatCI(p, "auxVelocityScale", 0.08f));
+    cfg.auxColorFromMain = std::clamp(getFloatCI(p, "auxColorFromMain", 0.75f), 0.0f, 1.0f);
+    cfg.auxColor = getColorHslaCI(p, "auxColor", {0.12f, 0.95f, 0.65f, 0.80f});
+    cfg.auxOpacity = std::clamp(getFloatCI(p, "auxOpacity", 0.65f), 0.0f, 1.0f);
+
+    cfg.camera3DEnabled = getBoolCI(p, "camera3DEnabled", false);
+    cfg.cameraDistance = std::max(40.0f, getFloatCI(p, "cameraDistance", 420.0f));
+    cfg.cameraOrbitYawDeg = getFloatCI(p, "cameraOrbitYaw", 0.0f);
+    cfg.cameraOrbitPitchDeg = getFloatCI(p, "cameraOrbitPitch", 0.0f);
+    cfg.nearCameraFadeOutDistance = std::max(1.0f, getFloatCI(p, "nearCameraFadeOutDistance", 40.0f));
+    cfg.dofEnabled = getBoolCI(p, "dofEnabled", false);
+    cfg.dofFocusDist = std::max(25.0f, getFloatCI(p, "dofFocusDist", 420.0f));
+    cfg.dofAperture = std::clamp(getFloatCI(p, "dofAperture", 0.35f), 0.0f, 3.0f);
+    cfg.dofMaxBlur = std::clamp(getFloatCI(p, "dofMaxBlur", 0.85f), 0.0f, 1.0f);
+
+    pc.baseCfg = cfg;
+    pc.customImage = std::string(getStringViewCI(p, "customImage", "internalres:particle_blur01"));
+    pc.emitterLayer = std::string(getStringViewCI(p, "emitterLayer", ""));
+    pc.blend = iota::core::blendModeFromString(getStringViewCI(p, "blendMode", "Add"));
+    return pc;
+  }
+
+  void renderSegment(const SegmentStaticConfig& seg,
                      const std::vector<ShapePoint>& pts,
                      const std::vector<float>& heightsPx,
                      float colorOffset,
                      bool closedShape,
                      iota::core::BlendMode blend) {
-    const auto* segKind = std::get_if<std::string>(&segEntry.value);
-    if (!segKind || *segKind == "None" || pts.size() < 2) {
+    if (!seg.present || seg.segKind == CachedSegmentKind::None || pts.size() < 2) {
       return;
     }
-
-    auto childColor = [&](std::string_view k, iota::core::ColorRgba def) -> iota::core::ColorRgba {
-      if (const auto* c = segEntry.findChild(k)) {
-        if (const auto* iv = std::get_if<int64_t>(&c->value)) {
-          return iota::core::ColorRgba::fromArgbInt32(static_cast<int32_t>(*iv));
-        }
-      }
-      return def;
-    };
-    auto childFloat = [&](std::string_view k, float def) -> float {
-      if (const auto* c = segEntry.findChild(k)) {
-        if (const auto* dv = std::get_if<double>(&c->value)) return static_cast<float>(*dv);
-        if (const auto* iv = std::get_if<int64_t>(&c->value)) return static_cast<float>(*iv);
-      }
-      return def;
-    };
-    auto childBool = [&](std::string_view k, bool def) -> bool {
-      if (const auto* c = segEntry.findChild(k)) {
-        if (const auto* b = std::get_if<bool>(&c->value)) return *b;
-        if (const auto* iv = std::get_if<int64_t>(&c->value)) return *iv != 0;
-      }
-      return def;
-    };
-
-    const auto cFrom = childColor("colorFrom", {255, 255, 255, 255});
-    const auto cTo = childColor("colorTo", cFrom);
-    const float fixedH = childFloat("fixedHeight", 0.0f);
-    const float heightMul = childFloat("barHeightMultiplier", 1.0f);
-    const float barWidthScale = std::clamp(childFloat("barWidth", 0.6f), 0.05f, 3.0f);
-    const bool mirror = childBool("mirror", false);
-    const bool flipEveryOther = childBool("flipEveryOther", false);
+    const auto cFrom = seg.cFrom;
+    const auto cTo = seg.cTo;
+    const float fixedH = seg.fixedH;
+    const float heightMul = seg.heightMul;
+    const float barWidthScale = seg.barWidthScale;
+    const bool mirror = seg.mirror;
+    const bool flipEveryOther = seg.flipEveryOther;
 
     const bool premul = (blend == iota::core::BlendMode::PreMulAlpha);
     const bool uniformColor = (cFrom == cTo);
@@ -1698,12 +2107,12 @@ struct SceneRenderer::Impl {
     const ShapePoint* ptsPtr = pts.data();
     const float* heightsPtr = heightsPx.data();
 
-    if (*segKind == "Line") {
-      // Continuous filled polygon wave strip
+    if (seg.segKind == CachedSegmentKind::Line) {
+      // Continuous filled polygon wave strip (indexless TriangleStrip layout)
       const bool hasFixed = (std::abs(fixedH) > 1e-4f);
-      scratchVerts.resize(static_cast<size_t>(n) * 2u);
-      const int segLimit = closedShape ? n : (n - 1);
-      scratchIndices.resize(static_cast<size_t>(segLimit) * 6u);
+      const size_t stripVertCount = static_cast<size_t>(closedShape ? (n + 1) : n) * 2u;
+      scratchVerts.resize(stripVertCount);
+      scratchIndices.clear();
 
       iota::rhi::VertexPosColUv* vPtr = scratchVerts.data();
       for (int i = 0; i < n; ++i) {
@@ -1719,29 +2128,9 @@ struct SceneRenderer::Impl {
         vPtr[i * 2 + 0] = {pt.x + pt.nx * hIn, pt.y + pt.ny * hIn, 0.0f, abgr, 0.5f, 0.5f};
         vPtr[i * 2 + 1] = {pt.x + pt.nx * hOut, pt.y + pt.ny * hOut, 0.0f, abgr, 0.5f, 0.5f};
       }
-
-      uint32_t* iPtr = scratchIndices.data();
-      const int linearSegs = n - 1;
-      for (int i = 0; i < linearSegs; ++i) {
-        const uint32_t i0 = static_cast<uint32_t>(i * 2);
-        const uint32_t i1 = i0 + 2u;
-        uint32_t* outIdx = iPtr + static_cast<size_t>(i) * 6u;
-        outIdx[0] = i0 + 0;
-        outIdx[1] = i0 + 1;
-        outIdx[2] = i1 + 1;
-        outIdx[3] = i0 + 0;
-        outIdx[4] = i1 + 1;
-        outIdx[5] = i1 + 0;
-      }
       if (closedShape) {
-        const uint32_t i0 = static_cast<uint32_t>((n - 1) * 2);
-        uint32_t* outIdx = iPtr + static_cast<size_t>(linearSegs) * 6u;
-        outIdx[0] = i0 + 0;
-        outIdx[1] = i0 + 1;
-        outIdx[2] = 1u;
-        outIdx[3] = i0 + 0;
-        outIdx[4] = 1u;
-        outIdx[5] = 0u;
+        vPtr[n * 2 + 0] = vPtr[0];
+        vPtr[n * 2 + 1] = vPtr[1];
       }
       return;
     }
@@ -1752,8 +2141,8 @@ struct SceneRenderer::Impl {
       avgStep = std::max(2.0f, std::hypot(ptsPtr[1].x - ptsPtr[0].x, ptsPtr[1].y - ptsPtr[0].y));
     }
     const float halfWidth = std::max(1.0f, avgStep * 0.42f * barWidthScale);
-    const bool isSharp = (*segKind == "SharpBars");
-    const bool isRound = (*segKind == "RoundBars");
+    const bool isSharp = (seg.segKind == CachedSegmentKind::SharpBars);
+    const bool isRound = (seg.segKind == CachedSegmentKind::RoundBars);
     const bool hasFixed = (std::abs(fixedH) > 1e-4f);
 
     if (isSharp) {
@@ -1829,25 +2218,22 @@ struct SceneRenderer::Impl {
     const float angleRad = computeTotalRotationRadians(layout);
     const glm::mat4 projView = makeRotatedOrthoProjView(width, height, rect.centerX(), rect.centerY(), angleRad);
 
-    const int providerIdx = std::clamp(getIntCI(p, "audioProviderIndex", 1) - 1, 0, std::max(0, analyzerCount - 1));
-    const int delay = getIntCI(p, "reactionDelay", 0);
-    const int accDelay = getIntCI(p, "reactionAccumulatedDelay", 0);
-    const int softness = getIntCI(p, "softness", 0);
+    const BarsStaticConfig& bc = getOrBuildBarsConfig(compIdx, elemIdx, el);
+    const int providerIdx = std::clamp(bc.providerIdxRaw, 0, std::max(0, analyzerCount - 1));
 
-    analyzers[static_cast<size_t>(providerIdx)].sampleBarsForLayer(delay, accDelay, softness, scratchLayerBars);
+    analyzers[static_cast<size_t>(providerIdx)].sampleBarsForLayer(bc.delay, bc.accDelay, bc.softness, scratchLayerBars);
     if (scratchLayerBars.empty()) {
       scratchLayerBars.assign(64, 0.0f);
     }
 
-    const bool flipInput = getBoolCI(p, "flipInput", false);
-    const float heightScale = evalKeyframeOverride(
-        project, compIdx, elemIdx, "heightScale", mctx.trackPositionSec, getFloatCI(p, "heightScale", 2.0f));
-    const float minHFrac = getFloatCI(p, "minHeightScale", 0.01f);
-    const float maxHFrac = getFloatCI(p, "maxHeightScale", 1.0f);
+    const float heightScale = project.desktopTracks.empty()
+                                  ? bc.heightScaleBase
+                                  : evalKeyframeOverride(project, compIdx, elemIdx, "heightScale",
+                                                         mctx.trackPositionSec, bc.heightScaleBase);
 
     const float minDim = static_cast<float>(std::min(width, height));
-    const float minH = minDim * minHFrac;
-    const float maxH = std::max(0.0f, minDim * maxHFrac);
+    const float minH = minDim * bc.minHFrac;
+    const float maxH = std::max(0.0f, minDim * bc.maxHFrac);
     const float hFactor = minDim * heightScale * 0.002f;
     const float hSign = (hFactor < 0.0f) ? -1.0f : 1.0f;
     const float hFactorAbs = std::abs(hFactor);
@@ -1855,54 +2241,157 @@ struct SceneRenderer::Impl {
     const int barCount = static_cast<int>(scratchLayerBars.size());
     scratchHeightsPx.resize(static_cast<size_t>(barCount));
     for (int i = 0; i < barCount; ++i) {
-      const int srcIdx = flipInput ? (barCount - 1 - i) : i;
+      const int srcIdx = bc.flipInput ? (barCount - 1 - i) : i;
       const float rawSample = std::max(0.0f, scratchLayerBars[static_cast<size_t>(srcIdx)]);
       scratchHeightsPx[static_cast<size_t>(i)] = (std::min(rawSample * hFactorAbs, maxH) * hSign) + minH;
     }
 
-    const auto* shapeProp = findPropCI(p, "ShapePath");
-    const std::string shapeKind = shapeProp && std::get_if<std::string>(&shapeProp->value)
-                                      ? std::get<std::string>(shapeProp->value)
-                                      : std::string("Circle");
-    const bool closedShape = (shapeKind != "HorizontalLine");
+    const float colorBlendOffset = mvarEval.evaluateScalar(
+        iota::dsp::MVarEvaluator::makeKey(rid, "colorBlendOffset"),
+        bc.colorBlendOffsetMVar,
+        mctx);
+    const float hdrGain = evalElementHdrGain(el, mctx);
+    const auto blend = bc.blend;
 
-    bool closedCurve = closedShape;
-    if (closedCurve && shapeProp && shapeKind != "SidedPolygon" && shapeKind != "Letter" && shapeKind != "Year") {
-      if (const auto* gapChild = shapeProp->findChild("gap")) {
-        float gapVal = 0.0f;
-        if (const auto* dv = std::get_if<double>(&gapChild->value)) gapVal = static_cast<float>(*dv);
-        else if (const auto* iv = std::get_if<int64_t>(&gapChild->value)) gapVal = static_cast<float>(*iv);
-        if (gapVal > 1e-4f) {
-          closedCurve = false;
-        }
+    const auto curBarTex = barHeightsTex[static_cast<size_t>(barTexRingIdx)];
+    const bool isCircleShape = (bc.shapeKind == "Circle");
+    const bool isHorizontalLineShape = (bc.shapeKind == "HorizontalLine");
+    const bool canUseGpuBars = shBarsGpu && curBarTex && (barTexRowCursor < kBarTexRows) &&
+                               (barCount >= 2) && (barCount <= kBarTexWidth) &&
+                               (isCircleShape || isHorizontalLineShape);
+
+    if (canUseGpuBars) {
+      const int row = barTexRowCursor++;
+      device->updateTexture2DR32F(curBarTex, 0, row, barCount, 1, scratchHeightsPx.data());
+
+      const int effectiveSubs = (bc.curveMode == iota::dsp::CurveInterpolationMode::None)
+                                    ? 1
+                                    : std::clamp(bc.curveSubs, 1, 8);
+      const int renderCount = (effectiveSubs <= 1)
+                                  ? barCount
+                                  : ((bc.closedCurve ? barCount : (barCount - 1)) * effectiveSubs +
+                                     (bc.closedCurve ? 0 : 1));
+      if (renderCount < 2) {
+        return;
       }
+
+      const float minRectDim = std::min(rect.width(), rect.height());
+      const float circleRad = minRectDim * 0.5f * std::max(0.05f, bc.shapeRadius);
+      const float circleGap = std::clamp(bc.shapeGap, 0.0f, 0.9f);
+      float avgStep = 8.0f;
+      if (isHorizontalLineShape) {
+        avgStep = std::max(2.0f, rect.width() / static_cast<float>(renderCount - 1));
+      } else {
+        const float sweep = (1.0f - circleGap) * kTwoPi;
+        const float invDenom = (renderCount > 1 && circleGap > 1e-4f)
+                                   ? (1.0f / static_cast<float>(renderCount - 1))
+                                   : (1.0f / static_cast<float>(renderCount));
+        const float chordLen = 2.0f * circleRad * std::sin(0.5f * invDenom * sweep);
+        avgStep = std::max(2.0f, std::abs(chordLen));
+      }
+
+      int gpuCurveMode = 0;
+      switch (bc.curveMode) {
+        case iota::dsp::CurveInterpolationMode::Linear: gpuCurveMode = 1; break;
+        case iota::dsp::CurveInterpolationMode::CatmullRom: gpuCurveMode = 2; break;
+        case iota::dsp::CurveInterpolationMode::CubicBSpline: gpuCurveMode = 3; break;
+        case iota::dsp::CurveInterpolationMode::None:
+        default: gpuCurveMode = 0; break;
+      }
+
+      device->setBlendMode(blend);
+      device->useShader(shBarsGpu);
+      device->setUniformMat4(shBarsGpu, "u_projView", projView);
+      device->bindTexture(0, texWhite);
+      device->setUniformInt(shBarsGpu, "u_texture", 0);
+      device->bindTexture(1, curBarTex);
+      device->setUniformInt(shBarsGpu, "u_barHeightsTex", 1);
+      device->setUniformFloat(shBarsGpu, "u_hdrGain", hdrGain);
+      device->setUniformInt(shBarsGpu, "u_barCount", barCount);
+      device->setUniformInt(shBarsGpu, "u_barTexRow", row);
+      device->setUniformInt(shBarsGpu, "u_curveMode", gpuCurveMode);
+      device->setUniformInt(shBarsGpu, "u_curveSubs", effectiveSubs);
+      device->setUniformInt(shBarsGpu, "u_closedCurve", bc.closedCurve ? 1 : 0);
+      device->setUniformInt(shBarsGpu, "u_closedShape", bc.closedShape ? 1 : 0);
+      device->setUniformInt(shBarsGpu, "u_renderCount", renderCount);
+      device->setUniformInt(shBarsGpu, "u_shapeKind", isHorizontalLineShape ? 1 : 0);
+      device->setUniformVec4(
+          shBarsGpu, "u_rectCenterSize", rect.centerX(), rect.centerY(), rect.width(), rect.height());
+      device->setUniformFloat(shBarsGpu, "u_circleRad", circleRad);
+      device->setUniformFloat(shBarsGpu, "u_circleGap", circleGap);
+      device->setUniformFloat(shBarsGpu, "u_colorOffset", colorBlendOffset);
+      device->setUniformInt(shBarsGpu, "u_premulAlpha", (blend == iota::core::BlendMode::PreMulAlpha) ? 1 : 0);
+
+      for (const SegmentStaticConfig* segPtr : {&bc.seg1, &bc.seg2}) {
+        if (!segPtr->present || segPtr->segKind == CachedSegmentKind::None) {
+          continue;
+        }
+        int gpuSegKind = 1;
+        switch (segPtr->segKind) {
+          case CachedSegmentKind::Line: gpuSegKind = 0; break;
+          case CachedSegmentKind::Bars: gpuSegKind = 1; break;
+          case CachedSegmentKind::RoundBars: gpuSegKind = 2; break;
+          case CachedSegmentKind::SharpBars: gpuSegKind = 3; break;
+          default: gpuSegKind = 1; break;
+        }
+        const float halfWidth = std::max(1.0f, avgStep * 0.42f * segPtr->barWidthScale);
+        device->setUniformInt(shBarsGpu, "u_segKind", gpuSegKind);
+        device->setUniformFloat(shBarsGpu, "u_heightMul", segPtr->heightMul);
+        device->setUniformFloat(shBarsGpu, "u_fixedH", segPtr->fixedH);
+        device->setUniformInt(shBarsGpu, "u_hasFixed", (std::abs(segPtr->fixedH) > 1e-4f) ? 1 : 0);
+        device->setUniformInt(shBarsGpu, "u_mirror", segPtr->mirror ? 1 : 0);
+        device->setUniformInt(shBarsGpu, "u_flipEveryOther", segPtr->flipEveryOther ? 1 : 0);
+        device->setUniformFloat(shBarsGpu, "u_halfWidth", halfWidth);
+        device->setUniformVec4(shBarsGpu,
+                               "u_colorFrom",
+                               static_cast<float>(segPtr->cFrom.r) / 255.0f,
+                               static_cast<float>(segPtr->cFrom.g) / 255.0f,
+                               static_cast<float>(segPtr->cFrom.b) / 255.0f,
+                               static_cast<float>(segPtr->cFrom.a) / 255.0f);
+        device->setUniformVec4(shBarsGpu,
+                               "u_colorTo",
+                               static_cast<float>(segPtr->cTo.r) / 255.0f,
+                               static_cast<float>(segPtr->cTo.g) / 255.0f,
+                               static_cast<float>(segPtr->cTo.b) / 255.0f,
+                               static_cast<float>(segPtr->cTo.a) / 255.0f);
+
+        if (segPtr->segKind == CachedSegmentKind::Line) {
+          const uint32_t vCount = static_cast<uint32_t>(bc.closedShape ? (renderCount + 1) : renderCount) * 2u;
+          device->drawProcedural(iota::rhi::PrimitiveTopology::TriangleStrip, vCount);
+        } else if (segPtr->segKind == CachedSegmentKind::SharpBars) {
+          device->drawProcedural(iota::rhi::PrimitiveTopology::Triangles, static_cast<uint32_t>(renderCount) * 3u);
+        } else {
+          device->drawProcedural(iota::rhi::PrimitiveTopology::Triangles, static_cast<uint32_t>(renderCount) * 6u);
+        }
+        if (stats) stats->drawCalls += 1;
+      }
+      return;
     }
 
-    const auto curveMode =
-        iota::dsp::curveInterpolationModeFromString(getStringCI(p, "curveInterpolation", "None"));
-    const int curveSubs = std::clamp(getIntCI(p, "curveSubdivisions", 4), 1, 8);
-    iota::dsp::interpolateBarCurve(scratchHeightsPx, curveMode, curveSubs, closedCurve, scratchInterpHeights);
+    iota::dsp::interpolateBarCurve(scratchHeightsPx, bc.curveMode, bc.curveSubs, bc.closedCurve, scratchInterpHeights);
 
+    const auto* shapeProp = findPropCI(p, "ShapePath");
     const int renderCount = static_cast<int>(scratchInterpHeights.size());
     buildShapePathPoints(shapeProp, rect, renderCount, circleUnitCache, scratchShape);
 
-    const float colorBlendOffset = mvarEval.evaluateScalar(
-        iota::dsp::MVarEvaluator::makeKey(rid, "colorBlendOffset"),
-        p.getMVar("colorBlendOffset"),
-        mctx);
-
-    const auto blend = iota::core::blendModeFromString(getStringCI(p, "blendMode", "Alpha"));
     device->setBlendMode(blend);
     device->useShader(shBuffer);
     device->setUniformMat4(shBuffer, "u_projView", projView);
     device->bindTexture(0, texWhite);
     device->setUniformInt(shBuffer, "u_texture", 0);
-    device->setUniformFloat(shBuffer, "u_hdrGain", evalElementHdrGain(el, mctx));
+    device->setUniformFloat(shBuffer, "u_hdrGain", hdrGain);
 
-    for (const char* segName : {"Segment1", "Segment2"}) {
-      if (const auto* seg = findPropCI(p, segName)) {
-        renderSegment(*seg, scratchShape, scratchInterpHeights, colorBlendOffset, closedShape, blend);
-        if (!scratchVerticesEmpty()) {
+    for (const SegmentStaticConfig* segPtr : {&bc.seg1, &bc.seg2}) {
+      if (segPtr->present) {
+        scratchVerts.clear();
+        scratchIndices.clear();
+        renderSegment(*segPtr, scratchShape, scratchInterpHeights, colorBlendOffset, bc.closedShape, blend);
+        if (segPtr->segKind == CachedSegmentKind::Line) {
+          if (!scratchVerts.empty()) {
+            device->drawVertices(iota::rhi::PrimitiveTopology::TriangleStrip, scratchVerts);
+            if (stats) stats->drawCalls += 1;
+          }
+        } else if (!scratchVerticesEmpty()) {
           device->drawIndexed(iota::rhi::PrimitiveTopology::Triangles, scratchVerts, scratchIndices);
           if (stats) stats->drawCalls += 1;
         }
@@ -1921,162 +2410,41 @@ struct SceneRenderer::Impl {
                               iota::rhi::RenderTargetHandle currentTargetRt,
                               const iota::dsp::MVarEvalContext& mctx,
                               RenderFrameStats* stats) {
-    const auto& p = el.props;
     const int rid = el.runtimeId();
     auto& ps = particleSystems[rid];
 
     const LayoutSpec layout = extractLayoutSpec(project, compIdx, elemIdx, el, mvarEval, mctx);
     const iota::core::RectF rect = computeElementRect(layout, width, height);
 
-    ParticleSimConfig cfg;
-    cfg.maxParticles = std::clamp(getIntCI(p, "CountLimit", 400), 1, 50000);
-    cfg.spawnTime = std::clamp(getFloatCI(p, "spawnTime", 0.015f), 0.0005f, 0.5f);
-    cfg.particlesPerSec = getFloatCI(p, "particlesPerSec", 0.0f);
-    if (const auto* emitRateProp = findPropCI(p, "measureEmitRate")) {
-      (void)emitRateProp;
+    const ParticleStaticConfig& pc = getOrBuildParticleConfig(compIdx, elemIdx, el);
+    ParticleSimConfig cfg = pc.baseCfg;
+    if (pc.hasEmitRateMVar) {
       cfg.emitRateMultiplier = std::max(0.0f, mvarEval.evaluateScalar(
           iota::dsp::MVarEvaluator::makeKey(rid, "measureEmitRate"),
-          p.getMVar("measureEmitRate", iota::model::MVariableFloat::constant(1.0f)),
+          pc.emitRateMVar,
           mctx));
     } else {
       cfg.emitRateMultiplier = 1.0f;
     }
-    cfg.velocityFromMotion = getFloatCI(p, "velocityFromMotion", 0.0f);
-    cfg.lifetime = std::clamp(getFloatCI(p, "lifetime", 2.2f), 0.05f, 30.0f);
-    cfg.lifetimeRandom = std::clamp(getFloatCI(p, "lifetimeRandom", 0.25f), 0.0f, 0.95f);
-    cfg.speedBase = getFloatCI(p, "Speed", 90.0f);
-    cfg.speedRandom = getFloatCI(p, "speedRandom", 40.0f);
-    cfg.directionSpreadDeg = std::clamp(getFloatCI(p, "directionSpread", 35.0f), 0.0f, 180.0f);
     cfg.overallSpeedMultiplier = std::max(0.0f, 1.0f + mvarEval.evaluateScalar(
         iota::dsp::MVarEvaluator::makeKey(rid, "MeasureOverallSpeed"),
-        p.getMVar("MeasureOverallSpeed"),
+        pc.overallSpeedMVar,
         mctx));
-    if (findPropCI(p, "measurePhysicsTime")) {
+    if (pc.hasPhysTimeMVar) {
       cfg.physicsTimeFactor = std::clamp(
           mvarEval.evaluateScalar(iota::dsp::MVarEvaluator::makeKey(rid, "measurePhysicsTime"),
-                                  p.getMVar("measurePhysicsTime", iota::model::MVariableFloat::constant(1.0f)),
+                                  pc.physTimeMVar,
                                   mctx),
           0.0f, 30.0f);
     } else {
       cfg.physicsTimeFactor = 1.0f;
     }
 
-    cfg.emitterSizeZ = getFloatCI(p, "emitterSizeZ", 0.0f);
-    cfg.preRunSec = std::clamp(getFloatCI(p, "preRunSec", 0.0f), 0.0f, 10.0f);
-    cfg.mirrorX = getBoolCI(p, "mirrorX", false);
-    cfg.mirrorY = getBoolCI(p, "mirrorY", false);
-    cfg.perspectiveDepth = std::max(0.0f, getFloatCI(p, "perspectiveDepth", 0.0f));
-    cfg.perspectiveFov = std::clamp(getFloatCI(p, "perspectiveFov", 110.0f), 15.0f, 170.0f);
-
-    const auto* spawnArea = findPropCI(p, "SpawnArea");
-    const std::string spawnKind = spawnArea && std::get_if<std::string>(&spawnArea->value)
-                                      ? std::get<std::string>(spawnArea->value)
-                                      : std::string("Rectangle");
-    cfg.emitterType = particleEmitterTypeFromString(spawnKind);
-    auto spawnChildBool = [&](std::string_view k, bool def) -> bool {
-      if (spawnArea) {
-        if (const auto* c = spawnArea->findChild(k)) {
-          if (const auto* b = std::get_if<bool>(&c->value)) return *b;
-          if (const auto* iv = std::get_if<int64_t>(&c->value)) return *iv != 0;
-        }
-      }
-      return def;
-    };
-    auto spawnChildFloat = [&](std::string_view k, float def) -> float {
-      if (spawnArea) {
-        if (const auto* c = spawnArea->findChild(k)) {
-          if (const auto* dv = std::get_if<double>(&c->value)) return static_cast<float>(*dv);
-          if (const auto* iv = std::get_if<int64_t>(&c->value)) return static_cast<float>(*iv);
-        }
-      }
-      return def;
-    };
-    cfg.vectorRelativeToCenter = spawnChildBool("vectorRelativeToCenter", true);
-    cfg.useRandomVector = spawnChildBool("useRandomVectorInstead", false);
-    cfg.vectorAngleRad = spawnChildFloat("vectorAngle", 270.0f) * (kPi / 180.0f);
-    cfg.vectorAngleZ = spawnChildFloat("vectorAngleZ", 0.0f);
-
-    cfg.shapeType = particleShapeTypeFromString(getStringCI(p, "particleShape", "Sprite"));
-    cfg.feather = std::clamp(getFloatCI(p, "feather", 0.5f), 0.0f, 1.0f);
-    cfg.glowSize = std::clamp(getFloatCI(p, "glowSize", 3.0f), 1.0f, 6.0f);
-    cfg.glowOpacity = std::clamp(getFloatCI(p, "glowOpacity", 0.25f), 0.0f, 1.0f);
-    cfg.glowFeather = std::clamp(getFloatCI(p, "glowFeather", 1.0f), 0.0f, 1.0f);
-    cfg.particleScale = getFloatCI(p, "particleScale", 2.5f);
-    cfg.startSize = getFloatCI(p, "startSize", 1.0f);
-    cfg.fadeInSize = getFloatCI(p, "fadeInSize", 1.0f);
-    cfg.endSize = getFloatCI(p, "endSize", 0.2f);
-    cfg.sizeRandom = std::clamp(getFloatCI(p, "sizeRandom", 0.2f), 0.0f, 1.0f);
-    cfg.endSizeRandom = getFloatCI(p, "endSizeRandom", 0.0f);
-    cfg.endSizeZFactor = getFloatCI(p, "endSizeZFactor", 0.0f);
-    cfg.sizeAspectRatio = std::max(0.1f, getFloatCI(p, "sizeAspectRatio", 1.0f));
-    cfg.opacityRandom = std::clamp(getFloatCI(p, "opacityRandom", 0.0f), 0.0f, 1.0f);
-    cfg.fadeInAndOutTime = std::clamp(getFloatCI(p, "fadeInAndOutTime", 0.25f), 0.01f, 0.49f);
-    cfg.sizeOverLife = particleCurvePresetFromString(getStringCI(p, "sizeOverLife", "Linear"));
-    cfg.opacityOverLife = particleCurvePresetFromString(getStringCI(p, "opacityOverLife", "FadeInOut"));
-    cfg.baseTint = getColorArgbCI(p, "color", {255, 255, 255, 255});
-    cfg.colorFrom = getColorHslaCI(p, "ColorFrom", {0.55f, 0.8f, 0.65f, 0.85f});
-    cfg.colorMid = getColorHslaCI(p, "ColorMid", {0.70f, 0.9f, 0.65f, 0.90f});
-    cfg.colorTo = getColorHslaCI(p, "ColorTo", {0.85f, 0.9f, 0.55f, 0.0f});
-    cfg.useMidColor = getBoolCI(p, "useMidColor", false);
-    cfg.colorRandomHue = std::clamp(getFloatCI(p, "colorRandomHue", 0.0f), 0.0f, 1.0f);
-    cfg.trailLength = std::max(0.0f, getFloatCI(p, "trailLength", 0.0f));
-    cfg.velocityAngle = getBoolCI(p, "velocityAngle", true);
-    cfg.initialRotationRandom = getBoolCI(p, "initialRotationRandom", false);
-    cfg.spinSpeedDeg = getFloatCI(p, "spinSpeed", 0.0f);
-    cfg.spinRandomDeg = getFloatCI(p, "spinRandom", 0.0f);
-    cfg.orbitalSpinAmp = std::clamp(getFloatCI(p, "orbitalSpinAmp", 0.0f), 0.0f, 500.0f);
-    cfg.orbitalSpinFreq = std::clamp(getFloatCI(p, "orbitalSpinFreq", 0.5f), 0.0f, 20.0f);
-    cfg.orbitalSpinFadeIn = std::clamp(getFloatCI(p, "orbitalSpinFadeIn", 1.0f), 0.0f, 10.0f);
-
-    cfg.gravity = p.getVec2("gravity", {0.0f, 0.0f});
-    cfg.gravityZ = getFloatCI(p, "gravityZ", 0.0f);
-    cfg.wind = {getFloatCI(p, "windX", 0.0f), getFloatCI(p, "windY", 0.0f), getFloatCI(p, "windZ", 0.0f)};
-    cfg.airResistance = std::max(0.0f, getFloatCI(p, "airResistance", 0.0f));
-    cfg.sideSineWaveFreq = getFloatCI(p, "sideSineWaveFreq", 0.0f);
-    cfg.sideSineWaveFreqRandom = getFloatCI(p, "sideSineWaveFreqRandom", 0.0f);
-    cfg.sideSineWaveMag = getFloatCI(p, "sideSineWaveMag", 0.0f);
-    cfg.sideSineWaveMagRandom = getFloatCI(p, "sideSineWaveMagRandom", 0.0f);
-    cfg.forceField = particleForceFieldFromString(getStringCI(p, "ForceField", "None"));
-    cfg.forceFieldStrength = getFloatCI(p, "forceFieldStrength", 60.0f);
-    cfg.forceFieldRadius = std::max(20.0f, getFloatCI(p, "forceFieldRadius", 400.0f));
-    cfg.bounceEnabled = getBoolCI(p, "bounceEnabled", false);
-    cfg.bounceFloorY = getFloatCI(p, "bounceFloorY", 0.9f);
-    cfg.bounceRestitution = std::clamp(getFloatCI(p, "bounceRestitution", 0.6f), 0.0f, 1.0f);
-    cfg.bounceFriction = std::clamp(getFloatCI(p, "bounceFriction", 0.2f), 0.0f, 1.0f);
-
-    cfg.turbulenceAffectPos = getFloatCI(p, "turbulenceAffectPos", 0.0f);
-    cfg.turbulenceAffectSize = getFloatCI(p, "turbulenceAffectSize", 0.0f);
-    cfg.turbulenceAffectOpacity = getFloatCI(p, "turbulenceAffectOpacity", 0.0f);
-    cfg.turbulenceScale = getFloatCI(p, "turbulenceScale", 1.5f);
-    cfg.turbulenceEvolution = getFloatCI(p, "turbulenceEvolution", 0.6f);
-    cfg.turbulenceOctaves = std::clamp(getIntCI(p, "turbulenceOctaves", 2), 1, 3);
-    cfg.turbulenceFadeIn = std::max(0.0f, getFloatCI(p, "turbulenceFadeIn", 0.35f));
-
-    cfg.auxMode = particleAuxModeFromString(getStringCI(p, "auxEmitMode", "Off"));
-    cfg.auxParticlesPerSec = std::max(0.0f, getFloatCI(p, "auxParticlesPerSec", 12.0f));
-    cfg.auxBurstCount = std::clamp(getIntCI(p, "auxBurstCount", 6), 1, 32);
-    cfg.auxLifetime = std::clamp(getFloatCI(p, "auxLifetime", 0.6f), 0.05f, 10.0f);
-    cfg.auxSizeScale = std::max(0.05f, getFloatCI(p, "auxSizeScale", 0.45f));
-    cfg.auxVelocityScale = std::max(0.0f, getFloatCI(p, "auxVelocityScale", 0.08f));
-    cfg.auxColorFromMain = std::clamp(getFloatCI(p, "auxColorFromMain", 0.75f), 0.0f, 1.0f);
-    cfg.auxColor = getColorHslaCI(p, "auxColor", {0.12f, 0.95f, 0.65f, 0.80f});
-    cfg.auxOpacity = std::clamp(getFloatCI(p, "auxOpacity", 0.65f), 0.0f, 1.0f);
-
-    cfg.camera3DEnabled = getBoolCI(p, "camera3DEnabled", false);
-    cfg.cameraDistance = std::max(40.0f, getFloatCI(p, "cameraDistance", 420.0f));
-    cfg.cameraOrbitYawDeg = getFloatCI(p, "cameraOrbitYaw", 0.0f);
-    cfg.cameraOrbitPitchDeg = getFloatCI(p, "cameraOrbitPitch", 0.0f);
-    cfg.nearCameraFadeOutDistance = std::max(1.0f, getFloatCI(p, "nearCameraFadeOutDistance", 40.0f));
-    cfg.dofEnabled = getBoolCI(p, "dofEnabled", false);
-    cfg.dofFocusDist = std::max(25.0f, getFloatCI(p, "dofFocusDist", 420.0f));
-    cfg.dofAperture = std::clamp(getFloatCI(p, "dofAperture", 0.35f), 0.0f, 3.0f);
-    cfg.dofMaxBlur = std::clamp(getFloatCI(p, "dofMaxBlur", 0.85f), 0.0f, 1.0f);
-
     // Optional LayerMask GPU-to-64x64 sampling when emitterType == LayerMask
     std::span<const EmitterSamplePoint> layerSamplesSpan{};
     if (cfg.emitterType == ParticleEmitterType::LayerMask && emitterSampleRt) {
       auto& cachedSamples = cachedEmitterSamples[rid];
-      const std::string layerUri = getStringCI(p, "emitterLayer", "");
+      const std::string_view layerUri = pc.emitterLayer;
       const auto layerRef = parseCompositionRef(layerUri);
       const bool sampleCanvasBelow = layerUri.empty() ||
           (layerRef && (*layerRef <= 0 || *layerRef >= static_cast<int>(compTargets.size()) || *layerRef == compIdx));
@@ -2135,37 +2503,39 @@ struct SceneRenderer::Impl {
     }
 
     const ResolvedTexture sprite = (cfg.shapeType == ParticleShapeType::Sprite)
-                                       ? resolveTextureUri(project, getStringCI(p, "customImage", "internalres:particle_blur01"))
+                                       ? resolveTextureUri(project, pc.customImage)
                                        : ResolvedTexture{texWhite, 1, 1, true};
 
-    const auto blend = iota::core::blendModeFromString(getStringCI(p, "blendMode", "Add"));
+    const auto blend = pc.blend;
     const bool sortBackToFront =
         (blend == iota::core::BlendMode::Alpha || blend == iota::core::BlendMode::PreMulAlpha) &&
         (cfg.camera3DEnabled || cfg.perspectiveDepth > 0.0f);
 
-    ps.buildGeometry(cfg, rect, width, height, sprite.isFbo, sortBackToFront, scratchVerts, scratchIndices);
+    ps.buildInstances(cfg, rect, width, height, sortBackToFront, scratchInstances);
 
-    if (!scratchVerticesEmpty()) {
+    if (!scratchInstances.empty()) {
       const float premulRgb = (blend == iota::core::BlendMode::Add ||
                                blend == iota::core::BlendMode::Screen ||
                                blend == iota::core::BlendMode::PreMulAlpha)
                                   ? 1.0f
                                   : 0.0f;
+      const float flipV = (cfg.shapeType == ParticleShapeType::Sprite && sprite.isFbo) ? 1.0f : 0.0f;
       device->setBlendMode(blend);
-      device->useShader(shParticle);
-      device->setUniformMat4(shParticle, "u_projView", makeOrthoProjView(width, height));
+      device->useShader(shParticleInstanced);
+      device->setUniformMat4(shParticleInstanced, "u_projView", makeOrthoProjView(width, height));
+      device->setUniformFloat(shParticleInstanced, "u_flipV", flipV);
       device->bindTexture(0, sprite.tex);
-      device->setUniformInt(shParticle, "u_texture", 0);
-      device->setUniformInt(shParticle, "u_particleShape", static_cast<int>(cfg.shapeType));
-      device->setUniformFloat(shParticle, "u_feather", cfg.feather);
-      device->setUniformFloat(shParticle, "u_premulRgb", premulRgb);
-      device->setUniformFloat(shParticle, "u_hdrGain", evalElementHdrGain(el, mctx));
+      device->setUniformInt(shParticleInstanced, "u_texture", 0);
+      device->setUniformInt(shParticleInstanced, "u_particleShape", static_cast<int>(cfg.shapeType));
+      device->setUniformFloat(shParticleInstanced, "u_feather", cfg.feather);
+      device->setUniformFloat(shParticleInstanced, "u_premulRgb", premulRgb);
+      device->setUniformFloat(shParticleInstanced, "u_hdrGain", evalElementHdrGain(el, mctx));
       const float activeGlowSize =
           (cfg.shapeType == ParticleShapeType::GlowSphere && cfg.glowOpacity > 1e-4f) ? cfg.glowSize : 1.0f;
-      device->setUniformFloat(shParticle, "u_glowSize", activeGlowSize);
-      device->setUniformFloat(shParticle, "u_glowOpacity", cfg.glowOpacity);
-      device->setUniformFloat(shParticle, "u_glowFeather", cfg.glowFeather);
-      device->drawIndexed(iota::rhi::PrimitiveTopology::Triangles, scratchVerts, scratchIndices);
+      device->setUniformFloat(shParticleInstanced, "u_glowSize", activeGlowSize);
+      device->setUniformFloat(shParticleInstanced, "u_glowOpacity", cfg.glowOpacity);
+      device->setUniformFloat(shParticleInstanced, "u_glowFeather", cfg.glowFeather);
+      device->drawQuadInstanced(scratchInstances);
       if (stats) stats->drawCalls += 1;
     }
   }
@@ -3209,7 +3579,18 @@ bool SceneRenderer::initialize(iota::rhi::IRenderDevice* device, std::string* ou
   impl_->texBlack = device->createTexture2D({1, 1, blackPx, iota::rhi::TextureFilter::Nearest,
                                              iota::rhi::TextureWrap::ClampToEdge, false},
                                             outError);
-  impl_->initialized = (impl_->texWhite && impl_->texBlack);
+  bool barTexOk = true;
+  for (auto& tex : impl_->barHeightsTex) {
+    tex = device->createTexture2D({Impl::kBarTexWidth, Impl::kBarTexRows, nullptr,
+                                   iota::rhi::TextureFilter::Nearest,
+                                   iota::rhi::TextureWrap::ClampToEdge, false,
+                                   iota::rhi::PixelFormat::R32F},
+                                  outError);
+    if (!tex) {
+      barTexOk = false;
+    }
+  }
+  impl_->initialized = (impl_->texWhite && impl_->texBlack && barTexOk);
   return impl_->initialized;
 }
 
@@ -3273,6 +3654,12 @@ void SceneRenderer::shutdown() {
   }
   impl_->localTexCache.clear();
 
+  for (auto& tex : impl_->barHeightsTex) {
+    if (tex) {
+      impl_->device->destroyTexture(tex);
+      tex = {};
+    }
+  }
   if (impl_->texWhite) { impl_->device->destroyTexture(impl_->texWhite); impl_->texWhite = {}; }
   if (impl_->texBlack) { impl_->device->destroyTexture(impl_->texBlack); impl_->texBlack = {}; }
 
@@ -3283,7 +3670,8 @@ void SceneRenderer::shutdown() {
 
   for (auto* sh : {&impl_->shBuffer, &impl_->shFxLight, &impl_->shKawaseDown, &impl_->shKawaseUp,
                    &impl_->shGaussianSep, &impl_->shRadialBlur, &impl_->shRgbSplit,
-                   &impl_->shMotionBlur, &impl_->shTemporalBlur, &impl_->shParticle, &impl_->shShake, &impl_->shTwitch,
+                   &impl_->shMotionBlur, &impl_->shTemporalBlur, &impl_->shParticle,
+                   &impl_->shParticleInstanced, &impl_->shBarsGpu, &impl_->shShake, &impl_->shTwitch,
                    &impl_->shBloomPrefilter, &impl_->shBloomDown, &impl_->shBloomUp,
                    &impl_->shTonemap, &impl_->shFxaa}) {
     if (*sh) {
@@ -3302,6 +3690,10 @@ void SceneRenderer::resetSimulation() {
     a.reset();
   }
   impl_->analyzerCaches.clear();
+  impl_->audioProviderCfgCache.clear();
+  impl_->layoutStaticCache.clear();
+  impl_->barsStaticCache.clear();
+  impl_->particleStaticCache.clear();
   impl_->particleSystems.clear();
   impl_->cachedEmitterSamples.clear();
   impl_->motionBlurPrevTransforms.clear();
@@ -3345,6 +3737,8 @@ iota::rhi::RenderTargetHandle SceneRenderer::renderFrame(const iota::model::Proj
   }
   const auto frameCpuStart = std::chrono::steady_clock::now();
   impl_->device->beginFrame();
+  impl_->barTexRingIdx = (impl_->barTexRingIdx + 1) % 3;
+  impl_->barTexRowCursor = 0;
 
   const int compCount = static_cast<int>(project.compositions.size());
   const bool hdrEnabled = getBoolCI(project.compositions[0].props, "hdrPipeline", true);
@@ -3364,10 +3758,22 @@ iota::rhi::RenderTargetHandle SceneRenderer::renderFrame(const iota::model::Proj
   const double queryTime = timing.isExporting ? timing.playAccumTimeSec : audio.currentTimeSeconds();
   const bool dynamicEval = isPlaying || timing.isExporting;
 
-  for (const auto& comp : project.compositions) {
-    for (const auto& el : comp.elements) {
+  if (impl_->audioProviderCfgCache.size() >= 1024u) {
+    impl_->audioProviderCfgCache.clear();
+  }
+  for (int ci = 0; ci < compCount; ++ci) {
+    const auto& elems = project.compositions[static_cast<size_t>(ci)].elements;
+    for (int ei = 0; ei < static_cast<int>(elems.size()); ++ei) {
+      const auto& el = elems[static_cast<size_t>(ei)];
       if (el.type == iota::model::ElementType::AudioProvider) {
-        const auto cfg = iota::dsp::spectrumConfigFromElement(el);
+        const uint64_t aKey = makeElementCacheKey(ci, ei, el.runtimeId());
+        const uint64_t aHash = hashPropertyBag(el.props);
+        auto& ac = impl_->audioProviderCfgCache[aKey];
+        if (ac.propHash != aHash) {
+          ac.propHash = aHash;
+          ac.cfg = iota::dsp::spectrumConfigFromElement(el);
+        }
+        const auto& cfg = ac.cfg;
         const int reqSamples = (cfg.kind == iota::dsp::SampleProviderKind::Spectrum2)
                                    ? std::clamp((cfg.audioDurationMs * sampleRate) / 1000, 64, 32768)
                                    : std::clamp(1 << cfg.inputSizePow, 32, 32768);

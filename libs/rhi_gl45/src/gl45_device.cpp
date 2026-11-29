@@ -37,6 +37,7 @@ namespace {
 constexpr size_t kRingRegions = 3;
 constexpr size_t kVertsPerRegion = 200000;
 constexpr size_t kIndicesPerRegion = 600000;
+constexpr size_t kInstancesPerRegion = 100000;
 constexpr GLuint kInvalidGlId = std::numeric_limits<GLuint>::max();
 
 GLint toGlWrap(TextureWrap wrap) noexcept {
@@ -59,12 +60,20 @@ GLint toGlInternalFormat(PixelFormat fmt) noexcept {
   switch (fmt) {
     case PixelFormat::Rgba16F: return GL_RGBA16F;
     case PixelFormat::R11G11B10F: return GL_R11F_G11F_B10F;
+    case PixelFormat::R32F: return GL_R32F;
     case PixelFormat::Rgba8:
     default: return GL_RGBA8;
   }
 }
 
+GLenum toGlUploadFormat(PixelFormat fmt) noexcept {
+  return (fmt == PixelFormat::R32F) ? GL_RED : GL_RGBA;
+}
+
 GLenum toGlUploadPixelType(PixelFormat fmt, bool hasPixelData) noexcept {
+  if (fmt == PixelFormat::R32F) {
+    return GL_FLOAT;
+  }
   if (hasPixelData) {
     return GL_UNSIGNED_BYTE;
   }
@@ -127,7 +136,7 @@ struct Gl45RenderDevice::Impl {
   std::vector<SlotEntry<RenderTargetRecord>> renderTargets;
   std::vector<SlotEntry<ShaderRecord>> shaders;
 
-  // Triple-buffered persistent-mapped streaming geometry ring
+  // Triple-buffered persistent-mapped streaming geometry & instance rings
   GLuint streamVao = 0;
   GLuint streamVbo = 0;
   GLuint streamIbo = 0;
@@ -137,13 +146,25 @@ struct Gl45RenderDevice::Impl {
   size_t ringRegion = 0;
   size_t regionVertUsed = 0;
   size_t regionIdxUsed = 0;
+  size_t regionInstUsed = 0;
   bool ringWrittenInRegion = false;
   std::array<gl::GLsync, kRingRegions> regionFences{};
 
-  // Static fullscreen quad (zero upload)
+  // Static fullscreen quad (zero upload) & empty procedural VAO
   GLuint fsVao = 0;
   GLuint fsVbo = 0;
   GLuint fsIbo = 0;
+  GLuint procVao = 0;
+
+  // Instanced unit quad + persistent-mapped ring + overflow fallback
+  GLuint staticQuadVbo = 0;
+  GLuint staticQuadIbo = 0;
+  GLuint instVao = 0;
+  GLuint instStreamVbo = 0;
+  QuadInstance* mappedInstances = nullptr;
+  bool instRingReady = false;
+  GLuint instOverflowVao = 0;
+  GLuint instOverflowVbo = 0;
 
   // Overflow / fallback dynamic buffers (orphaned GL_STREAM_DRAW)
   GLuint overflowVao = 0;
@@ -242,6 +263,32 @@ struct Gl45RenderDevice::Impl {
                            reinterpret_cast<const void*>(offsetof(VertexPosColUv, u)));
   }
 
+  void configureInstancedQuadAttributes(GLuint instanceVbo) const noexcept {
+    gl.BindBuffer(GL_ARRAY_BUFFER, staticQuadVbo);
+    gl.EnableVertexAttribArray(0);
+    gl.VertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, static_cast<GLsizei>(4u * sizeof(float)), nullptr);
+    gl.VertexAttribDivisor(0, 0);
+    gl.EnableVertexAttribArray(1);
+    gl.VertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, static_cast<GLsizei>(4u * sizeof(float)),
+                           reinterpret_cast<const void*>(2u * sizeof(float)));
+    gl.VertexAttribDivisor(1, 0);
+    gl.BindBuffer(GL_ELEMENT_ARRAY_BUFFER, staticQuadIbo);
+
+    gl.BindBuffer(GL_ARRAY_BUFFER, instanceVbo);
+    gl.EnableVertexAttribArray(2);
+    gl.VertexAttribPointer(2, 4, GL_FLOAT, GL_FALSE, sizeof(QuadInstance),
+                           reinterpret_cast<const void*>(offsetof(QuadInstance, cx)));
+    gl.VertexAttribDivisor(2, 1);
+    gl.EnableVertexAttribArray(3);
+    gl.VertexAttribPointer(3, 3, GL_FLOAT, GL_FALSE, sizeof(QuadInstance),
+                           reinterpret_cast<const void*>(offsetof(QuadInstance, angle)));
+    gl.VertexAttribDivisor(3, 1);
+    gl.EnableVertexAttribArray(4);
+    gl.VertexAttribPointer(4, 4, GL_UNSIGNED_BYTE, GL_TRUE, sizeof(QuadInstance),
+                           reinterpret_cast<const void*>(offsetof(QuadInstance, abgr)));
+    gl.VertexAttribDivisor(4, 1);
+  }
+
   void waitRegionFence(size_t region) noexcept {
     gl::GLsync fence = regionFences[region];
     if (fence == nullptr) {
@@ -266,6 +313,7 @@ struct Gl45RenderDevice::Impl {
     ringRegion = (ringRegion + 1) % kRingRegions;
     regionVertUsed = 0;
     regionIdxUsed = 0;
+    regionInstUsed = 0;
     ringWrittenInRegion = false;
   }
 
@@ -404,6 +452,40 @@ bool Gl45RenderDevice::initialize(std::string* outError) {
   impl_->gl.BindBuffer(GL_ELEMENT_ARRAY_BUFFER, impl_->overflowIbo);
   impl_->configureVertexAttributes();
 
+  // 3b. Empty procedural VAO + instanced unit quad VAOs/VBOs
+  impl_->gl.GenVertexArrays(1, &impl_->procVao);
+
+  static constexpr float kUnitQuadVerts[16] = {
+      -1.0f, -1.0f, 0.0f, 0.0f,
+      +1.0f, -1.0f, 1.0f, 0.0f,
+      +1.0f, +1.0f, 1.0f, 1.0f,
+      -1.0f, +1.0f, 0.0f, 1.0f,
+  };
+  static constexpr uint32_t kUnitQuadIdx[6] = {0, 1, 2, 0, 2, 3};
+  impl_->gl.GenBuffers(1, &impl_->staticQuadVbo);
+  impl_->gl.GenBuffers(1, &impl_->staticQuadIbo);
+  impl_->gl.BindBuffer(GL_ARRAY_BUFFER, impl_->staticQuadVbo);
+  impl_->gl.BufferData(GL_ARRAY_BUFFER, sizeof(kUnitQuadVerts), kUnitQuadVerts, GL_STATIC_DRAW);
+  impl_->gl.BindBuffer(GL_ELEMENT_ARRAY_BUFFER, impl_->staticQuadIbo);
+  impl_->gl.BufferData(GL_ELEMENT_ARRAY_BUFFER, sizeof(kUnitQuadIdx), kUnitQuadIdx, GL_STATIC_DRAW);
+
+  const size_t totalInstBytes = kRingRegions * kInstancesPerRegion * sizeof(QuadInstance);
+  impl_->gl.GenVertexArrays(1, &impl_->instVao);
+  impl_->gl.GenBuffers(1, &impl_->instStreamVbo);
+  impl_->gl.BindVertexArray(impl_->instVao);
+  impl_->gl.BindBuffer(GL_ARRAY_BUFFER, impl_->instStreamVbo);
+  impl_->gl.BufferStorage(GL_ARRAY_BUFFER, static_cast<gl::GLsizeiptr>(totalInstBytes), nullptr, kPersistFlags);
+  impl_->mappedInstances = static_cast<QuadInstance*>(
+      impl_->gl.MapBufferRange(GL_ARRAY_BUFFER, 0, static_cast<gl::GLsizeiptr>(totalInstBytes), kPersistFlags));
+  impl_->configureInstancedQuadAttributes(impl_->instStreamVbo);
+  impl_->instRingReady = (impl_->mappedInstances != nullptr &&
+                          impl_->gl.DrawElementsInstancedBaseInstance != nullptr);
+
+  impl_->gl.GenVertexArrays(1, &impl_->instOverflowVao);
+  impl_->gl.GenBuffers(1, &impl_->instOverflowVbo);
+  impl_->gl.BindVertexArray(impl_->instOverflowVao);
+  impl_->configureInstancedQuadAttributes(impl_->instOverflowVbo);
+
   impl_->gl.BindVertexArray(0);
 
   // 4. Optional double-buffered GL_TIME_ELAPSED GPU timer queries
@@ -431,9 +513,7 @@ void Gl45RenderDevice::shutdown() {
       fence = nullptr;
     }
   }
-  impl_->mappedVerts = nullptr;
-  impl_->mappedIndices = nullptr;
-  impl_->persistentRingReady = false;
+  impl_->instRingReady = false;
 
   if (impl_->hasTimerQueries) {
     if (impl_->timerActive) {
@@ -490,10 +570,19 @@ void Gl45RenderDevice::shutdown() {
     impl_->gl.UnmapBuffer(GL_ELEMENT_ARRAY_BUFFER);
     impl_->mappedIndices = nullptr;
   }
+  if (impl_->instStreamVbo != 0 && impl_->mappedInstances != nullptr) {
+    impl_->gl.BindBuffer(GL_ARRAY_BUFFER, impl_->instStreamVbo);
+    impl_->gl.UnmapBuffer(GL_ARRAY_BUFFER);
+    impl_->mappedInstances = nullptr;
+  }
   impl_->persistentRingReady = false;
   deleteVaoBuf(impl_->streamVao, impl_->streamVbo, impl_->streamIbo);
   deleteVaoBuf(impl_->fsVao, impl_->fsVbo, impl_->fsIbo);
   deleteVaoBuf(impl_->overflowVao, impl_->overflowVbo, impl_->overflowIbo);
+  GLuint zeroBuf = 0;
+  deleteVaoBuf(impl_->procVao, zeroBuf, zeroBuf);
+  deleteVaoBuf(impl_->instVao, impl_->instStreamVbo, impl_->staticQuadIbo);
+  deleteVaoBuf(impl_->instOverflowVao, impl_->instOverflowVbo, impl_->staticQuadVbo);
 
   impl_->invalidateStateCache();
   impl_->ready = false;
@@ -562,10 +651,13 @@ TextureHandle Gl45RenderDevice::createTexture2D(const TextureDesc& desc, std::st
     impl_->cachedBoundTex[static_cast<size_t>(impl_->cachedActiveTexUnit)] = kInvalidGlId;
   }
 
-  const GLint minFilter = desc.generateMipmaps
-                              ? GL_LINEAR_MIPMAP_LINEAR
-                              : (desc.filter == TextureFilter::Nearest ? GL_NEAREST : GL_LINEAR);
-  const GLint magFilter = (desc.filter == TextureFilter::Nearest) ? GL_NEAREST : GL_LINEAR;
+  const bool isR32F = (desc.format == PixelFormat::R32F);
+  const GLint minFilter = isR32F
+                              ? GL_NEAREST
+                              : (desc.generateMipmaps
+                                     ? GL_LINEAR_MIPMAP_LINEAR
+                                     : (desc.filter == TextureFilter::Nearest ? GL_NEAREST : GL_LINEAR));
+  const GLint magFilter = (isR32F || desc.filter == TextureFilter::Nearest) ? GL_NEAREST : GL_LINEAR;
   const GLint wrap = toGlWrap(desc.wrap);
 
   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, minFilter);
@@ -575,6 +667,7 @@ TextureHandle Gl45RenderDevice::createTexture2D(const TextureDesc& desc, std::st
   glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
 
   const GLint internalFormat = toGlInternalFormat(desc.format);
+  const GLenum uploadFormat = toGlUploadFormat(desc.format);
   const GLenum pixelType = toGlUploadPixelType(desc.format, desc.rgbaPixels != nullptr);
   glTexImage2D(GL_TEXTURE_2D,
                0,
@@ -582,7 +675,7 @@ TextureHandle Gl45RenderDevice::createTexture2D(const TextureDesc& desc, std::st
                desc.width,
                desc.height,
                0,
-               GL_RGBA,
+               uploadFormat,
                pixelType,
                desc.rgbaPixels);
 
@@ -633,6 +726,26 @@ void Gl45RenderDevice::updateTexture2DRegion(TextureHandle tex,
   }
   glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
   glTexSubImage2D(GL_TEXTURE_2D, 0, x, y, width, height, GL_RGBA, GL_UNSIGNED_BYTE, rgbaPixels);
+  glBindTexture(GL_TEXTURE_2D, 0);
+}
+
+void Gl45RenderDevice::updateTexture2DR32F(TextureHandle tex,
+                                           int x,
+                                           int y,
+                                           int width,
+                                           int height,
+                                           const float* data) {
+  auto* rec = Impl::findSlot(impl_->textures, tex.id);
+  if (!rec || rec->format != PixelFormat::R32F || !data || width <= 0 || height <= 0 ||
+      x < 0 || y < 0 || x + width > rec->width || y + height > rec->height) {
+    return;
+  }
+  glBindTexture(GL_TEXTURE_2D, rec->glId);
+  if (impl_->cachedActiveTexUnit >= 0 && impl_->cachedActiveTexUnit < 16) {
+    impl_->cachedBoundTex[static_cast<size_t>(impl_->cachedActiveTexUnit)] = kInvalidGlId;
+  }
+  glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+  glTexSubImage2D(GL_TEXTURE_2D, 0, x, y, width, height, GL_RED, GL_FLOAT, data);
   glBindTexture(GL_TEXTURE_2D, 0);
 }
 
@@ -1090,6 +1203,51 @@ void Gl45RenderDevice::drawVertices(PrimitiveTopology topology,
 
   impl_->bindVaoCached(impl_->streamVao);
   glDrawArrays(toGlTopology(topology), static_cast<GLint>(baseVertex), static_cast<GLsizei>(vertices.size()));
+}
+
+void Gl45RenderDevice::drawProcedural(PrimitiveTopology topology, uint32_t vertexCount) {
+  if (!impl_->ready || vertexCount == 0 || impl_->procVao == 0) {
+    return;
+  }
+  impl_->bindVaoCached(impl_->procVao);
+  glDrawArrays(toGlTopology(topology), 0, static_cast<GLsizei>(vertexCount));
+}
+
+void Gl45RenderDevice::drawQuadInstanced(std::span<const QuadInstance> instances) {
+  if (!impl_->ready || instances.empty()) {
+    return;
+  }
+  if (!impl_->instRingReady || instances.size() > kInstancesPerRegion) {
+    const size_t bytes = instances.size() * sizeof(QuadInstance);
+    impl_->bindVaoCached(impl_->instOverflowVao);
+    impl_->gl.BindBuffer(GL_ARRAY_BUFFER, impl_->instOverflowVbo);
+    impl_->gl.BufferData(GL_ARRAY_BUFFER, static_cast<gl::GLsizeiptr>(bytes), nullptr, GL_STREAM_DRAW);
+    impl_->gl.BufferSubData(GL_ARRAY_BUFFER, 0, static_cast<gl::GLsizeiptr>(bytes), instances.data());
+    impl_->gl.DrawElementsInstanced(
+        GL_TRIANGLES, 6, GL_UNSIGNED_INT, nullptr, static_cast<GLsizei>(instances.size()));
+    return;
+  }
+
+  if (impl_->regionInstUsed + instances.size() > kInstancesPerRegion) {
+    impl_->signalAndAdvanceRegion();
+  }
+  impl_->waitRegionFence(impl_->ringRegion);
+
+  const size_t baseInst = impl_->ringRegion * kInstancesPerRegion + impl_->regionInstUsed;
+  std::memcpy(impl_->mappedInstances + baseInst,
+              instances.data(),
+              instances.size() * sizeof(QuadInstance));
+  impl_->regionInstUsed += instances.size();
+  impl_->ringWrittenInRegion = true;
+
+  impl_->bindVaoCached(impl_->instVao);
+  impl_->gl.DrawElementsInstancedBaseInstance(
+      GL_TRIANGLES,
+      6,
+      GL_UNSIGNED_INT,
+      nullptr,
+      static_cast<GLsizei>(instances.size()),
+      static_cast<GLuint>(baseInst));
 }
 
 void Gl45RenderDevice::drawFullscreenQuad() {

@@ -1405,16 +1405,11 @@ void ParticleSystem::stepSubstep(const ParticleSimConfig& cfg,
   }
 }
 
-void ParticleSystem::buildGeometry(const ParticleSimConfig& cfg,
-                                   const iota::core::RectF& emitterRect,
-                                   int viewW,
-                                   int viewH,
-                                   bool spriteIsFbo,
-                                   bool sortBackToFront,
-                                   std::vector<iota::rhi::VertexPosColUv>& outVerts,
-                                   std::vector<uint32_t>& outIndices) const {
-  outVerts.clear();
-  outIndices.clear();
+void ParticleSystem::collectDrawItems(const ParticleSimConfig& cfg,
+                                      int viewW,
+                                      int viewH,
+                                      bool sortBackToFront) const {
+  scratchDrawItems_.clear();
   if (particles_.empty() || viewW <= 0 || viewH <= 0) {
     return;
   }
@@ -1439,12 +1434,7 @@ void ParticleSystem::buildGeometry(const ParticleSimConfig& cfg,
   const bool use3DProj = cfg.camera3DEnabled || cfg.perspectiveDepth > 0.0f;
   const float nearFade = std::max(1.0f, cfg.nearCameraFadeOutDistance);
 
-  const bool isPureSprite = (cfg.shapeType == ParticleShapeType::Sprite);
-  const float vTop = (isPureSprite && spriteIsFbo) ? 1.0f : 0.0f;
-  const float vBot = (isPureSprite && spriteIsFbo) ? 0.0f : 1.0f;
-
   const size_t totalPts = particles_.size();
-  scratchDrawItems_.clear();
   scratchDrawItems_.reserve(totalPts);
   auto& items = scratchDrawItems_;
 
@@ -1608,6 +1598,28 @@ void ParticleSystem::buildGeometry(const ParticleSimConfig& cfg,
       return a.camZ > b.camZ;
     });
   }
+}
+
+void ParticleSystem::buildGeometry(const ParticleSimConfig& cfg,
+                                   const iota::core::RectF& emitterRect,
+                                   int viewW,
+                                   int viewH,
+                                   bool spriteIsFbo,
+                                   bool sortBackToFront,
+                                   std::vector<iota::rhi::VertexPosColUv>& outVerts,
+                                   std::vector<uint32_t>& outIndices) const {
+  outVerts.clear();
+  outIndices.clear();
+  collectDrawItems(cfg, viewW, viewH, sortBackToFront);
+  if (scratchDrawItems_.empty()) {
+    return;
+  }
+
+  const float aspect = std::max(0.1f, cfg.sizeAspectRatio);
+  const bool isPureSprite = (cfg.shapeType == ParticleShapeType::Sprite);
+  const float vTop = (isPureSprite && spriteIsFbo) ? 1.0f : 0.0f;
+  const float vBot = (isPureSprite && spriteIsFbo) ? 0.0f : 1.0f;
+  const auto& items = scratchDrawItems_;
 
   auto emitItemQuad = [&](float cxPos, float cyPos, const DrawItem& it) {
     float qx = cxPos;
@@ -1660,6 +1672,47 @@ void ParticleSystem::buildGeometry(const ParticleSimConfig& cfg,
       DrawItem mxy = it;
       mxy.angle = it.angle + kPi;
       emitItemQuad(mirrorSumX - it.sx, mirrorSumY - it.sy, mxy);
+    }
+  }
+}
+
+void ParticleSystem::buildInstances(const ParticleSimConfig& cfg,
+                                    const iota::core::RectF& emitterRect,
+                                    int viewW,
+                                    int viewH,
+                                    bool sortBackToFront,
+                                    std::vector<iota::rhi::QuadInstance>& outInstances) const {
+  outInstances.clear();
+  collectDrawItems(cfg, viewW, viewH, sortBackToFront);
+  if (scratchDrawItems_.empty()) {
+    return;
+  }
+
+  const float aspect = std::max(0.1f, cfg.sizeAspectRatio);
+  const auto& items = scratchDrawItems_;
+  const size_t mult = (cfg.mirrorX ? 2u : 1u) * (cfg.mirrorY ? 2u : 1u);
+  outInstances.reserve(items.size() * mult);
+
+  const float mirrorSumX = emitterRect.left + emitterRect.right;
+  const float mirrorSumY = emitterRect.top + emitterRect.bottom;
+
+  auto emitInst = [&](float cxPos, float cyPos, float ang, const DrawItem& it, float extraHalf) {
+    outInstances.push_back(iota::rhi::QuadInstance{
+        cxPos, cyPos, it.halfW, it.halfH, ang, it.coc, extraHalf, it.abgr});
+  };
+
+  for (const auto& it : items) {
+    const float extraHalfRaw = (cfg.trailLength > 0.001f) ? (it.halfW - it.halfH / aspect) : 0.0f;
+    const float extraHalf = (extraHalfRaw > 0.5f) ? extraHalfRaw : 0.0f;
+    emitInst(it.sx, it.sy, it.angle, it, extraHalf);
+    if (cfg.mirrorX) {
+      emitInst(mirrorSumX - it.sx, it.sy, kPi - it.angle, it, extraHalf);
+    }
+    if (cfg.mirrorY) {
+      emitInst(it.sx, mirrorSumY - it.sy, -it.angle, it, extraHalf);
+    }
+    if (cfg.mirrorX && cfg.mirrorY) {
+      emitInst(mirrorSumX - it.sx, mirrorSumY - it.sy, it.angle + kPi, it, extraHalf);
     }
   }
 }

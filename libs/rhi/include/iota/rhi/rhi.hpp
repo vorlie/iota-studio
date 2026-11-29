@@ -54,6 +54,18 @@ struct VertexPosColUv {
   float v = 0.0f;
 };
 
+struct QuadInstance {
+  float cx = 0.0f;
+  float cy = 0.0f;
+  float halfW = 1.0f;
+  float halfH = 1.0f;
+  float angle = 0.0f;
+  float coc = 0.0f;
+  float extraHalf = 0.0f;
+  uint32_t abgr = 0xFFFFFFFFu;
+};
+static_assert(sizeof(QuadInstance) == 32);
+
 enum class TextureFilter {
   Linear = 0,
   Nearest = 1,
@@ -63,6 +75,7 @@ enum class PixelFormat {
   Rgba8 = 0,
   Rgba16F = 1,
   R11G11B10F = 2,
+  R32F = 3,
 };
 
 enum class TextureWrap {
@@ -105,6 +118,12 @@ class IRenderDevice {
                                      int width,
                                      int height,
                                      const uint8_t* rgbaPixels) = 0;
+  virtual void updateTexture2DR32F(TextureHandle tex,
+                                    int x,
+                                    int y,
+                                    int width,
+                                    int height,
+                                    const float* data) = 0;
   virtual void destroyTexture(TextureHandle tex) = 0;
   virtual bool textureSize(TextureHandle tex, int& outW, int& outH) const = 0;
   [[nodiscard]] virtual uint64_t nativeTextureId(TextureHandle tex) const noexcept = 0;
@@ -145,6 +164,8 @@ class IRenderDevice {
                            std::span<const uint32_t> indices) = 0;
   virtual void drawVertices(PrimitiveTopology topology,
                             std::span<const VertexPosColUv> vertices) = 0;
+  virtual void drawProcedural(PrimitiveTopology topology, uint32_t vertexCount) = 0;
+  virtual void drawQuadInstanced(std::span<const QuadInstance> instances) = 0;
   virtual void drawFullscreenQuad() {
     static constexpr VertexPosColUv kClipQuad[4] = {
         {-1.0f, -1.0f, 0.0f, 0xFFFFFFFFu, 0.0f, 0.0f},

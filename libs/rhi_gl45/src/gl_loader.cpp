@@ -99,6 +99,8 @@ bool loadGlProcs(GlProcs& p, std::string* outError) {
       loadFn(p.MapBufferRange, "glMapBufferRange", outError) &&
       loadFn(p.UnmapBuffer, "glUnmapBuffer", outError) &&
       loadFn(p.DrawElementsBaseVertex, "glDrawElementsBaseVertex", outError) &&
+      loadFn(p.VertexAttribDivisor, "glVertexAttribDivisor", outError) &&
+      loadFn(p.DrawElementsInstanced, "glDrawElementsInstanced", outError) &&
       loadFn(p.FenceSync, "glFenceSync", outError) &&
       loadFn(p.ClientWaitSync, "glClientWaitSync", outError) &&
       loadFn(p.DeleteSync, "glDeleteSync", outError) &&
@@ -115,6 +117,7 @@ bool loadGlProcs(GlProcs& p, std::string* outError) {
       loadFn(p.BlendEquation, "glBlendEquation", outError);
 
   if (coreOk) {
+    loadOptionalFn(p.DrawElementsInstancedBaseInstance, "glDrawElementsInstancedBaseInstance");
     loadOptionalFn(p.GenQueries, "glGenQueries");
     loadOptionalFn(p.DeleteQueries, "glDeleteQueries");
     loadOptionalFn(p.BeginQuery, "glBeginQuery");

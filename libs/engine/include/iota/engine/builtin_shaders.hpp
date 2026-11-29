@@ -1121,4 +1121,211 @@ void main() {
 }
 )glsl";
 
+// Procedural GPU vertex shader for Bars element (paired with kBufferFrag).
+inline constexpr const char* kBarsGpuVert = R"glsl(#version 450 core
+uniform mat4 u_projView;
+uniform sampler2D u_barHeightsTex;
+uniform int u_barCount;
+uniform int u_barTexRow;
+uniform int u_curveMode;      // 0=None, 1=Linear, 2=CatmullRom, 3=CubicBSpline
+uniform int u_curveSubs;      // 1..8
+uniform int u_closedCurve;    // 0/1
+uniform int u_closedShape;    // 0/1
+uniform int u_renderCount;    // subdivided bar count
+uniform int u_shapeKind;      // 0=Circle, 1=HorizontalLine
+uniform vec4 u_rectCenterSize; // (cx, cy, rectW, rectH)
+uniform float u_circleRad;
+uniform float u_circleGap;
+uniform int u_segKind;        // 0=Line, 1=Bars, 2=RoundBars, 3=SharpBars
+uniform float u_heightMul;
+uniform float u_fixedH;
+uniform int u_hasFixed;       // 0/1
+uniform int u_mirror;         // 0/1
+uniform int u_flipEveryOther; // 0/1
+uniform float u_halfWidth;
+uniform vec4 u_colorFrom;
+uniform vec4 u_colorTo;
+uniform float u_colorOffset;
+uniform int u_premulAlpha;    // 0/1
+
+out vec4 v_color;
+out vec2 v_uv;
+
+const float kBarsPi = 3.14159265358979323846;
+const float kBarsTwoPi = 6.28318530717958647692;
+
+float sampleRawBar(int idx) {
+  int n = max(u_barCount, 1);
+  int clamped = (u_closedCurve != 0)
+      ? (((idx % n) + n) % n)
+      : clamp(idx, 0, n - 1);
+  return texelFetch(u_barHeightsTex, ivec2(clamped, u_barTexRow), 0).r;
+}
+
+float sampleBarHeight(int b) {
+  if (u_curveMode == 0 || u_curveSubs <= 1) {
+    return sampleRawBar(b);
+  }
+  int subs = max(u_curveSubs, 1);
+  int i = b / subs;
+  int s = b - i * subs;
+  float t = float(s) / float(subs);
+
+  if (u_curveMode == 1) {
+    float p1 = sampleRawBar(i);
+    float p2 = sampleRawBar(i + 1);
+    return mix(p1, p2, t);
+  }
+
+  float p0 = sampleRawBar(i - 1);
+  float p1 = sampleRawBar(i);
+  float p2 = sampleRawBar(i + 1);
+  float p3 = sampleRawBar(i + 2);
+  float t2 = t * t;
+  float t3 = t2 * t;
+
+  if (u_curveMode == 2) {
+    float w0 = 0.5 * (-t + 2.0 * t2 - t3);
+    float w1 = 0.5 * (2.0 - 5.0 * t2 + 3.0 * t3);
+    float w2 = 0.5 * (t + 4.0 * t2 - 3.0 * t3);
+    float w3 = 0.5 * (-t2 + t3);
+    return p0 * w0 + p1 * w1 + p2 * w2 + p3 * w3;
+  }
+
+  float omt = 1.0 - t;
+  float inv6 = 1.0 / 6.0;
+  float w0 = (omt * omt * omt) * inv6;
+  float w1 = (3.0 * t3 - 6.0 * t2 + 4.0) * inv6;
+  float w2 = (-3.0 * t3 + 3.0 * t2 + 3.0 * t + 1.0) * inv6;
+  float w3 = t3 * inv6;
+  return p0 * w0 + p1 * w1 + p2 * w2 + p3 * w3;
+}
+
+void evalBarShapePoint(int b, out vec2 pt, out vec2 norm) {
+  if (u_shapeKind == 1) {
+    float t = (u_renderCount > 1) ? (float(b) / float(u_renderCount - 1)) : 0.5;
+    pt = vec2(u_rectCenterSize.x - 0.5 * u_rectCenterSize.z + t * u_rectCenterSize.z,
+              u_rectCenterSize.y);
+    norm = vec2(0.0, -1.0);
+    return;
+  }
+  float startAngle = -0.5 * kBarsPi + u_circleGap * kBarsPi;
+  float sweep = (1.0 - u_circleGap) * kBarsTwoPi;
+  float invDenom = (u_renderCount > 1 && u_circleGap > 1e-4)
+      ? (1.0 / float(u_renderCount - 1))
+      : (1.0 / float(max(u_renderCount, 1)));
+  float ang = startAngle + (float(b) * invDenom) * sweep;
+  norm = vec2(cos(ang), sin(ang));
+  pt = u_rectCenterSize.xy + norm * u_circleRad;
+}
+
+void main() {
+  int b = 0;
+  vec2 pos = vec2(0.0);
+
+  if (u_segKind == 0) {
+    int iRaw = gl_VertexID / 2;
+    int side = gl_VertexID - iRaw * 2;
+    b = (u_closedShape != 0 && iRaw >= u_renderCount) ? 0 : iRaw;
+
+    vec2 pt;
+    vec2 norm;
+    evalBarShapePoint(b, pt, norm);
+
+    float h = sampleBarHeight(b) * u_heightMul;
+    if (u_flipEveryOther != 0 && (b - (b / 2) * 2) != 0) {
+      h = -h;
+    }
+    float hTarget = (side == 0)
+        ? ((u_hasFixed != 0) ? h : ((u_mirror != 0) ? -h : 0.0))
+        : ((u_hasFixed != 0) ? (h + u_fixedH) : h);
+    pos = pt + norm * hTarget;
+  } else if (u_segKind == 3) {
+    b = gl_VertexID / 3;
+    int v = gl_VertexID - b * 3;
+
+    vec2 pt;
+    vec2 norm;
+    evalBarShapePoint(b, pt, norm);
+
+    float rawH = sampleBarHeight(b) * u_heightMul;
+    float hIn = (u_hasFixed != 0) ? rawH : ((u_mirror != 0) ? -rawH : 0.0);
+    float hOut = (u_hasFixed != 0) ? (rawH + u_fixedH) : rawH;
+    vec2 tanVec = vec2(-norm.y, norm.x) * u_halfWidth;
+
+    if (v == 0) {
+      pos = pt + norm * hIn - tanVec;
+    } else if (v == 1) {
+      pos = pt + norm * hIn + tanVec;
+    } else {
+      pos = pt + norm * hOut;
+    }
+  } else {
+    b = gl_VertexID / 6;
+    int triV = gl_VertexID - b * 6;
+    int q = (triV == 0 || triV == 3) ? 0 : ((triV == 1) ? 1 : ((triV == 2 || triV == 4) ? 2 : 3));
+
+    vec2 pt;
+    vec2 norm;
+    evalBarShapePoint(b, pt, norm);
+
+    float rawH = sampleBarHeight(b) * u_heightMul;
+    float hIn = (u_hasFixed != 0) ? rawH : ((u_mirror != 0) ? -rawH : 0.0);
+    float hOut = (u_hasFixed != 0) ? (rawH + u_fixedH) : rawH;
+    vec2 tanVec = vec2(-norm.y, norm.x) * u_halfWidth;
+    float tipScale = (u_segKind == 2) ? 0.65 : 1.0;
+
+    if (q == 0) {
+      pos = pt + norm * hIn - tanVec;
+    } else if (q == 1) {
+      pos = pt + norm * hIn + tanVec;
+    } else if (q == 2) {
+      pos = pt + norm * hOut + tanVec * tipScale;
+    } else {
+      pos = pt + norm * hOut - tanVec * tipScale;
+    }
+  }
+
+  float val = float(b) / float(max(1, u_renderCount - 1)) + u_colorOffset;
+  float frac = val - floor(val);
+  vec4 col = mix(u_colorFrom, u_colorTo, frac);
+  if (u_premulAlpha != 0) {
+    col.rgb *= col.a;
+  }
+  v_color = col;
+  v_uv = vec2(0.5, 0.5);
+  gl_Position = u_projView * vec4(pos, 0.0, 1.0);
+}
+)glsl";
+
+// Instanced particle vertex shader (paired with kParticleFrag).
+inline constexpr const char* kParticleInstancedVert = R"glsl(#version 450 core
+layout(location = 0) in vec2 a_corner;
+layout(location = 1) in vec2 a_uvCorner;
+layout(location = 2) in vec4 i_posSize;     // (cx, cy, halfW, halfH)
+layout(location = 3) in vec3 i_angCocExtra; // (angle, coc, extraHalf)
+layout(location = 4) in vec4 i_color;
+
+uniform mat4 u_projView;
+uniform float u_flipV;
+
+out vec4 v_color;
+out vec2 v_uv;
+out float v_softness;
+
+void main() {
+  float ca = cos(i_angCocExtra.x);
+  float sa = sin(i_angCocExtra.x);
+  vec2 q = i_posSize.xy - vec2(ca, sa) * i_angCocExtra.z;
+  vec2 rx = vec2(ca, sa) * i_posSize.z;
+  vec2 ux = vec2(-sa, ca) * i_posSize.w;
+  vec2 pos = q + rx * a_corner.x + ux * a_corner.y;
+
+  v_color = i_color;
+  v_uv = vec2(a_uvCorner.x, mix(a_uvCorner.y, 1.0 - a_uvCorner.y, u_flipV));
+  v_softness = clamp(i_angCocExtra.y, 0.0, 1.0);
+  gl_Position = u_projView * vec4(pos, 0.0, 1.0);
+}
+)glsl";
+
 }  // namespace iota::engine::shaders

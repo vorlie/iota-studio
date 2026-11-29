@@ -47,6 +47,12 @@ class WebGl2RenderDevice final : public IRenderDevice {
                              int width,
                              int height,
                              const uint8_t* rgbaPixels) override;
+  void updateTexture2DR32F(TextureHandle tex,
+                            int x,
+                            int y,
+                            int width,
+                            int height,
+                            const float* data) override;
   void destroyTexture(TextureHandle tex) override;
   bool textureSize(TextureHandle tex, int& outW, int& outH) const override;
   [[nodiscard]] uint64_t nativeTextureId(TextureHandle tex) const noexcept override;
@@ -87,6 +93,8 @@ class WebGl2RenderDevice final : public IRenderDevice {
                    std::span<const uint32_t> indices) override;
   void drawVertices(PrimitiveTopology topology,
                     std::span<const VertexPosColUv> vertices) override;
+  void drawProcedural(PrimitiveTopology topology, uint32_t vertexCount) override;
+  void drawQuadInstanced(std::span<const QuadInstance> instances) override;
   void drawFullscreenQuad() override;
 
   bool readRenderTargetRgba(RenderTargetHandle rt,

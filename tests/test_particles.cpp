@@ -504,3 +504,65 @@ TEST_CASE("ParticleSystem SoA + ThreadPool + AVX2 curl noise is bit-identical to
   }
   CHECK(sizeOnlyAvxPool.activeCount() == sizeOnlySerial.activeCount());
 }
+
+TEST_CASE("ParticleSystem::buildInstances matches buildGeometry quads across trails, mirrors, and depth sorting") {
+  using namespace iota::engine;
+
+  const iota::core::RectF emitterRect{120.0f, 90.0f, 520.0f, 390.0f};
+  constexpr int kW = 640;
+  constexpr int kH = 480;
+
+  ParticleSimConfig cfg;
+  cfg.emitterType = ParticleEmitterType::Box3D;
+  cfg.emitterSizeZ = 180.0f;
+  cfg.maxParticles = 200;
+  cfg.particlesPerSec = 500.0f;
+  cfg.preRunSec = 0.4f;
+  cfg.lifetime = 1.6f;
+  cfg.speedBase = 160.0f;
+  cfg.trailLength = 0.65f;
+  cfg.sizeAspectRatio = 0.55f;
+  cfg.mirrorX = true;
+  cfg.mirrorY = true;
+  cfg.camera3DEnabled = true;
+  cfg.dofEnabled = true;
+  cfg.colorFrom = {0.2f, 0.9f, 0.6f, 0.9f};
+  cfg.colorTo = {0.8f, 0.9f, 0.6f, 0.2f};
+
+  ParticleSystem sys;
+  for (int f = 0; f < 12; ++f) {
+    sys.step(cfg, emitterRect, kW, kH, 1.0f / 60.0f);
+  }
+
+  std::vector<iota::rhi::VertexPosColUv> verts;
+  std::vector<uint32_t> indices;
+  std::vector<iota::rhi::QuadInstance> instances;
+  sys.buildGeometry(cfg, emitterRect, kW, kH, false, true, verts, indices);
+  sys.buildInstances(cfg, emitterRect, kW, kH, true, instances);
+
+  REQUIRE(!instances.empty());
+  REQUIRE(verts.size() == instances.size() * 4u);
+  REQUIRE(indices.size() == instances.size() * 6u);
+
+  constexpr float kCorners[4][2] = {{-1.0f, -1.0f}, {1.0f, -1.0f}, {1.0f, 1.0f}, {-1.0f, 1.0f}};
+  for (size_t q = 0; q < instances.size(); ++q) {
+    const auto& inst = instances[q];
+    const float ca = std::cos(inst.angle);
+    const float sa = std::sin(inst.angle);
+    const float qx = inst.cx - ca * inst.extraHalf;
+    const float qy = inst.cy - sa * inst.extraHalf;
+    const float rx = ca * inst.halfW;
+    const float ry = sa * inst.halfW;
+    const float ux = -sa * inst.halfH;
+    const float uy = ca * inst.halfH;
+    for (int c = 0; c < 4; ++c) {
+      const auto& v = verts[q * 4u + static_cast<size_t>(c)];
+      const float px = qx + rx * kCorners[c][0] + ux * kCorners[c][1];
+      const float py = qy + ry * kCorners[c][0] + uy * kCorners[c][1];
+      CHECK(px == doctest::Approx(v.x).epsilon(1e-3f));
+      CHECK(py == doctest::Approx(v.y).epsilon(1e-3f));
+      CHECK(inst.coc == doctest::Approx(v.z).epsilon(1e-5f));
+      CHECK(inst.abgr == v.abgr);
+    }
+  }
+}
