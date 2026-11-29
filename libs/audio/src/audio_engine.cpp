@@ -67,6 +67,7 @@ struct AudioEngine::Impl {
 
   std::atomic<uint64_t> cursorFrames{0};
   std::atomic<uint64_t> totalFrames{0};
+  std::atomic<uint64_t> trackRevision{0};
   std::atomic<bool> playing{false};
   std::atomic<float> volume{0.9f};
 
@@ -211,6 +212,7 @@ bool AudioEngine::loadTrack(AudioTrackData track, std::string* /*outError*/) {
     std::lock_guard<std::mutex> lock(impl_->trackMutex);
     impl_->track = std::move(track);
     impl_->hasTrackData = true;
+    impl_->trackRevision.fetch_add(1, std::memory_order_release);
     sampleRate = impl_->track.sampleRate;
     impl_->totalFrames.store(impl_->track.monoPcm.size(), std::memory_order_release);
     impl_->cursorFrames.store(0, std::memory_order_release);
@@ -228,6 +230,7 @@ void AudioEngine::unload() {
   std::lock_guard<std::mutex> lock(impl_->trackMutex);
   impl_->track = AudioTrackData{};
   impl_->hasTrackData = false;
+  impl_->trackRevision.fetch_add(1, std::memory_order_release);
   impl_->totalFrames.store(0, std::memory_order_release);
   impl_->cursorFrames.store(0, std::memory_order_release);
   impl_->lastBlockStartFrames = 0;
@@ -349,6 +352,10 @@ double AudioEngine::durationSeconds() const noexcept {
 int AudioEngine::sampleRate() const noexcept {
   std::lock_guard<std::mutex> lock(impl_->trackMutex);
   return impl_->hasTrackData ? impl_->track.sampleRate : 44100;
+}
+
+uint64_t AudioEngine::trackRevision() const noexcept {
+  return impl_->trackRevision.load(std::memory_order_acquire);
 }
 
 std::string AudioEngine::currentTitle() const {

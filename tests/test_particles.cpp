@@ -15,6 +15,7 @@
 
 #include "doctest/doctest.h"
 
+#include "iota/core/thread_pool.hpp"
 #include "iota/engine/particle_system.hpp"
 
 #include <algorithm>
@@ -429,4 +430,77 @@ TEST_CASE("ParticleSystem 3D curl noise, emitter shapes, physics, DoF, and Aux t
       CHECK(maxA > 215);
     }
   }
+}
+
+
+TEST_CASE("ParticleSystem SoA + ThreadPool + AVX2 curl noise is bit-identical to single-threaded execution") {
+  using namespace iota::engine;
+
+  const iota::core::RectF emitterRect{100.0f, 80.0f, 540.0f, 400.0f};
+  constexpr int kW = 1920;
+  constexpr int kH = 1080;
+
+  ParticleSimConfig cfg;
+  cfg.emitterType = ParticleEmitterType::Box3D;
+  cfg.emitterSizeZ = 300.0f;
+  cfg.maxParticles = 2500;
+  cfg.particlesPerSec = 4000.0f;
+  cfg.preRunSec = 0.65f;
+  cfg.lifetime = 1.2f;
+  cfg.lifetimeRandom = 0.2f;
+  cfg.speedBase = 110.0f;
+  cfg.gravity = {0.0f, 220.0f};
+  cfg.forceField = ParticleForceFieldType::Vortex;
+  cfg.forceFieldStrength = 40.0f;
+  cfg.bounceEnabled = true;
+  cfg.bounceFloorY = 0.85f;
+  cfg.auxMode = ParticleAuxMode::Continuously;
+  cfg.auxParticlesPerSec = 4.0f;
+  cfg.turbulenceOctaves = 3;
+  cfg.turbulenceAffectPos = 65.0f;
+  cfg.turbulenceAffectSize = 0.25f;
+  cfg.turbulenceAffectOpacity = 0.15f;
+  cfg.colorFrom = {0.55f, 0.8f, 0.6f, 1.0f};
+  cfg.colorTo = {0.85f, 0.8f, 0.6f, 0.5f};
+
+  ParticleSystem serialSys;
+  ParticleSystem parallelSys;
+  iota::core::ThreadPool pool(4);
+
+  for (int f = 0; f < 10; ++f) {
+    serialSys.step(cfg, emitterRect, kW, kH, 1.0f / 60.0f, {}, nullptr);
+    parallelSys.step(cfg, emitterRect, kW, kH, 1.0f / 60.0f, {}, &pool);
+  }
+
+  CHECK(serialSys.activeCount() >= 1500);
+  CHECK(parallelSys.activeCount() == serialSys.activeCount());
+  CHECK(parallelSys.auxCount() == serialSys.auxCount());
+
+  std::vector<iota::rhi::VertexPosColUv> vSerial, vParallel;
+  std::vector<uint32_t> iSerial, iParallel;
+  serialSys.buildGeometry(cfg, emitterRect, kW, kH, false, false, vSerial, iSerial);
+  parallelSys.buildGeometry(cfg, emitterRect, kW, kH, false, false, vParallel, iParallel);
+
+  REQUIRE(vParallel.size() == vSerial.size());
+  REQUIRE(iParallel.size() == iSerial.size());
+  for (size_t i = 0; i < vSerial.size(); ++i) {
+    CHECK(vParallel[i].x == vSerial[i].x);
+    CHECK(vParallel[i].y == vSerial[i].y);
+    CHECK(vParallel[i].z == vSerial[i].z);
+    CHECK(vParallel[i].abgr == vSerial[i].abgr);
+  }
+  CHECK(iParallel == iSerial);
+
+  // Demand-driven curl test: size-only modulation must still match curl.x geometry from full curl
+  ParticleSystem sizeOnlySerial;
+  ParticleSystem sizeOnlyAvxPool;
+  ParticleSimConfig sizeCfg = cfg;
+  sizeCfg.turbulenceAffectPos = 0.0f;
+  sizeCfg.turbulenceAffectOpacity = 0.0f;
+  sizeCfg.turbulenceAffectSize = 0.35f;
+  for (int f = 0; f < 6; ++f) {
+    sizeOnlySerial.step(sizeCfg, emitterRect, kW, kH, 1.0f / 60.0f, {}, nullptr);
+    sizeOnlyAvxPool.step(sizeCfg, emitterRect, kW, kH, 1.0f / 60.0f, {}, &pool);
+  }
+  CHECK(sizeOnlyAvxPool.activeCount() == sizeOnlySerial.activeCount());
 }

@@ -15,6 +15,7 @@
 
 #pragma once
 
+#include <algorithm>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -74,6 +75,8 @@ struct ColorRgba {
   uint8_t b = 255;
   uint8_t a = 255;
 
+  constexpr bool operator==(const ColorRgba&) const noexcept = default;
+
   static constexpr ColorRgba fromArgbInt32(int32_t argb) noexcept {
     const auto u = static_cast<uint32_t>(argb);
     return {
@@ -102,7 +105,17 @@ struct ColorRgba {
 
   void toFloat4(float out[4]) const noexcept;
   static ColorRgba fromFloat4(const float rgba[4]) noexcept;
-  static ColorRgba lerp(ColorRgba c0, ColorRgba c1, float t) noexcept;
+  static inline ColorRgba lerp(ColorRgba c0, ColorRgba c1, float t) noexcept {
+    if (c0 == c1) {
+      return c0;
+    }
+    const float u = std::clamp(t, 0.0f, 1.0f);
+    const float invU = 1.0f - u;
+    auto mixByte = [u, invU](uint8_t a, uint8_t b) noexcept -> uint8_t {
+      return static_cast<uint8_t>(invU * static_cast<float>(a) + u * static_cast<float>(b) + 0.5f);
+    };
+    return {mixByte(c0.r, c1.r), mixByte(c0.g, c1.g), mixByte(c0.b, c1.b), mixByte(c0.a, c1.a)};
+  }
 };
 
 // Normalized 'chsla4f' wire representation: h = H / 360.0f, s, l, a in [0, 1].

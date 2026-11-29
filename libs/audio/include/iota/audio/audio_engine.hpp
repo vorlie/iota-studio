@@ -52,6 +52,7 @@ class AudioEngine {
   [[nodiscard]] double currentTimeSeconds() const noexcept;
   [[nodiscard]] double durationSeconds() const noexcept;
   [[nodiscard]] int sampleRate() const noexcept;
+  [[nodiscard]] uint64_t trackRevision() const noexcept;
 
   /// Returns metadata snapshot of current track (empty if none loaded).
   [[nodiscard]] std::string currentTitle() const;
