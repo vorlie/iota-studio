@@ -229,6 +229,13 @@ class ParticleSystem {
                      std::vector<iota::rhi::VertexPosColUv>& outVerts,
                      std::vector<uint32_t>& outIndices) const;
 
+  void buildInstances(const ParticleSimConfig& cfg,
+                      const iota::core::RectF& emitterRect,
+                      int viewW,
+                      int viewH,
+                      bool sortBackToFront,
+                      std::vector<iota::rhi::QuadInstance>& outInstances) const;
+
   [[nodiscard]] int activeCount() const noexcept { return static_cast<int>(particles_.size()); }
   [[nodiscard]] int auxCount() const noexcept { return auxCount_; }
 
@@ -315,6 +322,11 @@ class ParticleSystem {
                     float extraJitterSpeed,
                     int maxCap,
                     ParticleSoA& outAux);
+
+  void collectDrawItems(const ParticleSimConfig& cfg,
+                        int viewW,
+                        int viewH,
+                        bool sortBackToFront) const;
 
   struct DrawItem {
     float camZ = 0.0f;

@@ -77,6 +77,12 @@
 #ifndef GL_RGBA8
 #define GL_RGBA8 0x8058
 #endif
+#ifndef GL_RED
+#define GL_RED 0x1903
+#endif
+#ifndef GL_R32F
+#define GL_R32F 0x822E
+#endif
 #ifndef GL_RGBA16F
 #define GL_RGBA16F 0x881A
 #endif
@@ -194,6 +200,9 @@ struct GlProcs {
   void*(APIENTRY* MapBufferRange)(GLenum target, GLsizeiptr offset, GLsizeiptr length, GLbitfield access) = nullptr;
   GLboolean(APIENTRY* UnmapBuffer)(GLenum target) = nullptr;
   void(APIENTRY* DrawElementsBaseVertex)(GLenum mode, GLsizei count, GLenum type, const void* indices, GLint basevertex) = nullptr;
+  void(APIENTRY* VertexAttribDivisor)(GLuint index, GLuint divisor) = nullptr;
+  void(APIENTRY* DrawElementsInstanced)(GLenum mode, GLsizei count, GLenum type, const void* indices, GLsizei instancecount) = nullptr;
+  void(APIENTRY* DrawElementsInstancedBaseInstance)(GLenum mode, GLsizei count, GLenum type, const void* indices, GLsizei instancecount, GLuint baseinstance) = nullptr;
   GLsync(APIENTRY* FenceSync)(GLenum condition, GLbitfield flags) = nullptr;
   GLenum(APIENTRY* ClientWaitSync)(GLsync sync, GLbitfield flags, GLuint64 timeout) = nullptr;
   void(APIENTRY* DeleteSync)(GLsync sync) = nullptr;

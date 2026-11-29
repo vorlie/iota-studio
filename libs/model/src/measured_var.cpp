@@ -125,17 +125,44 @@ std::string_view typeTagToken(PropertyTypeTag tag) noexcept {
 }
 
 MVariableFloat parseMVarString(std::string_view text, const MVariableFloat& fallback) {
-  MVariableFloat result;
-  for (auto slotSv : iota::core::splitChar(text, ';')) {
-    auto parts = iota::core::splitWhitespace(slotSv);
-    if (parts.size() >= 3) {
-      float a = 0.0f, b = 0.0f;
-      if (tryParseFloat(parts[1], a) && tryParseFloat(parts[2], b)) {
-        result.slots.push_back({std::string(parts[0]), a, b});
-      }
-    } else if (parts.size() == 1 && !parts[0].empty()) {
-      result.slots.push_back({std::string(parts[0]), 0.5f, 0.5f});
+  auto nextTok = [](std::string_view& sv) noexcept -> std::string_view {
+    size_t i = 0;
+    const size_t n = sv.size();
+    while (i < n && (sv[i] == ' ' || sv[i] == '\t' || sv[i] == '\r' || sv[i] == '\n')) {
+      ++i;
     }
+    const size_t start = i;
+    while (i < n && sv[i] != ' ' && sv[i] != '\t' && sv[i] != '\r' && sv[i] != '\n') {
+      ++i;
+    }
+    const std::string_view tok = sv.substr(start, i - start);
+    sv.remove_prefix(i);
+    return tok;
+  };
+
+  MVariableFloat result;
+  size_t pos = 0;
+  while (pos <= text.size()) {
+    const size_t semi = text.find(';', pos);
+    const size_t end = (semi == std::string_view::npos) ? text.size() : semi;
+    std::string_view slotSv = text.substr(pos, end - pos);
+    const std::string_view p0 = nextTok(slotSv);
+    if (!p0.empty()) {
+      const std::string_view p1 = nextTok(slotSv);
+      const std::string_view p2 = nextTok(slotSv);
+      if (!p1.empty() && !p2.empty()) {
+        float a = 0.0f, b = 0.0f;
+        if (tryParseFloat(p1, a) && tryParseFloat(p2, b)) {
+          result.slots.push_back({std::string(p0), a, b});
+        }
+      } else if (p1.empty()) {
+        result.slots.push_back({std::string(p0), 0.5f, 0.5f});
+      }
+    }
+    if (semi == std::string_view::npos) {
+      break;
+    }
+    pos = semi + 1;
   }
   if (result.slots.empty()) return fallback;
   return result;

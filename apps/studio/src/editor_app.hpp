@@ -99,7 +99,7 @@ class EditorApp {
   void syncSelectionFromHierarchy();
   void setSingleSelection(int compIdx, int elemIdx);
   void clampSelectionToProject();
-  [[nodiscard]] bool hasHierarchyClipboard() const;
+  [[nodiscard]] bool hasHierarchyClipboard(bool forceRefresh = false) const;
   void actionUndo();
   void actionRedo();
   void actionCopySelection();
@@ -208,6 +208,8 @@ class EditorApp {
   AssetBrowserState assetBrowserState_;
   HierarchyPanelState hierarchyState_;
   iota::model::HierarchyClipboard hierarchyClipboard_;
+  mutable bool cachedSystemClipboardValid_ = false;
+  mutable double lastClipboardProbeTime_ = -10.0;
   ProjectManagerModalState projectManagerState_;
   iota::preset_io::ProjectLibrary projectLibrary_;
   std::vector<iota::preset_io::BundledTemplateInfo> bundledTemplates_;

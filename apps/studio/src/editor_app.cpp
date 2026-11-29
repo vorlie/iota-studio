@@ -723,15 +723,22 @@ void EditorApp::clampSelectionToProject() {
   syncSelectionFromHierarchy();
 }
 
-bool EditorApp::hasHierarchyClipboard() const {
-  if (imguiInitialized_) {
+bool EditorApp::hasHierarchyClipboard(bool forceRefresh) const {
+  if (hierarchyClipboard_.kind != iota::model::HierarchyClipboard::Kind::Empty) {
+    return true;
+  }
+  if (!imguiInitialized_) {
+    return false;
+  }
+  const double now = ImGui::GetTime();
+  if (forceRefresh || (now - lastClipboardProbeTime_) >= 0.75 || now < lastClipboardProbeTime_) {
+    lastClipboardProbeTime_ = now;
+    cachedSystemClipboardValid_ = false;
     if (const char* txt = ImGui::GetClipboardText(); txt != nullptr && *txt != '\0') {
-      if (iota::preset_io::parseHierarchyClipboardFromJson(txt).has_value()) {
-        return true;
-      }
+      cachedSystemClipboardValid_ = iota::preset_io::parseHierarchyClipboardFromJson(txt).has_value();
     }
   }
-  return hierarchyClipboard_.kind != iota::model::HierarchyClipboard::Kind::Empty;
+  return cachedSystemClipboardValid_;
 }
 
 void EditorApp::actionUndo() {
@@ -773,6 +780,7 @@ void EditorApp::actionCopySelection() {
   if (clip.kind == iota::model::HierarchyClipboard::Kind::Empty) return;
 
   hierarchyClipboard_ = std::move(clip);
+  lastClipboardProbeTime_ = -10.0;
   if (imguiInitialized_) {
     const std::string jsonTxt = iota::preset_io::serializeHierarchyClipboardToJson(hierarchyClipboard_);
     if (!jsonTxt.empty()) ImGui::SetClipboardText(jsonTxt.c_str());
@@ -787,6 +795,7 @@ void EditorApp::actionCutSelection() {
   if (clip.kind != iota::model::HierarchyClipboard::Kind::Empty) {
     const size_t nCut = clip.elements.size();
     hierarchyClipboard_ = std::move(clip);
+    lastClipboardProbeTime_ = -10.0;
     if (imguiInitialized_) {
       const std::string jsonTxt = iota::preset_io::serializeHierarchyClipboardToJson(hierarchyClipboard_);
       if (!jsonTxt.empty()) ImGui::SetClipboardText(jsonTxt.c_str());
@@ -1021,7 +1030,7 @@ void EditorApp::drawMenuBar() {
     if (ImGui::MenuItem("Copy\tCtrl+C", nullptr, false, hasElemSel || hasCompSel)) {
       actionCopySelection();
     }
-    if (ImGui::MenuItem("Paste\tCtrl+V", nullptr, false, hasHierarchyClipboard())) {
+    if (ImGui::MenuItem("Paste\tCtrl+V", nullptr, false, hasHierarchyClipboard(true))) {
       actionPasteClipboard();
     }
     if (ImGui::MenuItem("Duplicate\tCtrl+D", nullptr, false, hasElemSel || hasCompSel)) {
