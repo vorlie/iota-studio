@@ -23,6 +23,10 @@
 #include <string_view>
 #include <vector>
 
+namespace iota::core {
+class ThreadPool;
+}
+
 namespace iota::engine {
 
 enum class ParticleEmitterType {
@@ -213,7 +217,8 @@ class ParticleSystem {
             int viewW,
             int viewH,
             float dtSec,
-            std::span<const EmitterSamplePoint> layerSamples = {});
+            std::span<const EmitterSamplePoint> layerSamples = {},
+            iota::core::ThreadPool* pool = nullptr);
 
   void buildGeometry(const ParticleSimConfig& cfg,
                      const iota::core::RectF& emitterRect,
@@ -228,6 +233,9 @@ class ParticleSystem {
   [[nodiscard]] int auxCount() const noexcept { return auxCount_; }
 
  private:
+  static constexpr uint8_t kFlagIsAux = 1u << 0;
+  static constexpr uint8_t kFlagHasCustomColor = 1u << 1;
+
   struct Particle {
     float x = 0.0f, y = 0.0f, z = 0.0f;
     float vx = 0.0f, vy = 0.0f, vz = 0.0f;
@@ -253,12 +261,39 @@ class ParticleSystem {
     bool isAux = false;
   };
 
+  struct ParticleSoA {
+    std::vector<float> x, y, z;
+    std::vector<float> vx, vy, vz;
+    std::vector<float> age, maxAge;
+    std::vector<float> turbSizeMod, turbAlphaMod;
+    std::vector<float> sizeRand, endSizeRand, opacityRand, hueShift;
+    std::vector<float> rotation, spinSpeed;
+    std::vector<float> waveFreq, waveMag, wavePhase;
+    std::vector<float> orbitPhase;
+    std::vector<float> orbitAxisUx, orbitAxisUy, orbitAxisUz;
+    std::vector<float> orbitAxisVx, orbitAxisVy, orbitAxisVz;
+    std::vector<float> auxAccum;
+    std::vector<uint32_t> customAbgr;
+    std::vector<uint8_t> flags;
+
+    [[nodiscard]] size_t size() const noexcept { return x.size(); }
+    [[nodiscard]] bool empty() const noexcept { return x.empty(); }
+    void clear() noexcept;
+    void reserve(size_t cap);
+    void resize(size_t count);
+    void pushBack(const Particle& pt);
+    void appendRange(const ParticleSoA& src, size_t count);
+    void swapAndPop(size_t i) noexcept;
+    [[nodiscard]] Particle extract(size_t i) const noexcept;
+  };
+
   void stepInternal(const ParticleSimConfig& cfg,
                     const iota::core::RectF& emitterRect,
                     int viewW,
                     int viewH,
                     float dtSec,
-                    std::span<const EmitterSamplePoint> layerSamples);
+                    std::span<const EmitterSamplePoint> layerSamples,
+                    iota::core::ThreadPool* pool);
 
   void stepSubstep(const ParticleSimConfig& cfg,
                    const iota::core::RectF& emitterRect,
@@ -267,7 +302,8 @@ class ParticleSystem {
                    float wallDt,
                    float physDt,
                    iota::core::Vec2 emitterVel,
-                   std::span<const EmitterSamplePoint> layerSamples);
+                   std::span<const EmitterSamplePoint> layerSamples,
+                   iota::core::ThreadPool* pool);
 
   void spawnPrimary(const ParticleSimConfig& cfg,
                     const iota::core::RectF& emitterRect,
@@ -278,7 +314,7 @@ class ParticleSystem {
                     const Particle& parent,
                     float extraJitterSpeed,
                     int maxCap,
-                    std::vector<Particle>& outAux);
+                    ParticleSoA& outAux);
 
   struct DrawItem {
     float camZ = 0.0f;
@@ -301,8 +337,9 @@ class ParticleSystem {
   bool hasPrevEmitterPos_ = false;
   bool preRunDone_ = false;
   int auxCount_ = 0;
-  std::vector<Particle> particles_;
-  std::vector<Particle> pendingAux_;
+  ParticleSoA particles_;
+  ParticleSoA pendingAux_;
+  std::vector<uint8_t> scratchBounceFlags_;
   mutable std::vector<DrawItem> scratchDrawItems_;
 };
 

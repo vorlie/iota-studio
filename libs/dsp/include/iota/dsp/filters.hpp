@@ -487,50 +487,109 @@ inline void interpolateBarCurve(std::span<const float> inHeights,
     return;
   }
 
-  auto sampleAt = [&](int idx) noexcept -> float {
-    if (closed) {
-      const int wrapped = ((idx % n) + n) % n;
-      return inHeights[static_cast<size_t>(wrapped)];
-    }
-    return inHeights[static_cast<size_t>(std::clamp(idx, 0, n - 1))];
-  };
-
-  auto evalSegment = [&](int i, float t) noexcept -> float {
-    const float p1 = sampleAt(i);
-    const float p2 = sampleAt(i + 1);
-    if (mode == CurveInterpolationMode::Linear) {
-      return p1 + (p2 - p1) * t;
-    }
-    const float p0 = sampleAt(i - 1);
-    const float p3 = sampleAt(i + 2);
-    const float t2 = t * t;
-    const float t3 = t2 * t;
-    if (mode == CurveInterpolationMode::CatmullRom) {
-      return 0.5f * ((2.0f * p1) +
-                     (-p0 + p2) * t +
-                     (2.0f * p0 - 5.0f * p1 + 4.0f * p2 - p3) * t2 +
-                     (-p0 + 3.0f * p1 - 3.0f * p2 + p3) * t3);
-    }
-    // CubicBSpline: convex C2 blend, no overshoot
-    const float omt = 1.0f - t;
-    const float b0 = (omt * omt * omt) / 6.0f;
-    const float b1 = (3.0f * t3 - 6.0f * t2 + 4.0f) / 6.0f;
-    const float b2 = (-3.0f * t3 + 3.0f * t2 + 3.0f * t + 1.0f) / 6.0f;
-    const float b3 = t3 / 6.0f;
-    return p0 * b0 + p1 * b1 + p2 * b2 + p3 * b3;
-  };
-
   const int segCount = closed ? n : (n - 1);
-  outHeights.clear();
-  outHeights.reserve(static_cast<size_t>(segCount * subs + (closed ? 0 : 1)));
-  for (int i = 0; i < segCount; ++i) {
+  const int outCount = segCount * subs + (closed ? 0 : 1);
+  outHeights.resize(static_cast<size_t>(outCount));
+  const float* src = inHeights.data();
+  float* dst = outHeights.data();
+
+  if (mode == CurveInterpolationMode::Linear) {
+    float wt[16];
+    const float invSubs = 1.0f / static_cast<float>(subs);
     for (int s = 0; s < subs; ++s) {
-      const float t = static_cast<float>(s) / static_cast<float>(subs);
-      outHeights.push_back(evalSegment(i, t));
+      wt[s] = static_cast<float>(s) * invSubs;
+    }
+    const int linearMain = n - 1;
+    for (int i = 0; i < linearMain; ++i) {
+      const float p1 = src[i];
+      const float diff = src[i + 1] - p1;
+      float* outSeg = dst + i * subs;
+      for (int s = 0; s < subs; ++s) {
+        outSeg[s] = p1 + diff * wt[s];
+      }
+    }
+    if (closed) {
+      const float p1 = src[n - 1];
+      const float diff = src[0] - p1;
+      float* outSeg = dst + (n - 1) * subs;
+      for (int s = 0; s < subs; ++s) {
+        outSeg[s] = p1 + diff * wt[s];
+      }
+    } else {
+      dst[segCount * subs] = src[n - 1];
+    }
+    return;
+  }
+
+  float w0[16], w1[16], w2[16], w3[16];
+  const float invSubs = 1.0f / static_cast<float>(subs);
+  if (mode == CurveInterpolationMode::CatmullRom) {
+    for (int s = 0; s < subs; ++s) {
+      const float t = static_cast<float>(s) * invSubs;
+      const float t2 = t * t;
+      const float t3 = t2 * t;
+      w0[s] = 0.5f * (-t + 2.0f * t2 - t3);
+      w1[s] = 0.5f * (2.0f - 5.0f * t2 + 3.0f * t3);
+      w2[s] = 0.5f * (t + 4.0f * t2 - 3.0f * t3);
+      w3[s] = 0.5f * (-t2 + t3);
+    }
+  } else {
+    constexpr float kInv6 = 1.0f / 6.0f;
+    for (int s = 0; s < subs; ++s) {
+      const float t = static_cast<float>(s) * invSubs;
+      const float t2 = t * t;
+      const float t3 = t2 * t;
+      const float omt = 1.0f - t;
+      w0[s] = (omt * omt * omt) * kInv6;
+      w1[s] = (3.0f * t3 - 6.0f * t2 + 4.0f) * kInv6;
+      w2[s] = (-3.0f * t3 + 3.0f * t2 + 3.0f * t + 1.0f) * kInv6;
+      w3[s] = t3 * kInv6;
     }
   }
+
+  auto emitSeg = [subs, &w0, &w1, &w2, &w3](float p0, float p1, float p2, float p3, float* outSeg) noexcept {
+    for (int s = 0; s < subs; ++s) {
+      outSeg[s] = p0 * w0[s] + p1 * w1[s] + p2 * w2[s] + p3 * w3[s];
+    }
+  };
+
+  if (n >= 4) {
+    if (closed) {
+      emitSeg(src[n - 1], src[0], src[1], src[2], dst);
+      for (int i = 1; i <= n - 3; ++i) {
+        emitSeg(src[i - 1], src[i], src[i + 1], src[i + 2], dst + i * subs);
+      }
+      emitSeg(src[n - 3], src[n - 2], src[n - 1], src[0], dst + (n - 2) * subs);
+      emitSeg(src[n - 2], src[n - 1], src[0], src[1], dst + (n - 1) * subs);
+    } else {
+      emitSeg(src[0], src[0], src[1], src[2], dst);
+      for (int i = 1; i <= n - 3; ++i) {
+        emitSeg(src[i - 1], src[i], src[i + 1], src[i + 2], dst + i * subs);
+      }
+      emitSeg(src[n - 3], src[n - 2], src[n - 1], src[n - 1], dst + (n - 2) * subs);
+      dst[segCount * subs] = (mode == CurveInterpolationMode::CatmullRom)
+                                 ? src[n - 1]
+                                 : ((src[n - 2] + 5.0f * src[n - 1]) * (1.0f / 6.0f));
+    }
+    return;
+  }
+
+  auto sampleAt = [src, n, closed](int idx) noexcept -> float {
+    if (closed) {
+      return src[((idx % n) + n) % n];
+    }
+    return src[std::clamp(idx, 0, n - 1)];
+  };
+  for (int i = 0; i < segCount; ++i) {
+    emitSeg(sampleAt(i - 1), sampleAt(i), sampleAt(i + 1), sampleAt(i + 2), dst + i * subs);
+  }
   if (!closed) {
-    outHeights.push_back(evalSegment(n - 2, 1.0f));
+    const float p1 = sampleAt(n - 2);
+    const float p2 = sampleAt(n - 1);
+    const float p3 = sampleAt(n);
+    dst[segCount * subs] = (mode == CurveInterpolationMode::CatmullRom)
+                               ? p2
+                               : ((p1 + 4.0f * p2 + p3) * (1.0f / 6.0f));
   }
 }
 

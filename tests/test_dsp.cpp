@@ -16,6 +16,8 @@
 #include "doctest/doctest.h"
 
 #include "iota/audio/audio_engine.hpp"
+#include "iota/core/thread_pool.hpp"
+#include "iota/core/types.hpp"
 #include "iota/dsp/a_weighting.hpp"
 #include "iota/dsp/filters.hpp"
 #include "iota/dsp/mvar_evaluator.hpp"
@@ -1004,4 +1006,227 @@ TEST_CASE("AudioEngine clock handles seek, play, pause, and stop monotonically")
 
   engine.stop();
   CHECK(engine.currentTimeSeconds() == doctest::Approx(0.0));
+}
+
+
+TEST_CASE("Spectrum2 multirate decimation preserves Beyond-SDR narrow bands and rejects out-of-band aliasing") {
+  using namespace iota::dsp;
+
+  SpectrumConfig cfg;
+  cfg.kind = SampleProviderKind::Spectrum2;
+  cfg.sampleOutCount = 256;
+  cfg.audioDurationMs = 210;
+  cfg.highQualityAudioCapture = true;
+  cfg.lowerHz = 0.1f;
+  cfg.higherHz = 460.0f;
+  cfg.hzLinearFactor = 0.45f;
+  cfg.freqShift = 0.0f;
+  cfg.filterRadius = 0.0f;
+  cfg.filterStrength = 0.0f;
+  cfg.lowerFreqMagnitude = 0.0f;
+  cfg.outputMultiplier = 1.0f;
+  cfg.smooth = 20.0f;
+  cfg.useAttackRelease = false;
+
+  AudioAnalyzer az;
+  az.setConfig(cfg);
+  const auto& freqs = az.cachedBarFrequencies();
+  REQUIRE(freqs.size() == 256);
+
+  for (float targetHz : {60.0f, 220.0f, 400.0f}) {
+    const auto tone = makeSine(targetHz, 44100, 12000, 0.75f);
+    AudioAnalyzer azTone;
+    azTone.setConfig(cfg);
+    const auto res = azTone.process({tone, 44100, 1.0f / 60.0f, 0.2, 0.2, 5.0, true, false});
+    REQUIRE(res.rawBars.size() == 256);
+
+    const auto maxIt = std::max_element(res.rawBars.begin(), res.rawBars.end());
+    const size_t peakIdx = static_cast<size_t>(std::distance(res.rawBars.begin(), maxIt));
+    CHECK(std::abs(freqs[peakIdx] - targetHz) <= 6.0f);
+    CHECK(*maxIt > 10.0f);
+  }
+
+  // 2500 Hz tone would alias onto ~256 Hz under naive 16x subsampling without half-band FIR filtering
+  const auto inBand = makeSine(250.0f, 44100, 12000, 0.75f);
+  const auto outBand = makeSine(2500.0f, 44100, 12000, 0.75f);
+  AudioAnalyzer azIn, azOut;
+  azIn.setConfig(cfg);
+  azOut.setConfig(cfg);
+  const auto resIn = azIn.process({inBand, 44100, 1.0f / 60.0f, 0.2, 0.2, 5.0, true, false});
+  const auto resOut = azOut.process({outBand, 44100, 1.0f / 60.0f, 0.2, 0.2, 5.0, true, false});
+  const float peakIn = *std::max_element(resIn.rawBars.begin(), resIn.rawBars.end());
+  const float peakOut = *std::max_element(resOut.rawBars.begin(), resOut.rawBars.end());
+  CHECK(peakOut < peakIn * 0.03f);
+}
+
+TEST_CASE("Spectrum2 full-band SIMD Goertzel (including tail bars) matches scalar Goertzel reference") {
+  using namespace iota::dsp;
+
+  SpectrumConfig cfg;
+  cfg.kind = SampleProviderKind::Spectrum2;
+  cfg.sampleOutCount = 259;  // 256 (32x8) + 3 tail bars
+  cfg.audioDurationMs = 60;
+  cfg.highQualityAudioCapture = true;
+  cfg.lowerHz = 20.0f;
+  cfg.higherHz = 18000.0f;
+  cfg.hzLinearFactor = 0.2f;
+  cfg.filterRadius = 0.0f;
+  cfg.filterStrength = 0.0f;
+  cfg.lowerFreqMagnitude = 0.0f;
+  cfg.outputMultiplier = 1.0f;
+
+  AudioAnalyzer az;
+  az.setConfig(cfg);
+  const auto freqs = az.cachedBarFrequencies();
+  REQUIRE(freqs.size() == 259);
+
+  // Mix several tones spanning low, mid, and high frequency bars (no decimation triggered since maxHz=18000)
+  std::vector<float> pcm(4096, 0.0f);
+  for (size_t i = 0; i < pcm.size(); ++i) {
+    const double t = static_cast<double>(i) / 44100.0;
+    pcm[i] = static_cast<float>(0.4 * std::sin(2.0 * kPi * 180.0 * t) +
+                                0.35 * std::sin(2.0 * kPi * 3200.0 * t) +
+                                0.3 * std::sin(2.0 * kPi * 14500.0 * t));
+  }
+
+  const auto res = az.process({pcm, 44100, 1.0f / 60.0f, 0.1, 0.1, 5.0, true, false});
+  REQUIRE(res.rawBars.size() == 259);
+
+  // Independent Goertzel check at the same window size = 2646 samples (60 ms @ 44.1 kHz)
+  const int nSamples = (60 * 44100) / 1000;
+  float maxAbsShort = 0.0f;
+  for (float s : pcm) {
+    maxAbsShort = std::max(maxAbsShort, std::abs(s) * 32767.0f);
+  }
+  AgcEnvelope agcRef;
+  const float preScale = (1.0f / 256.0f) * agcRef.update(maxAbsShort, 1.0f / 60.0f) * 32767.0f;
+
+  for (size_t b = 0; b < freqs.size(); ++b) {
+    const double omega = (2.0 * static_cast<double>(kPi) / 44100.0) * static_cast<double>(freqs[b]);
+    const double cosW = std::cos(omega);
+    const double sinW = std::sin(omega);
+    const double twoCos = 2.0 * cosW;
+    double s1 = 0.0, s2 = 0.0;
+    for (int n = 0; n < nSamples; ++n) {
+      const double x = static_cast<double>(pcm[static_cast<size_t>(n)] * preScale * hannWindow(n, nSamples));
+      const double t = x + twoCos * s1 - s2;
+      s2 = s1;
+      s1 = t;
+    }
+    const double re = cosW * s1 - s2;
+    const double im = sinW * s1;
+    const float refVal = static_cast<float>(std::sqrt(re * re + im * im) * (800.0 / nSamples));
+    CHECK(res.rawBars[b] == doctest::Approx(refVal).epsilon(1e-3).scale(1e-3));
+  }
+}
+
+TEST_CASE("interpolateBarCurve sliding window matches scalar reference across all modes and sizes") {
+  using namespace iota::dsp;
+
+  auto refInterpolate = [](std::span<const float> inHeights,
+                           CurveInterpolationMode mode,
+                           int subs,
+                           bool closed) {
+    std::vector<float> out;
+    const int n = static_cast<int>(inHeights.size());
+    if (n < 2 || mode == CurveInterpolationMode::None || subs <= 1) {
+      out.assign(inHeights.begin(), inHeights.end());
+      return out;
+    }
+    auto at = [&](int idx) -> float {
+      if (closed) return inHeights[static_cast<size_t>(((idx % n) + n) % n)];
+      return inHeights[static_cast<size_t>(std::clamp(idx, 0, n - 1))];
+    };
+    auto eval = [&](int i, float t) -> float {
+      const float p1 = at(i);
+      const float p2 = at(i + 1);
+      if (mode == CurveInterpolationMode::Linear) return p1 + (p2 - p1) * t;
+      const float p0 = at(i - 1);
+      const float p3 = at(i + 2);
+      const float t2 = t * t, t3 = t2 * t;
+      if (mode == CurveInterpolationMode::CatmullRom) {
+        return 0.5f * ((2.0f * p1) + (-p0 + p2) * t +
+                       (2.0f * p0 - 5.0f * p1 + 4.0f * p2 - p3) * t2 +
+                       (-p0 + 3.0f * p1 - 3.0f * p2 + p3) * t3);
+      }
+      const float omt = 1.0f - t;
+      return p0 * ((omt * omt * omt) / 6.0f) +
+             p1 * ((3.0f * t3 - 6.0f * t2 + 4.0f) / 6.0f) +
+             p2 * ((-3.0f * t3 + 3.0f * t2 + 3.0f * t + 1.0f) / 6.0f) +
+             p3 * (t3 / 6.0f);
+    };
+    const int segs = closed ? n : (n - 1);
+    for (int i = 0; i < segs; ++i) {
+      for (int s = 0; s < subs; ++s) {
+        out.push_back(eval(i, static_cast<float>(s) / static_cast<float>(subs)));
+      }
+    }
+    if (!closed) out.push_back(eval(n - 2, 1.0f));
+    return out;
+  };
+
+  for (int n : {2, 3, 4, 17, 64}) {
+    std::vector<float> heights(static_cast<size_t>(n));
+    for (int i = 0; i < n; ++i) {
+      heights[static_cast<size_t>(i)] = std::sin(static_cast<float>(i) * 0.7f) * 20.0f + 25.0f;
+    }
+    for (auto mode : {CurveInterpolationMode::Linear, CurveInterpolationMode::CatmullRom, CurveInterpolationMode::CubicBSpline}) {
+      for (int subs : {1, 4, 8}) {
+        for (bool closed : {false, true}) {
+          std::vector<float> got;
+          interpolateBarCurve(heights, mode, subs, closed, got);
+          const auto expected = refInterpolate(heights, mode, subs, closed);
+          REQUIRE(got.size() == expected.size());
+          for (size_t k = 0; k < expected.size(); ++k) {
+            CHECK(got[k] == doctest::Approx(expected[k]).epsilon(1e-4).scale(1e-4));
+          }
+        }
+      }
+    }
+  }
+}
+
+TEST_CASE("ColorRgba::lerp, AudioEngine::trackRevision, and ThreadPool::parallelFor work correctly") {
+  using namespace iota::core;
+
+  const ColorRgba cA{10, 100, 200, 255};
+  const ColorRgba cB{10, 100, 200, 255};
+  CHECK(ColorRgba::lerp(cA, cB, 0.37f) == cA);
+
+  const ColorRgba cC{210, 20, 40, 55};
+  const auto mid = ColorRgba::lerp(cA, cC, 0.5f);
+  CHECK(mid.r == 110);
+  CHECK(mid.g == 60);
+  CHECK(mid.b == 120);
+  CHECK(mid.a == 155);
+
+  const float floats[4] = {0.0f, 0.5f, 1.0f, 0.25f};
+  const auto cf = ColorRgba::fromFloat4(floats);
+  CHECK(cf.r == 0);
+  CHECK(cf.g == 128);
+  CHECK(cf.b == 255);
+  CHECK(cf.a == 64);
+
+  iota::audio::AudioEngine engine;
+  const uint64_t rev0 = engine.trackRevision();
+  REQUIRE(engine.loadTrack(iota::audio::createSyntheticSineTrack(220.0f, 1.0, 44100, 0.2f, "r1")));
+  const uint64_t rev1 = engine.trackRevision();
+  CHECK(rev1 > rev0);
+  engine.unload();
+  CHECK(engine.trackRevision() > rev1);
+
+  ThreadPool pool(3);
+  constexpr size_t kN = 1000;
+  std::vector<size_t> values(kN, 0u);
+  pool.parallelFor(kN, 64u, [&](size_t begin, size_t end) {
+    // Nested parallelFor must execute inline cleanly without deadlocking
+    pool.parallelFor(end - begin, 8u, [&](size_t subBegin, size_t subEnd) {
+      for (size_t i = subBegin; i < subEnd; ++i) {
+        values[begin + i] = (begin + i) * 3u + 1u;
+      }
+    });
+  });
+  for (size_t i = 0; i < kN; ++i) {
+    CHECK(values[i] == i * 3u + 1u);
+  }
 }

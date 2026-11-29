@@ -1924,6 +1924,42 @@ TEST_CASE("GL45 HDR additive alpha clamp, CustomShader error persistence, and GL
     }
   }
 
+  SUBCASE("Paused audio analysis cache settles cleanly and invalidates on seek or track revision change") {
+    iota::audio::AudioEngine paEngine;
+    auto silentTrack = iota::audio::createSyntheticSineTrack(0.0f, 3.0, 44100, 0.0f, "paused_silence");
+    REQUIRE(paEngine.loadTrack(std::move(silentTrack)));
+
+    iota::model::Project proj;
+    proj.compositions.push_back(iota::model::createDefaultComposition(0));
+    auto ap = iota::model::createDefaultElement(iota::model::ElementType::AudioProvider);
+    ap.props.setString("sampleProvider", "Spectrum2", "audio", "0_general");
+    ap.props.setInt("sampleOutCount", 64, 4, 256, "audio");
+    ap.props.setInt("audioDurationMs", 60, 10, 300, "audio");
+    proj.compositions[0].elements.push_back(std::move(ap));
+
+    renderer.resetSimulation();
+    iota::engine::RenderFrameStats st1, st2, stSeek, stNewTrack;
+    REQUIRE(renderer.renderFrame(proj, paEngine, {1.0f / 60.0f, 0.1, 0.0, false, 0.0f, false, 60.0f},
+                                 kW, kH, {}, &st1));
+    REQUIRE(renderer.renderFrame(proj, paEngine, {1.0f / 60.0f, 0.12, 0.0, false, 0.0f, false, 60.0f},
+                                 kW, kH, {}, &st2));
+    CHECK(st2.lastBars == st1.lastBars);
+
+    // Loading a loud track bumps trackRevision() and invalidates cache immediately even at queryTime=0.0
+    auto loudTrack = iota::audio::createSyntheticSineTrack(220.0f, 3.0, 44100, 0.8f, "paused_tone");
+    REQUIRE(paEngine.loadTrack(std::move(loudTrack)));
+    REQUIRE(renderer.renderFrame(proj, paEngine, {1.0f / 60.0f, 0.14, 0.0, false, 0.0f, false, 60.0f},
+                                 kW, kH, {}, &stNewTrack));
+    const float peakNew = *std::max_element(stNewTrack.lastBars.begin(), stNewTrack.lastBars.end());
+    CHECK(peakNew > 1.0f);
+
+    // Seeking while paused also invalidates cache and evaluates the new window
+    paEngine.seekSeconds(1.0);
+    REQUIRE(renderer.renderFrame(proj, paEngine, {1.0f / 60.0f, 0.16, 0.0, false, 0.0f, false, 60.0f},
+                                 kW, kH, {}, &stSeek));
+    CHECK(!stSeek.lastBars.empty());
+  }
+
   renderer.shutdown();
   device.shutdown();
   glfwDestroyWindow(win);

@@ -16,6 +16,7 @@
 #include "iota/engine/scene_renderer.hpp"
 
 #include "iota/core/procedural_assets.hpp"
+#include "iota/core/thread_pool.hpp"
 #include "iota/core/types.hpp"
 #include "iota/core/utf8_path.hpp"
 #include "iota/dsp/filters.hpp"
@@ -327,18 +328,60 @@ struct ShapePoint {
   float tangentAngle = 0.0f;
 };
 
+struct CachedCircleUnit {
+  int count = 0;
+  float gap = -1.0f;
+  std::vector<float> nx;
+  std::vector<float> ny;
+  std::vector<float> tangentAngle;
+};
+
+const CachedCircleUnit& getOrBuildCircleUnit(std::vector<CachedCircleUnit>& cache, int count, float gap) {
+  for (const auto& entry : cache) {
+    if (entry.count == count && std::abs(entry.gap - gap) <= 1e-6f) {
+      return entry;
+    }
+  }
+  if (cache.size() >= 16u) {
+    cache.erase(cache.begin());
+  }
+  CachedCircleUnit entry;
+  entry.count = count;
+  entry.gap = gap;
+  entry.nx.resize(static_cast<size_t>(count));
+  entry.ny.resize(static_cast<size_t>(count));
+  entry.tangentAngle.resize(static_cast<size_t>(count));
+
+  const float startAngle = -kPi * 0.5f + gap * kPi;
+  const float sweep = (1.0f - gap) * kTwoPi;
+  const float invDenom = (count > 1 && gap > 1e-4f)
+                             ? (1.0f / static_cast<float>(count - 1))
+                             : (1.0f / static_cast<float>(count));
+  float* nxPtr = entry.nx.data();
+  float* nyPtr = entry.ny.data();
+  float* tanPtr = entry.tangentAngle.data();
+  for (int i = 0; i < count; ++i) {
+    const float ang = startAngle + (static_cast<float>(i) * invDenom) * sweep;
+    nxPtr[i] = std::cos(ang);
+    nyPtr[i] = std::sin(ang);
+    tanPtr[i] = ang + kPi * 0.5f;
+  }
+  cache.push_back(std::move(entry));
+  return cache.back();
+}
+
 void buildShapePathPoints(const iota::model::PropertyEntry* shapeProp,
                           iota::core::RectF rect,
                           int count,
+                          std::vector<CachedCircleUnit>& circleCache,
                           std::vector<ShapePoint>& outPoints) {
   outPoints.clear();
   if (count <= 0) return;
 
-  const std::string kind = shapeProp
-                               ? std::get<std::string>(std::get_if<std::string>(&shapeProp->value)
-                                                           ? shapeProp->value
-                                                           : iota::model::PropertyValue{std::string("Circle")})
-                               : std::string("Circle");
+  const std::string_view kind =
+      (shapeProp && std::get_if<std::string>(&shapeProp->value))
+          ? std::string_view(*std::get_if<std::string>(&shapeProp->value))
+          : std::string_view("Circle");
 
   const float cx = rect.centerX();
   const float cy = rect.centerY();
@@ -363,12 +406,14 @@ void buildShapePathPoints(const iota::model::PropertyEntry* shapeProp,
     return def;
   };
 
+  outPoints.resize(static_cast<size_t>(count));
+  ShapePoint* dst = outPoints.data();
+
   if (kind == "HorizontalLine") {
+    const float invDenom = (count > 1) ? (1.0f / static_cast<float>(count - 1)) : 0.0f;
     for (int i = 0; i < count; ++i) {
-      const float t = (count > 1) ? (static_cast<float>(i) / static_cast<float>(count - 1)) : 0.5f;
-      const float x = rect.left + t * rect.width();
-      const float y = cy;
-      outPoints.push_back({x, y, 0.0f, -1.0f, 0.0f});
+      const float t = (count > 1) ? (static_cast<float>(i) * invDenom) : 0.5f;
+      dst[i] = {rect.left + t * rect.width(), cy, 0.0f, -1.0f, 0.0f};
     }
     return;
   }
@@ -376,25 +421,23 @@ void buildShapePathPoints(const iota::model::PropertyEntry* shapeProp,
   if (kind == "SidedPolygon") {
     const int sides = std::clamp(childInt("sides", 6), 3, 18);
     const float rad = minDim * 0.5f * std::max(0.05f, childFloat("radius", 0.7f));
-    std::vector<iota::core::Vec2> verts(static_cast<size_t>(sides));
+    std::array<iota::core::Vec2, 18> verts{};
     for (int s = 0; s < sides; ++s) {
       const float a = -kPi * 0.5f + kTwoPi * (static_cast<float>(s) / static_cast<float>(sides));
       verts[static_cast<size_t>(s)] = {cx + std::cos(a) * rad, cy + std::sin(a) * rad};
     }
+    const float invCount = 1.0f / static_cast<float>(count);
     for (int i = 0; i < count; ++i) {
-      const float pos = (static_cast<float>(i) / static_cast<float>(count)) * static_cast<float>(sides);
+      const float pos = (static_cast<float>(i) * invCount) * static_cast<float>(sides);
       const int e = static_cast<int>(std::floor(pos)) % sides;
-      const int eNext = (e + 1) % sides;
+      const int eNext = (e + 1 < sides) ? (e + 1) : 0;
       const float localT = pos - std::floor(pos);
       const auto p0 = verts[static_cast<size_t>(e)];
       const auto p1 = verts[static_cast<size_t>(eNext)];
-      const float x = p0.x + (p1.x - p0.x) * localT;
-      const float y = p0.y + (p1.y - p0.y) * localT;
       const float ex = p1.x - p0.x;
       const float ey = p1.y - p0.y;
-      const float len = std::max(1e-4f, std::hypot(ex, ey));
-      // Outward normal for clockwise winding in Y-down screen space: (ey, -ex)
-      outPoints.push_back({x, y, ey / len, -ex / len, std::atan2(ey, ex)});
+      const float invLen = 1.0f / std::max(1e-4f, std::hypot(ex, ey));
+      dst[i] = {p0.x + ex * localT, p0.y + ey * localT, ey * invLen, -ex * invLen, std::atan2(ey, ex)};
     }
     return;
   }
@@ -411,34 +454,32 @@ void buildShapePathPoints(const iota::model::PropertyEntry* shapeProp,
         {cx - 0.65f * rad, cy + 0.85f * rad},
     }};
     const int segs = static_cast<int>(poly.size() - 1);
+    const float invCount = 1.0f / static_cast<float>(count);
     for (int i = 0; i < count; ++i) {
-      const float pos = (static_cast<float>(i) / static_cast<float>(count)) * static_cast<float>(segs);
+      const float pos = (static_cast<float>(i) * invCount) * static_cast<float>(segs);
       const int s = std::clamp(static_cast<int>(std::floor(pos)), 0, segs - 1);
       const float t = pos - static_cast<float>(s);
       const float x = poly[static_cast<size_t>(s)].x + (poly[static_cast<size_t>(s + 1)].x - poly[static_cast<size_t>(s)].x) * t;
       const float y = poly[static_cast<size_t>(s)].y + (poly[static_cast<size_t>(s + 1)].y - poly[static_cast<size_t>(s)].y) * t;
       const float dx = x - cx;
       const float dy = y - cy;
-      const float dLen = std::max(1e-4f, std::hypot(dx, dy));
-      outPoints.push_back({x, y, dx / dLen, dy / dLen, std::atan2(dy, dx) + kPi * 0.5f});
+      const float invDLen = 1.0f / std::max(1e-4f, std::hypot(dx, dy));
+      dst[i] = {x, y, dx * invDLen, dy * invDLen, std::atan2(dy, dx) + kPi * 0.5f};
     }
     return;
   }
 
-  // Circle (default)
+  // Circle (default): reuse cached unit directions to avoid per-frame sin/cos trig
   const float rad = minDim * 0.5f * std::max(0.05f, childFloat("radius", 0.7f));
   const float gap = std::clamp(childFloat("gap", 0.0f), 0.0f, 0.9f);
-  const float startAngle = -kPi * 0.5f + gap * kPi;
-  const float sweep = (1.0f - gap) * kTwoPi;
-
+  const auto& unit = getOrBuildCircleUnit(circleCache, count, gap);
+  const float* nxPtr = unit.nx.data();
+  const float* nyPtr = unit.ny.data();
+  const float* tanPtr = unit.tangentAngle.data();
   for (int i = 0; i < count; ++i) {
-    const float u = (count > 1 && gap > 1e-4f)
-                        ? (static_cast<float>(i) / static_cast<float>(count - 1))
-                        : (static_cast<float>(i) / static_cast<float>(count));
-    const float ang = startAngle + u * sweep;
-    const float nx = std::cos(ang);
-    const float ny = std::sin(ang);
-    outPoints.push_back({cx + nx * rad, cy + ny * rad, nx, ny, ang + kPi * 0.5f});
+    const float nx = nxPtr[i];
+    const float ny = nyPtr[i];
+    dst[i] = {cx + nx * rad, cy + ny * rad, nx, ny, tanPtr[i]};
   }
 }
 
@@ -739,7 +780,29 @@ struct SceneRenderer::Impl {
   FontAtlasCache fontCache;
   iota::dsp::MVarEvaluator mvarEval;
   iota::dsp::SoundKeysProcessor soundKeysProc;
+  struct AnalyzerEvalCache {
+    bool valid = false;
+    bool pausedSettled = false;
+    uint16_t stableFrames = 0;
+    uint64_t trackRevision = 0;
+    int sampleRate = 0;
+    double queryTime = -1.0;
+    float visOffsetMs = 0.0f;
+    iota::dsp::SpectrumConfig cfg{};
+    std::vector<float> prevSmoothedBars;
+    float prevBeat = 0.0f;
+  };
+  struct PendingAnalyzerJob {
+    size_t slot = 0;
+    int reqSamples = 0;
+    bool needsEval = true;
+    iota::dsp::SpectrumConfig cfg{};
+  };
+  iota::core::ThreadPool workerPool;
   std::vector<iota::dsp::AudioAnalyzer> analyzers{1};
+  std::vector<AnalyzerEvalCache> analyzerCaches{1};
+  std::vector<PendingAnalyzerJob> scratchProviderJobs;
+  std::vector<size_t> scratchActiveJobIndices;
   std::unordered_map<int, ParticleSystem> particleSystems;
   std::unordered_map<int, std::vector<EmitterSamplePoint>> cachedEmitterSamples;
 
@@ -782,6 +845,7 @@ struct SceneRenderer::Impl {
   std::vector<float> scratchHeightsPx;
   std::vector<float> scratchInterpHeights;
   std::vector<ShapePoint> scratchShape;
+  std::vector<CachedCircleUnit> circleUnitCache;
   std::vector<uint8_t> emitterSampleRgba;
   std::vector<EmitterSamplePoint> scratchEmitterSamples;
   int width = 0;
@@ -1608,50 +1672,76 @@ struct SceneRenderer::Impl {
     const bool mirror = childBool("mirror", false);
     const bool flipEveryOther = childBool("flipEveryOther", false);
 
-    auto packColor = [&](int idx, int count) -> uint32_t {
-      const float frac = std::fmod(
-          static_cast<float>(idx) / static_cast<float>(std::max(1, count - 1)) + colorOffset,
-          1.0f);
-      auto col = iota::core::ColorRgba::lerp(cFrom, cTo, frac < 0.0f ? frac + 1.0f : frac);
-      if (blend == iota::core::BlendMode::PreMulAlpha) {
+    const bool premul = (blend == iota::core::BlendMode::PreMulAlpha);
+    const bool uniformColor = (cFrom == cTo);
+    auto packPreMul = [premul](iota::core::ColorRgba col) noexcept -> uint32_t {
+      if (premul) {
         col.r = static_cast<uint8_t>((static_cast<uint32_t>(col.r) * col.a) / 255u);
         col.g = static_cast<uint8_t>((static_cast<uint32_t>(col.g) * col.a) / 255u);
         col.b = static_cast<uint8_t>((static_cast<uint32_t>(col.b) * col.a) / 255u);
       }
       return col.toPackedAbgrU32();
     };
+    const uint32_t uniformAbgr = packPreMul(cFrom);
 
     const int n = static_cast<int>(pts.size());
-    scratchVerts.clear();
-    scratchIndices.clear();
+    const float invCountM1 = 1.0f / static_cast<float>(std::max(1, n - 1));
+    auto packColor = [&](int idx) noexcept -> uint32_t {
+      if (uniformColor) {
+        return uniformAbgr;
+      }
+      const float val = static_cast<float>(idx) * invCountM1 + colorOffset;
+      const float frac = val - std::floor(val);
+      return packPreMul(iota::core::ColorRgba::lerp(cFrom, cTo, frac));
+    };
+
+    const ShapePoint* ptsPtr = pts.data();
+    const float* heightsPtr = heightsPx.data();
 
     if (*segKind == "Line") {
       // Continuous filled polygon wave strip
       const bool hasFixed = (std::abs(fixedH) > 1e-4f);
+      scratchVerts.resize(static_cast<size_t>(n) * 2u);
+      const int segLimit = closedShape ? n : (n - 1);
+      scratchIndices.resize(static_cast<size_t>(segLimit) * 6u);
+
+      iota::rhi::VertexPosColUv* vPtr = scratchVerts.data();
       for (int i = 0; i < n; ++i) {
-        const auto& pt = pts[static_cast<size_t>(i)];
-        float h = heightsPx[static_cast<size_t>(i)] * heightMul;
-        if (flipEveryOther && (i % 2 == 1)) {
+        const auto& pt = ptsPtr[i];
+        float h = heightsPtr[i] * heightMul;
+        if (flipEveryOther && ((i & 1) != 0)) {
           h = -h;
         }
         const float hIn = hasFixed ? h : (mirror ? -h : 0.0f);
         const float hOut = hasFixed ? (h + fixedH) : h;
-        const uint32_t abgr = packColor(i, n);
+        const uint32_t abgr = packColor(i);
 
-        scratchVerts.push_back({pt.x + pt.nx * hIn, pt.y + pt.ny * hIn, 0.0f, abgr, 0.5f, 0.5f});
-        scratchVerts.push_back({pt.x + pt.nx * hOut, pt.y + pt.ny * hOut, 0.0f, abgr, 0.5f, 0.5f});
+        vPtr[i * 2 + 0] = {pt.x + pt.nx * hIn, pt.y + pt.ny * hIn, 0.0f, abgr, 0.5f, 0.5f};
+        vPtr[i * 2 + 1] = {pt.x + pt.nx * hOut, pt.y + pt.ny * hOut, 0.0f, abgr, 0.5f, 0.5f};
       }
 
-      const int segLimit = closedShape ? n : (n - 1);
-      for (int i = 0; i < segLimit; ++i) {
+      uint32_t* iPtr = scratchIndices.data();
+      const int linearSegs = n - 1;
+      for (int i = 0; i < linearSegs; ++i) {
         const uint32_t i0 = static_cast<uint32_t>(i * 2);
-        const uint32_t i1 = static_cast<uint32_t>(((i + 1) % n) * 2);
-        scratchIndices.push_back(i0 + 0);
-        scratchIndices.push_back(i0 + 1);
-        scratchIndices.push_back(i1 + 1);
-        scratchIndices.push_back(i0 + 0);
-        scratchIndices.push_back(i1 + 1);
-        scratchIndices.push_back(i1 + 0);
+        const uint32_t i1 = i0 + 2u;
+        uint32_t* outIdx = iPtr + static_cast<size_t>(i) * 6u;
+        outIdx[0] = i0 + 0;
+        outIdx[1] = i0 + 1;
+        outIdx[2] = i1 + 1;
+        outIdx[3] = i0 + 0;
+        outIdx[4] = i1 + 1;
+        outIdx[5] = i1 + 0;
+      }
+      if (closedShape) {
+        const uint32_t i0 = static_cast<uint32_t>((n - 1) * 2);
+        uint32_t* outIdx = iPtr + static_cast<size_t>(linearSegs) * 6u;
+        outIdx[0] = i0 + 0;
+        outIdx[1] = i0 + 1;
+        outIdx[2] = 1u;
+        outIdx[3] = i0 + 0;
+        outIdx[4] = 1u;
+        outIdx[5] = 0u;
       }
       return;
     }
@@ -1659,55 +1749,68 @@ struct SceneRenderer::Impl {
     // Compute average spacing between consecutive points for bar thickness
     float avgStep = 8.0f;
     if (n >= 2) {
-      avgStep = std::max(2.0f, std::hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y));
+      avgStep = std::max(2.0f, std::hypot(ptsPtr[1].x - ptsPtr[0].x, ptsPtr[1].y - ptsPtr[0].y));
     }
     const float halfWidth = std::max(1.0f, avgStep * 0.42f * barWidthScale);
     const bool isSharp = (*segKind == "SharpBars");
     const bool isRound = (*segKind == "RoundBars");
     const bool hasFixed = (std::abs(fixedH) > 1e-4f);
 
-    for (int i = 0; i < n; ++i) {
-      const auto& pt = pts[static_cast<size_t>(i)];
-      const float rawH = heightsPx[static_cast<size_t>(i)] * heightMul;
-      const float hIn = hasFixed ? rawH : (mirror ? -rawH : 0.0f);
-      const float hOut = hasFixed ? (rawH + fixedH) : rawH;
-      const uint32_t abgr = packColor(i, n);
-
-      const float tx = -pt.ny * halfWidth;
-      const float ty = pt.nx * halfWidth;
-
-      const float bx0 = pt.x + pt.nx * hIn - tx;
-      const float by0 = pt.y + pt.ny * hIn - ty;
-      const float bx1 = pt.x + pt.nx * hIn + tx;
-      const float by1 = pt.y + pt.ny * hIn + ty;
-
-      if (isSharp) {
-        const float tipX = pt.x + pt.nx * hOut;
-        const float tipY = pt.y + pt.ny * hOut;
-        const uint32_t base = static_cast<uint32_t>(scratchVerts.size());
-        scratchVerts.push_back({bx0, by0, 0.0f, abgr, 0.5f, 0.5f});
-        scratchVerts.push_back({bx1, by1, 0.0f, abgr, 0.5f, 0.5f});
-        scratchVerts.push_back({tipX, tipY, 0.0f, abgr, 0.5f, 0.5f});
-        scratchIndices.push_back(base + 0);
-        scratchIndices.push_back(base + 1);
-        scratchIndices.push_back(base + 2);
-      } else {
-        const float tipScale = isRound ? 0.65f : 1.0f;
-        const float ox0 = pt.x + pt.nx * hOut - tx * tipScale;
-        const float oy0 = pt.y + pt.ny * hOut - ty * tipScale;
-        const float ox1 = pt.x + pt.nx * hOut + tx * tipScale;
-        const float oy1 = pt.y + pt.ny * hOut + ty * tipScale;
-        const uint32_t base = static_cast<uint32_t>(scratchVerts.size());
-        scratchVerts.push_back({bx0, by0, 0.0f, abgr, 0.5f, 0.5f});
-        scratchVerts.push_back({bx1, by1, 0.0f, abgr, 0.5f, 0.5f});
-        scratchVerts.push_back({ox1, oy1, 0.0f, abgr, 0.5f, 0.5f});
-        scratchVerts.push_back({ox0, oy0, 0.0f, abgr, 0.5f, 0.5f});
-        scratchIndices.push_back(base + 0);
-        scratchIndices.push_back(base + 1);
-        scratchIndices.push_back(base + 2);
-        scratchIndices.push_back(base + 0);
-        scratchIndices.push_back(base + 2);
-        scratchIndices.push_back(base + 3);
+    if (isSharp) {
+      scratchVerts.resize(static_cast<size_t>(n) * 3u);
+      scratchIndices.resize(static_cast<size_t>(n) * 3u);
+      iota::rhi::VertexPosColUv* vPtr = scratchVerts.data();
+      uint32_t* iPtr = scratchIndices.data();
+      for (int i = 0; i < n; ++i) {
+        const auto& pt = ptsPtr[i];
+        const float rawH = heightsPtr[i] * heightMul;
+        const float hIn = hasFixed ? rawH : (mirror ? -rawH : 0.0f);
+        const float hOut = hasFixed ? (rawH + fixedH) : rawH;
+        const uint32_t abgr = packColor(i);
+        const float tx = -pt.ny * halfWidth;
+        const float ty = pt.nx * halfWidth;
+        const float bx = pt.x + pt.nx * hIn;
+        const float by = pt.y + pt.ny * hIn;
+        const uint32_t base = static_cast<uint32_t>(i * 3);
+        vPtr[base + 0] = {bx - tx, by - ty, 0.0f, abgr, 0.5f, 0.5f};
+        vPtr[base + 1] = {bx + tx, by + ty, 0.0f, abgr, 0.5f, 0.5f};
+        vPtr[base + 2] = {pt.x + pt.nx * hOut, pt.y + pt.ny * hOut, 0.0f, abgr, 0.5f, 0.5f};
+        iPtr[base + 0] = base + 0;
+        iPtr[base + 1] = base + 1;
+        iPtr[base + 2] = base + 2;
+      }
+    } else {
+      scratchVerts.resize(static_cast<size_t>(n) * 4u);
+      scratchIndices.resize(static_cast<size_t>(n) * 6u);
+      iota::rhi::VertexPosColUv* vPtr = scratchVerts.data();
+      uint32_t* iPtr = scratchIndices.data();
+      const float tipScale = isRound ? 0.65f : 1.0f;
+      for (int i = 0; i < n; ++i) {
+        const auto& pt = ptsPtr[i];
+        const float rawH = heightsPtr[i] * heightMul;
+        const float hIn = hasFixed ? rawH : (mirror ? -rawH : 0.0f);
+        const float hOut = hasFixed ? (rawH + fixedH) : rawH;
+        const uint32_t abgr = packColor(i);
+        const float tx = -pt.ny * halfWidth;
+        const float ty = pt.nx * halfWidth;
+        const float bx = pt.x + pt.nx * hIn;
+        const float by = pt.y + pt.ny * hIn;
+        const float ox = pt.x + pt.nx * hOut;
+        const float oy = pt.y + pt.ny * hOut;
+        const float txs = tx * tipScale;
+        const float tys = ty * tipScale;
+        const uint32_t vBase = static_cast<uint32_t>(i * 4);
+        const uint32_t iBase = static_cast<uint32_t>(i * 6);
+        vPtr[vBase + 0] = {bx - tx, by - ty, 0.0f, abgr, 0.5f, 0.5f};
+        vPtr[vBase + 1] = {bx + tx, by + ty, 0.0f, abgr, 0.5f, 0.5f};
+        vPtr[vBase + 2] = {ox + txs, oy + tys, 0.0f, abgr, 0.5f, 0.5f};
+        vPtr[vBase + 3] = {ox - txs, oy - tys, 0.0f, abgr, 0.5f, 0.5f};
+        iPtr[iBase + 0] = vBase + 0;
+        iPtr[iBase + 1] = vBase + 1;
+        iPtr[iBase + 2] = vBase + 2;
+        iPtr[iBase + 3] = vBase + 0;
+        iPtr[iBase + 4] = vBase + 2;
+        iPtr[iBase + 5] = vBase + 3;
       }
     }
   }
@@ -1781,7 +1884,7 @@ struct SceneRenderer::Impl {
     iota::dsp::interpolateBarCurve(scratchHeightsPx, curveMode, curveSubs, closedCurve, scratchInterpHeights);
 
     const int renderCount = static_cast<int>(scratchInterpHeights.size());
-    buildShapePathPoints(shapeProp, rect, renderCount, scratchShape);
+    buildShapePathPoints(shapeProp, rect, renderCount, circleUnitCache, scratchShape);
 
     const float colorBlendOffset = mvarEval.evaluateScalar(
         iota::dsp::MVarEvaluator::makeKey(rid, "colorBlendOffset"),
@@ -2025,7 +2128,7 @@ struct SceneRenderer::Impl {
       layerSamplesSpan = cachedSamples;
     }
 
-    ps.step(cfg, rect, width, height, mctx.dt, layerSamplesSpan);
+    ps.step(cfg, rect, width, height, mctx.dt, layerSamplesSpan, &workerPool);
     if (stats) {
       stats->activeParticles += ps.activeCount();
       stats->activeAuxParticles += ps.auxCount();
@@ -3198,6 +3301,7 @@ void SceneRenderer::resetSimulation() {
   for (auto& a : impl_->analyzers) {
     a.reset();
   }
+  impl_->analyzerCaches.clear();
   impl_->particleSystems.clear();
   impl_->cachedEmitterSamples.clear();
   impl_->motionBlurPrevTransforms.clear();
@@ -3250,64 +3354,154 @@ iota::rhi::RenderTargetHandle SceneRenderer::renderFrame(const iota::model::Proj
       height,
       hdrEnabled ? iota::rhi::PixelFormat::Rgba16F : iota::rhi::PixelFormat::Rgba8);
 
-  // Count and run all AudioProviders across the project (unlimited count)
-  int providerCount = 0;
-  for (const auto& comp : project.compositions) {
-    for (const auto& el : comp.elements) {
-      if (el.type == iota::model::ElementType::AudioProvider) {
-        ++providerCount;
-      }
-    }
-  }
-  const size_t neededAnalyzers = static_cast<size_t>(std::max(1, providerCount));
-  if (impl_->analyzers.size() < neededAnalyzers) {
-    impl_->analyzers.resize(neededAnalyzers);
-  }
-
-  int providerSlot = 0;
+  // Count, cache-check, extract PCM once, and evaluate active AudioProviders in parallel
+  auto& jobs = impl_->scratchProviderJobs;
+  jobs.clear();
+  const bool isPlaying = audio.isPlaying();
+  const int sampleRate = audio.sampleRate();
+  const double trackDuration = audio.durationSeconds();
+  const uint64_t trackRev = audio.trackRevision();
   const double queryTime = timing.isExporting ? timing.playAccumTimeSec : audio.currentTimeSeconds();
+  const bool dynamicEval = isPlaying || timing.isExporting;
+
   for (const auto& comp : project.compositions) {
     for (const auto& el : comp.elements) {
       if (el.type == iota::model::ElementType::AudioProvider) {
         const auto cfg = iota::dsp::spectrumConfigFromElement(el);
-        impl_->analyzers[static_cast<size_t>(providerSlot)].setConfig(cfg);
         const int reqSamples = (cfg.kind == iota::dsp::SampleProviderKind::Spectrum2)
-                                   ? std::clamp((cfg.audioDurationMs * audio.sampleRate()) / 1000, 64, 32768)
+                                   ? std::clamp((cfg.audioDurationMs * sampleRate) / 1000, 64, 32768)
                                    : std::clamp(1 << cfg.inputSizePow, 32, 32768);
-        audio.extractMonoWindow(queryTime, reqSamples, timing.visOffsetMs, impl_->scratchPcm);
-
-        iota::dsp::AudioFrameInput fi;
-        fi.monoPcm = impl_->scratchPcm;
-        fi.sampleRate = audio.sampleRate();
-        fi.dt = timing.dt;
-        fi.songTimeSec = timing.totalTimeSec;
-        fi.trackPositionSec = queryTime;
-        fi.trackDurationSec = audio.durationSeconds();
-        fi.isPlaying = audio.isPlaying();
-        fi.isExporting = timing.isExporting;
-        const auto& res = impl_->analyzers[static_cast<size_t>(providerSlot)].process(fi);
-        if (providerSlot == 0 && outStats) {
-          outStats->beat = res.beat;
-          outStats->peakBarIndex = res.peakBarIndex;
-          outStats->lastBars = res.smoothedBars;
-        }
-        ++providerSlot;
+        jobs.push_back({jobs.size(), reqSamples, true, cfg});
       }
     }
   }
-  if (providerSlot == 0) {
-    // Ensure analyzer slot 0 stays active even if preset omits AudioProvider
-    impl_->analyzers[0].setConfig(iota::dsp::SpectrumConfig{});
-    audio.extractMonoWindow(queryTime, 4096, timing.visOffsetMs, impl_->scratchPcm);
-    iota::dsp::AudioFrameInput fi{impl_->scratchPcm, audio.sampleRate(), timing.dt, timing.totalTimeSec,
-                                   queryTime, audio.durationSeconds(), audio.isPlaying(), timing.isExporting};
-    const auto& res = impl_->analyzers[0].process(fi);
-    if (outStats) {
-      outStats->beat = res.beat;
-      outStats->peakBarIndex = res.peakBarIndex;
-      outStats->lastBars = res.smoothedBars;
+  if (jobs.empty()) {
+    jobs.push_back({0u, 4096, true, iota::dsp::SpectrumConfig{}});
+  }
+
+  const size_t neededAnalyzers = jobs.size();
+  if (impl_->analyzers.size() < neededAnalyzers) {
+    impl_->analyzers.resize(neededAnalyzers);
+  }
+  if (impl_->analyzerCaches.size() < neededAnalyzers) {
+    impl_->analyzerCaches.resize(neededAnalyzers);
+  }
+
+  int maxReqSamples = 0;
+  auto& activeJobIndices = impl_->scratchActiveJobIndices;
+  activeJobIndices.clear();
+  for (size_t i = 0; i < jobs.size(); ++i) {
+    auto& job = jobs[i];
+    const auto& cache = impl_->analyzerCaches[job.slot];
+    const auto& lastRes = impl_->analyzers[job.slot].lastResult();
+    if (!dynamicEval && cache.valid && cache.pausedSettled &&
+        cache.trackRevision == trackRev &&
+        cache.sampleRate == sampleRate &&
+        std::abs(cache.queryTime - queryTime) <= 1e-6 &&
+        std::abs(cache.visOffsetMs - timing.visOffsetMs) <= 1e-4f &&
+        cache.cfg == job.cfg &&
+        !lastRes.smoothedBars.empty()) {
+      job.needsEval = false;
+      continue;
     }
-    providerSlot = 1;
+    job.needsEval = true;
+    maxReqSamples = std::max(maxReqSamples, job.reqSamples);
+    activeJobIndices.push_back(i);
+  }
+
+  if (!activeJobIndices.empty() && maxReqSamples > 0) {
+    audio.extractMonoWindow(queryTime, maxReqSamples, timing.visOffsetMs, impl_->scratchPcm);
+  }
+
+  auto runJob = [&](size_t activeIdx) {
+    const auto& job = jobs[activeJobIndices[activeIdx]];
+    auto& analyzer = impl_->analyzers[job.slot];
+    analyzer.setConfig(job.cfg);
+
+    const size_t avail = impl_->scratchPcm.size();
+    const size_t spanLen = std::min(avail, static_cast<size_t>(std::max(0, job.reqSamples)));
+    iota::dsp::AudioFrameInput fi;
+    fi.monoPcm = std::span<const float>(impl_->scratchPcm.data(), spanLen);
+    fi.sampleRate = sampleRate;
+    fi.dt = timing.dt;
+    fi.songTimeSec = timing.totalTimeSec;
+    fi.trackPositionSec = queryTime;
+    fi.trackDurationSec = trackDuration;
+    fi.isPlaying = isPlaying;
+    fi.isExporting = timing.isExporting;
+    auto& cache = impl_->analyzerCaches[job.slot];
+    const bool sameKeyAsPrev = !dynamicEval && cache.valid &&
+        cache.trackRevision == trackRev &&
+        cache.sampleRate == sampleRate &&
+        std::abs(cache.queryTime - queryTime) <= 1e-6 &&
+        std::abs(cache.visOffsetMs - timing.visOffsetMs) <= 1e-4f &&
+        cache.cfg == job.cfg;
+    if (sameKeyAsPrev) {
+      cache.prevSmoothedBars = analyzer.lastResult().smoothedBars;
+      cache.prevBeat = analyzer.lastResult().beat;
+    }
+
+    const auto& res = analyzer.process(fi);
+
+    bool atRest = (res.beat <= 1e-4f);
+    if (atRest) {
+      for (float v : res.smoothedBars) {
+        if (v > 1e-4f) {
+          atRest = false;
+          break;
+        }
+      }
+    }
+
+    if (sameKeyAsPrev) {
+      bool converged = (std::abs(res.beat - cache.prevBeat) <= 1e-4f) &&
+                       (res.smoothedBars.size() == cache.prevSmoothedBars.size());
+      if (converged) {
+        for (size_t b = 0; b < res.smoothedBars.size(); ++b) {
+          if (std::abs(res.smoothedBars[b] - cache.prevSmoothedBars[b]) > 1e-4f) {
+            converged = false;
+            break;
+          }
+        }
+      }
+      if (converged) {
+        cache.stableFrames = static_cast<uint16_t>(std::min<int>(cache.stableFrames + 1, 64));
+      } else {
+        cache.stableFrames = 0;
+      }
+      cache.pausedSettled = (cache.stableFrames >= (atRest ? 2u : 24u));
+    } else if (!dynamicEval && atRest) {
+      cache.stableFrames = 1;
+      cache.pausedSettled = true;
+    } else {
+      cache.stableFrames = 0;
+      cache.pausedSettled = false;
+    }
+
+    cache.valid = true;
+    cache.trackRevision = trackRev;
+    cache.sampleRate = sampleRate;
+    cache.queryTime = queryTime;
+    cache.visOffsetMs = timing.visOffsetMs;
+    cache.cfg = job.cfg;
+  };
+
+  if (activeJobIndices.size() >= 2u) {
+    impl_->workerPool.parallelFor(activeJobIndices.size(), 1u, [&](size_t begin, size_t end) {
+      for (size_t k = begin; k < end; ++k) {
+        runJob(k);
+      }
+    });
+  } else if (activeJobIndices.size() == 1u) {
+    runJob(0u);
+  }
+
+  const int providerSlot = static_cast<int>(neededAnalyzers);
+  if (outStats && !impl_->analyzers.empty()) {
+    const auto& primaryRes = impl_->analyzers[0].lastResult();
+    outStats->beat = primaryRes.beat;
+    outStats->peakBarIndex = primaryRes.peakBarIndex;
+    outStats->lastBars = primaryRes.smoothedBars;
   }
 
   const iota::model::Element* soundKeysEl = nullptr;

@@ -15,6 +15,7 @@
 
 add_library(iota_core STATIC
   src/types.cpp
+  src/thread_pool.cpp
   src/utf8_path.cpp
   src/zip_archive.cpp
   src/procedural_assets.cpp

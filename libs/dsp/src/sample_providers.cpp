@@ -31,6 +31,10 @@
 #include <cstdint>
 #include <numeric>
 
+#if (defined(__x86_64__) || defined(_M_X64)) && !defined(__EMSCRIPTEN__)
+#include <immintrin.h>
+#endif
+
 namespace iota::dsp {
 
 namespace {
@@ -89,6 +93,350 @@ struct KissFftDeleter {
   }
 };
 
+// 11-tap maximally-flat half-band 2x FIR decimator (DC gain = 1.0, ~-42.5 dB stopband at 0.8*fs_out).
+void downsample2xHalfBand(std::span<const float> in, std::vector<float>& out) {
+  const int inSize = static_cast<int>(in.size());
+  const int outSize = inSize / 2;
+  out.resize(static_cast<size_t>(outSize));
+  if (outSize <= 0) {
+    return;
+  }
+
+  constexpr float c0 = 0.5f;
+  constexpr float c1 = 150.0f / 512.0f;
+  constexpr float c3 = -25.0f / 512.0f;
+  constexpr float c5 = 3.0f / 512.0f;
+
+  const float* p = in.data();
+  float* dst = out.data();
+  auto at = [p, inSize](int idx) noexcept -> float {
+    return p[std::clamp(idx, 0, inSize - 1)];
+  };
+
+  const int interiorStart = 3;
+  const int interiorEnd = (inSize >= 6) ? ((inSize - 6) / 2 + 1) : 0;
+  const int headEnd = std::min(outSize, interiorStart);
+  for (int k = 0; k < headEnd; ++k) {
+    const int center = k * 2;
+    dst[k] = c0 * at(center) +
+             c1 * (at(center - 1) + at(center + 1)) +
+             c3 * (at(center - 3) + at(center + 3)) +
+             c5 * (at(center - 5) + at(center + 5));
+  }
+
+  const int fastStart = headEnd;
+  const int fastEnd = std::max(fastStart, std::min(outSize, interiorEnd));
+  for (int k = fastStart; k < fastEnd; ++k) {
+    const int center = k * 2;
+    dst[k] = c0 * p[center] +
+             c1 * (p[center - 1] + p[center + 1]) +
+             c3 * (p[center - 3] + p[center + 3]) +
+             c5 * (p[center - 5] + p[center + 5]);
+  }
+
+  for (int k = fastEnd; k < outSize; ++k) {
+    const int center = k * 2;
+    dst[k] = c0 * at(center) +
+             c1 * (at(center - 1) + at(center + 1)) +
+             c3 * (at(center - 3) + at(center + 3)) +
+             c5 * (at(center - 5) + at(center + 5));
+  }
+}
+
+void finishGoertzelBlock(int idxStart,
+                         int lanes,
+                         const double* s1Arr,
+                         const double* s2Arr,
+                         const double* cosPtr,
+                         const double* sinPtr,
+                         const float* gainPtr,
+                         const uint8_t* activePtr,
+                         double invNScale,
+                         float* outBars) noexcept {
+  for (int j = 0; j < lanes; ++j) {
+    const int idx = idxStart + j;
+    if (!activePtr[idx]) {
+      outBars[idx] = 0.0f;
+      continue;
+    }
+    const double re = cosPtr[idx] * s1Arr[j] - s2Arr[j];
+    const double im = sinPtr[idx] * s1Arr[j];
+    const float mag = static_cast<float>(std::sqrt(re * re + im * im) * invNScale);
+    outBars[idx] = mag * gainPtr[idx];
+  }
+}
+
+#if (defined(__GNUC__) || defined(__clang__)) && defined(__x86_64__) && !defined(__EMSCRIPTEN__)
+bool hasAvx2FmaSupport() noexcept {
+  static const bool supported = []() noexcept {
+    __builtin_cpu_init();
+    return __builtin_cpu_supports("avx2") && __builtin_cpu_supports("fma");
+  }();
+  return supported;
+}
+
+__attribute__((target("avx2,fma"))) void goertzelPassAvx2Fma(int barCount,
+                                                              int nSamples,
+                                                              const double* xPtr,
+                                                              const double* twoCosPtr,
+                                                              const double* cosPtr,
+                                                              const double* sinPtr,
+                                                              const float* gainPtr,
+                                                              const uint8_t* activePtr,
+                                                              double invNScale,
+                                                              float* outBars) noexcept {
+  int b = 0;
+  for (; b + 8 <= barCount; b += 8) {
+    uint64_t anyActiveMask = 0;
+    for (int j = 0; j < 8; ++j) {
+      anyActiveMask |= activePtr[b + j];
+    }
+    if (anyActiveMask == 0) {
+      for (int j = 0; j < 8; ++j) {
+        outBars[b + j] = 0.0f;
+      }
+      continue;
+    }
+
+    const __m256d tcA = _mm256_loadu_pd(twoCosPtr + b);
+    const __m256d tcB = _mm256_loadu_pd(twoCosPtr + b + 4);
+    __m256d s1A = _mm256_setzero_pd();
+    __m256d s2A = _mm256_setzero_pd();
+    __m256d s1B = _mm256_setzero_pd();
+    __m256d s2B = _mm256_setzero_pd();
+
+    int n = 0;
+    for (; n + 2 <= nSamples; n += 2) {
+      const __m256d x0 = _mm256_set1_pd(xPtr[n]);
+      s2A = _mm256_fmadd_pd(tcA, s1A, _mm256_sub_pd(x0, s2A));
+      s2B = _mm256_fmadd_pd(tcB, s1B, _mm256_sub_pd(x0, s2B));
+      const __m256d x1 = _mm256_set1_pd(xPtr[n + 1]);
+      s1A = _mm256_fmadd_pd(tcA, s2A, _mm256_sub_pd(x1, s1A));
+      s1B = _mm256_fmadd_pd(tcB, s2B, _mm256_sub_pd(x1, s1B));
+    }
+    if (n < nSamples) {
+      const __m256d xLast = _mm256_set1_pd(xPtr[n]);
+      const __m256d tA = _mm256_fmadd_pd(tcA, s1A, _mm256_sub_pd(xLast, s2A));
+      const __m256d tB = _mm256_fmadd_pd(tcB, s1B, _mm256_sub_pd(xLast, s2B));
+      s2A = s1A;
+      s1A = tA;
+      s2B = s1B;
+      s1B = tB;
+    }
+
+    alignas(32) double s1Arr[8];
+    alignas(32) double s2Arr[8];
+    _mm256_store_pd(s1Arr, s1A);
+    _mm256_store_pd(s1Arr + 4, s1B);
+    _mm256_store_pd(s2Arr, s2A);
+    _mm256_store_pd(s2Arr + 4, s2B);
+    finishGoertzelBlock(b, 8, s1Arr, s2Arr, cosPtr, sinPtr, gainPtr, activePtr, invNScale, outBars);
+  }
+
+  for (; b + 4 <= barCount; b += 4) {
+    if ((activePtr[b] | activePtr[b + 1] | activePtr[b + 2] | activePtr[b + 3]) == 0) {
+      outBars[b + 0] = 0.0f;
+      outBars[b + 1] = 0.0f;
+      outBars[b + 2] = 0.0f;
+      outBars[b + 3] = 0.0f;
+      continue;
+    }
+
+    const __m256d tc = _mm256_loadu_pd(twoCosPtr + b);
+    __m256d s1 = _mm256_setzero_pd();
+    __m256d s2 = _mm256_setzero_pd();
+
+    int n = 0;
+    for (; n + 2 <= nSamples; n += 2) {
+      const __m256d x0 = _mm256_set1_pd(xPtr[n]);
+      s2 = _mm256_fmadd_pd(tc, s1, _mm256_sub_pd(x0, s2));
+      const __m256d x1 = _mm256_set1_pd(xPtr[n + 1]);
+      s1 = _mm256_fmadd_pd(tc, s2, _mm256_sub_pd(x1, s1));
+    }
+    if (n < nSamples) {
+      const __m256d xLast = _mm256_set1_pd(xPtr[n]);
+      const __m256d t = _mm256_fmadd_pd(tc, s1, _mm256_sub_pd(xLast, s2));
+      s2 = s1;
+      s1 = t;
+    }
+
+    alignas(32) double s1Arr[4];
+    alignas(32) double s2Arr[4];
+    _mm256_store_pd(s1Arr, s1);
+    _mm256_store_pd(s2Arr, s2);
+    finishGoertzelBlock(b, 4, s1Arr, s2Arr, cosPtr, sinPtr, gainPtr, activePtr, invNScale, outBars);
+  }
+
+  for (; b < barCount; ++b) {
+    if (!activePtr[b]) {
+      outBars[b] = 0.0f;
+      continue;
+    }
+    const double tc = twoCosPtr[b];
+    double s1 = 0.0, s2 = 0.0;
+    for (int n = 0; n < nSamples; ++n) {
+      const double t = xPtr[n] + tc * s1 - s2;
+      s2 = s1;
+      s1 = t;
+    }
+    const double re = cosPtr[b] * s1 - s2;
+    const double im = sinPtr[b] * s1;
+    outBars[b] = static_cast<float>(std::sqrt(re * re + im * im) * invNScale) * gainPtr[b];
+  }
+}
+#endif
+
+#if (defined(__x86_64__) || defined(_M_X64)) && !defined(__EMSCRIPTEN__)
+void goertzelPassSse2(int barCount,
+                      int nSamples,
+                      const double* xPtr,
+                      const double* twoCosPtr,
+                      const double* cosPtr,
+                      const double* sinPtr,
+                      const float* gainPtr,
+                      const uint8_t* activePtr,
+                      double invNScale,
+                      float* outBars) noexcept {
+  int b = 0;
+  for (; b + 4 <= barCount; b += 4) {
+    if ((activePtr[b] | activePtr[b + 1] | activePtr[b + 2] | activePtr[b + 3]) == 0) {
+      outBars[b + 0] = 0.0f;
+      outBars[b + 1] = 0.0f;
+      outBars[b + 2] = 0.0f;
+      outBars[b + 3] = 0.0f;
+      continue;
+    }
+
+    const __m128d tcA = _mm_loadu_pd(twoCosPtr + b);
+    const __m128d tcB = _mm_loadu_pd(twoCosPtr + b + 2);
+    __m128d s1A = _mm_setzero_pd();
+    __m128d s2A = _mm_setzero_pd();
+    __m128d s1B = _mm_setzero_pd();
+    __m128d s2B = _mm_setzero_pd();
+
+    int n = 0;
+    for (; n + 2 <= nSamples; n += 2) {
+      const __m128d x0 = _mm_set1_pd(xPtr[n]);
+      s2A = _mm_add_pd(_mm_sub_pd(x0, s2A), _mm_mul_pd(tcA, s1A));
+      s2B = _mm_add_pd(_mm_sub_pd(x0, s2B), _mm_mul_pd(tcB, s1B));
+      const __m128d x1 = _mm_set1_pd(xPtr[n + 1]);
+      s1A = _mm_add_pd(_mm_sub_pd(x1, s1A), _mm_mul_pd(tcA, s2A));
+      s1B = _mm_add_pd(_mm_sub_pd(x1, s1B), _mm_mul_pd(tcB, s2B));
+    }
+    if (n < nSamples) {
+      const __m128d xLast = _mm_set1_pd(xPtr[n]);
+      const __m128d tA = _mm_add_pd(_mm_sub_pd(xLast, s2A), _mm_mul_pd(tcA, s1A));
+      const __m128d tB = _mm_add_pd(_mm_sub_pd(xLast, s2B), _mm_mul_pd(tcB, s1B));
+      s2A = s1A;
+      s1A = tA;
+      s2B = s1B;
+      s1B = tB;
+    }
+
+    alignas(16) double s1Arr[4];
+    alignas(16) double s2Arr[4];
+    _mm_store_pd(s1Arr, s1A);
+    _mm_store_pd(s1Arr + 2, s1B);
+    _mm_store_pd(s2Arr, s2A);
+    _mm_store_pd(s2Arr + 2, s2B);
+    finishGoertzelBlock(b, 4, s1Arr, s2Arr, cosPtr, sinPtr, gainPtr, activePtr, invNScale, outBars);
+  }
+
+  for (; b < barCount; ++b) {
+    if (!activePtr[b]) {
+      outBars[b] = 0.0f;
+      continue;
+    }
+    const double tc = twoCosPtr[b];
+    double s1 = 0.0, s2 = 0.0;
+    for (int n = 0; n < nSamples; ++n) {
+      const double t = xPtr[n] + tc * s1 - s2;
+      s2 = s1;
+      s1 = t;
+    }
+    const double re = cosPtr[b] * s1 - s2;
+    const double im = sinPtr[b] * s1;
+    outBars[b] = static_cast<float>(std::sqrt(re * re + im * im) * invNScale) * gainPtr[b];
+  }
+}
+#endif
+
+[[maybe_unused]] void goertzelPassScalar(int barCount,
+                        int nSamples,
+                        const double* xPtr,
+                        const double* twoCosPtr,
+                        const double* cosPtr,
+                        const double* sinPtr,
+                        const float* gainPtr,
+                        const uint8_t* activePtr,
+                        double invNScale,
+                        float* outBars) noexcept {
+  int b = 0;
+  for (; b + 4 <= barCount; b += 4) {
+    if ((activePtr[b] | activePtr[b + 1] | activePtr[b + 2] | activePtr[b + 3]) == 0) {
+      outBars[b + 0] = 0.0f;
+      outBars[b + 1] = 0.0f;
+      outBars[b + 2] = 0.0f;
+      outBars[b + 3] = 0.0f;
+      continue;
+    }
+    const double tc0 = twoCosPtr[b + 0];
+    const double tc1 = twoCosPtr[b + 1];
+    const double tc2 = twoCosPtr[b + 2];
+    const double tc3 = twoCosPtr[b + 3];
+    double s10 = 0.0, s20 = 0.0;
+    double s11 = 0.0, s21 = 0.0;
+    double s12 = 0.0, s22 = 0.0;
+    double s13 = 0.0, s23 = 0.0;
+
+    int n = 0;
+    for (; n + 2 <= nSamples; n += 2) {
+      const double x0 = xPtr[n];
+      s20 = x0 + tc0 * s10 - s20;
+      s21 = x0 + tc1 * s11 - s21;
+      s22 = x0 + tc2 * s12 - s22;
+      s23 = x0 + tc3 * s13 - s23;
+      const double x1 = xPtr[n + 1];
+      s10 = x1 + tc0 * s20 - s10;
+      s11 = x1 + tc1 * s21 - s11;
+      s12 = x1 + tc2 * s22 - s12;
+      s13 = x1 + tc3 * s23 - s13;
+    }
+    if (n < nSamples) {
+      const double xLast = xPtr[n];
+      const double t0 = xLast + tc0 * s10 - s20;
+      const double t1 = xLast + tc1 * s11 - s21;
+      const double t2 = xLast + tc2 * s12 - s22;
+      const double t3 = xLast + tc3 * s13 - s23;
+      s20 = s10; s10 = t0;
+      s21 = s11; s11 = t1;
+      s22 = s12; s12 = t2;
+      s23 = s13; s13 = t3;
+    }
+
+    const double s1Arr[4] = {s10, s11, s12, s13};
+    const double s2Arr[4] = {s20, s21, s22, s23};
+    finishGoertzelBlock(b, 4, s1Arr, s2Arr, cosPtr, sinPtr, gainPtr, activePtr, invNScale, outBars);
+  }
+
+  for (; b < barCount; ++b) {
+    if (!activePtr[b]) {
+      outBars[b] = 0.0f;
+      continue;
+    }
+    const double tc = twoCosPtr[b];
+    double s1 = 0.0, s2 = 0.0;
+    for (int n = 0; n < nSamples; ++n) {
+      const double t = xPtr[n] + tc * s1 - s2;
+      s2 = s1;
+      s1 = t;
+    }
+    const double re = cosPtr[b] * s1 - s2;
+    const double im = sinPtr[b] * s1;
+    outBars[b] = static_cast<float>(std::sqrt(re * re + im * im) * invNScale) * gainPtr[b];
+  }
+}
+
 }  // namespace
 
 struct AudioAnalyzer::Impl {
@@ -100,11 +448,15 @@ struct AudioAnalyzer::Impl {
   std::vector<float> fftMagnitudes;
   std::vector<float> preSmoothedFftMags;
 
-  // Cached Spectrum2 Goertzel filterbank parameters + cached bar frequencies & Hann window
+  // Cached Spectrum2 Goertzel filterbank parameters + multirate decimation & Hann window buffers
   std::vector<float> cachedBarFreqs;
+  float maxActiveBarHz = 0.0f;
   std::vector<float> cachedHann;
+  std::vector<float> decimBufA;
+  std::vector<float> decimBufB;
+  std::vector<double> windowedPcmD;
   int hannSize = 0;
-  int lutSampleRate = 0;
+  double lutSampleRate = -1.0;
   bool goertzelDirty = true;
   std::vector<double> goertzelTwoCos;
   std::vector<double> goertzelCos;
@@ -142,12 +494,23 @@ struct AudioAnalyzer::Impl {
     }
   }
 
-  void ensureGoertzelTables(const SpectrumConfig& cfg, int effectiveSampleRate) {
-    if (!goertzelDirty && lutSampleRate == effectiveSampleRate && !goertzelTwoCos.empty()) {
+  void updateMaxActiveBarHz() noexcept {
+    float maxHz = 0.0f;
+    for (float f : cachedBarFreqs) {
+      if (f >= 1.0f && f > maxHz) {
+        maxHz = f;
+      }
+    }
+    maxActiveBarHz = maxHz;
+  }
+
+  void ensureGoertzelTables(const SpectrumConfig& cfg, double effectiveSampleRate) {
+    if (!goertzelDirty && std::abs(lutSampleRate - effectiveSampleRate) < 1e-6 && !goertzelTwoCos.empty()) {
       return;
     }
     if (cachedBarFreqs.empty()) {
       cachedBarFreqs = computeBarFrequencies(cfg);
+      updateMaxActiveBarHz();
     }
     lutSampleRate = effectiveSampleRate;
     goertzelDirty = false;
@@ -159,7 +522,7 @@ struct AudioAnalyzer::Impl {
     goertzelGainMul.resize(nBars);
     goertzelActive.resize(nBars);
 
-    const double fs = static_cast<double>(std::max(effectiveSampleRate, 8000));
+    const double fs = std::max(effectiveSampleRate, 500.0);
     const double twoPiOverFs = (2.0 * static_cast<double>(kPi)) / fs;
 
     for (size_t i = 0; i < nBars; ++i) {
@@ -385,6 +748,7 @@ void AudioAnalyzer::setConfig(const SpectrumConfig& cfg) {
   impl_->configInitialized = true;
   cfg_ = cfg;
   impl_->cachedBarFreqs = computeBarFrequencies(cfg_);
+  impl_->updateMaxActiveBarHz();
   impl_->goertzelDirty = true;
   if (cfg_.kind == SampleProviderKind::Spectrum) {
     impl_->sharpenKernel.configure(static_cast<int>(std::lround(cfg_.filterRadius)), cfg_.filterStrength);
@@ -397,6 +761,7 @@ void AudioAnalyzer::setConfig(const SpectrumConfig& cfg) {
 const std::vector<float>& AudioAnalyzer::cachedBarFrequencies() const noexcept {
   if (impl_->cachedBarFreqs.empty()) {
     impl_->cachedBarFreqs = computeBarFrequencies(cfg_);
+    impl_->updateMaxActiveBarHz();
   }
   return impl_->cachedBarFreqs;
 }
@@ -461,7 +826,6 @@ const AudioAnalysisResult& AudioAnalyzer::process(const AudioFrameInput& input) 
   }
 
   const int decimation = (!cfg_.highQualityAudioCapture && cfg_.kind != SampleProviderKind::Spectrum) ? 2 : 1;
-  const int effectiveRate = sampleRate / decimation;
   const int availSamples = static_cast<int>(input.monoPcm.size());
 
   if (cfg_.kind == SampleProviderKind::Waveform) {
@@ -590,34 +954,65 @@ const AudioAnalysisResult& AudioAnalyzer::process(const AudioFrameInput& input) 
 
     impl_->sharpenKernel.apply(impl_->workBars, result_.rawBars);
   } else {
-    // Spectrum2: Branchless 4-wide Goertzel filterbank across per-bar frequency centers
-    impl_->ensureGoertzelTables(cfg_, effectiveRate);
+    // Spectrum2: Safe power-of-two multirate half-band decimation + SIMD double-precision Goertzel
+    if (impl_->cachedBarFreqs.empty()) {
+      impl_->cachedBarFreqs = computeBarFrequencies(cfg_);
+      impl_->updateMaxActiveBarHz();
+    }
 
-    const int targetSamples = std::clamp((cfg_.audioDurationMs * effectiveRate) / 1000, 64, 32768);
-    const int availDecimated = availSamples / decimation;
-    const int nSamples = std::min(targetSamples, std::max(1, availDecimated));
+    const int fullTargetSamples = std::clamp((cfg_.audioDurationMs * sampleRate) / 1000, 64, 32768);
+    const int usedFullSamples = std::min(fullTargetSamples, availSamples);
 
-    impl_->ensureHannWindow(nSamples);
-    impl_->windowedPcm.resize(static_cast<size_t>(nSamples));
-    const float* hann = impl_->cachedHann.data();
-    const float* pcmPtr = input.monoPcm.data();
-    if (decimation == 2) {
-      for (int n = 0; n < nSamples; ++n) {
-        const size_t idx0 = static_cast<size_t>(n * 2);
-        const float sample = (idx0 + 1 < static_cast<size_t>(availSamples))
-                                 ? (0.5f * (pcmPtr[idx0] + pcmPtr[idx0 + 1]))
-                                 : pcmPtr[idx0];
-        impl_->windowedPcm[static_cast<size_t>(n)] = sample * preScale * hann[n];
-      }
-    } else {
-      for (int n = 0; n < nSamples; ++n) {
-        impl_->windowedPcm[static_cast<size_t>(n)] = pcmPtr[n] * preScale * hann[n];
+    int totalDecim = (!cfg_.highQualityAudioCapture) ? 2 : 1;
+    while (totalDecim < 16) {
+      const int nextDecim = totalDecim * 2;
+      const double nextRate = static_cast<double>(sampleRate) / static_cast<double>(nextDecim);
+      const int nextSamples = usedFullSamples / nextDecim;
+      if (impl_->maxActiveBarHz > 0.0f &&
+          static_cast<double>(impl_->maxActiveBarHz) <= nextRate * 0.20 &&
+          nextSamples >= 128) {
+        totalDecim = nextDecim;
+      } else {
+        break;
       }
     }
 
+    // Clamp decimated sample count if input buffer was smaller than totalDecim * 2
+    if (totalDecim > 1 && (usedFullSamples / totalDecim) < 16) {
+      totalDecim = 1;
+    }
+
+    const double spectrumRate = static_cast<double>(sampleRate) / static_cast<double>(totalDecim);
+    impl_->ensureGoertzelTables(cfg_, spectrumRate);
+
+    std::span<const float> decimSrc = input.monoPcm.first(static_cast<size_t>(usedFullSamples));
+    if (totalDecim > 1) {
+      bool useBufA = true;
+      for (int step = 1; step < totalDecim; step *= 2) {
+        std::vector<float>& dstBuf = useBufA ? impl_->decimBufA : impl_->decimBufB;
+        downsample2xHalfBand(decimSrc, dstBuf);
+        decimSrc = dstBuf;
+        useBufA = !useBufA;
+      }
+    }
+
+    const int nSamples = std::max(1, static_cast<int>(decimSrc.size()));
+    impl_->ensureHannWindow(nSamples);
+    impl_->windowedPcmD.resize(static_cast<size_t>(nSamples));
+    const float* hann = impl_->cachedHann.data();
+    const float* pcmPtr = decimSrc.data();
+    double* xPtr = impl_->windowedPcmD.data();
+    const double preScaleD = static_cast<double>(preScale);
+    const int availDecim = static_cast<int>(decimSrc.size());
+    for (int n = 0; n < availDecim; ++n) {
+      xPtr[n] = static_cast<double>(pcmPtr[n]) * preScaleD * static_cast<double>(hann[n]);
+    }
+    if (availDecim == 0) {
+      xPtr[0] = 0.0;
+    }
+
     impl_->workBars.assign(static_cast<size_t>(barCount), 0.0f);
-    const double invNScale = 800.0 / static_cast<double>(std::max(1, nSamples));
-    const float* xPtr = impl_->windowedPcm.data();
+    const double invNScale = 800.0 / static_cast<double>(nSamples);
     const double* twoCosPtr = impl_->goertzelTwoCos.data();
     const double* cosPtr = impl_->goertzelCos.data();
     const double* sinPtr = impl_->goertzelSin.data();
@@ -625,61 +1020,17 @@ const AudioAnalysisResult& AudioAnalyzer::process(const AudioFrameInput& input) 
     const uint8_t* activePtr = impl_->goertzelActive.data();
     float* outBars = impl_->workBars.data();
 
-    int b = 0;
-    for (; b + 4 <= barCount; b += 4) {
-      const double tc0 = twoCosPtr[b + 0];
-      const double tc1 = twoCosPtr[b + 1];
-      const double tc2 = twoCosPtr[b + 2];
-      const double tc3 = twoCosPtr[b + 3];
-      double s10 = 0.0, s20 = 0.0;
-      double s11 = 0.0, s21 = 0.0;
-      double s12 = 0.0, s22 = 0.0;
-      double s13 = 0.0, s23 = 0.0;
-
-      for (int n = 0; n < nSamples; ++n) {
-        const double x = static_cast<double>(xPtr[n]);
-        const double t0 = x + tc0 * s10 - s20;
-        const double t1 = x + tc1 * s11 - s21;
-        const double t2 = x + tc2 * s12 - s22;
-        const double t3 = x + tc3 * s13 - s23;
-        s20 = s10; s10 = t0;
-        s21 = s11; s11 = t1;
-        s22 = s12; s12 = t2;
-        s23 = s13; s13 = t3;
-      }
-
-      const double s1Arr[4] = {s10, s11, s12, s13};
-      const double s2Arr[4] = {s20, s21, s22, s23};
-      for (int j = 0; j < 4; ++j) {
-        const int idx = b + j;
-        if (!activePtr[idx]) {
-          outBars[idx] = 0.0f;
-          continue;
-        }
-        const double re = cosPtr[idx] * s1Arr[j] - s2Arr[j];
-        const double im = sinPtr[idx] * s1Arr[j];
-        const float mag = static_cast<float>(std::sqrt(re * re + im * im) * invNScale);
-        outBars[idx] = mag * gainPtr[idx];
-      }
+#if (defined(__GNUC__) || defined(__clang__)) && defined(__x86_64__) && !defined(__EMSCRIPTEN__)
+    if (hasAvx2FmaSupport()) {
+      goertzelPassAvx2Fma(barCount, nSamples, xPtr, twoCosPtr, cosPtr, sinPtr, gainPtr, activePtr, invNScale, outBars);
+    } else {
+      goertzelPassSse2(barCount, nSamples, xPtr, twoCosPtr, cosPtr, sinPtr, gainPtr, activePtr, invNScale, outBars);
     }
-
-    for (; b < barCount; ++b) {
-      if (!activePtr[b]) {
-        outBars[b] = 0.0f;
-        continue;
-      }
-      const double tc = twoCosPtr[b];
-      double s1 = 0.0, s2 = 0.0;
-      for (int n = 0; n < nSamples; ++n) {
-        const double t = static_cast<double>(xPtr[n]) + tc * s1 - s2;
-        s2 = s1;
-        s1 = t;
-      }
-      const double re = cosPtr[b] * s1 - s2;
-      const double im = sinPtr[b] * s1;
-      const float mag = static_cast<float>(std::sqrt(re * re + im * im) * invNScale);
-      outBars[b] = mag * gainPtr[b];
-    }
+#elif (defined(__x86_64__) || defined(_M_X64)) && !defined(__EMSCRIPTEN__)
+    goertzelPassSse2(barCount, nSamples, xPtr, twoCosPtr, cosPtr, sinPtr, gainPtr, activePtr, invNScale, outBars);
+#else
+    goertzelPassScalar(barCount, nSamples, xPtr, twoCosPtr, cosPtr, sinPtr, gainPtr, activePtr, invNScale, outBars);
+#endif
 
     impl_->gaussKernel.apply(impl_->workBars, result_.rawBars);
   }
