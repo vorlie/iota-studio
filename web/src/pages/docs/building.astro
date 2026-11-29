@@ -1,5 +1,6 @@
 ---
 import DocsLayout from '../../layouts/DocsLayout.astro';
+import SystemRequirements from '../../components/SystemRequirements.astro';
 import { withBase } from '../../lib/url';
 
 const treeText = `.
@@ -49,50 +50,7 @@ const stack = [
     </p>
   </header>
 
-  <section class="space-y-3">
-    <h2 class="text-xl font-semibold text-white">System Requirements</h2>
-    <div class="overflow-x-auto rounded-xl border border-slate-800 bg-[#0d121c]">
-      <table class="w-full border-collapse text-left text-xs">
-        <thead class="border-b border-slate-800 bg-slate-900/60 text-slate-300">
-          <tr>
-            <th class="px-4 py-2.5 font-semibold">Component</th>
-            <th class="px-4 py-2.5 font-semibold">Minimum (720p/1080p SDR)</th>
-            <th class="px-4 py-2.5 font-semibold">Recommended (1080p–4K HDR16F &amp; Fast Export)</th>
-          </tr>
-        </thead>
-        <tbody class="divide-y divide-slate-800/80 text-slate-300">
-          <tr>
-            <td class="px-4 py-2.5 font-semibold text-white">OS / Browser</td>
-            <td class="px-4 py-2.5">Windows 10/11 (x64), Linux x86_64, or modern browser with WebGL2</td>
-            <td class="px-4 py-2.5">Windows 10/11 (x64) or modern Linux x86_64 (Wayland / X11)</td>
-          </tr>
-          <tr>
-            <td class="px-4 py-2.5 font-semibold text-white">CPU</td>
-            <td class="px-4 py-2.5">64-bit dual/quad-core (Intel Core i3 6th-gen+ / Ryzen 3)</td>
-            <td class="px-4 py-2.5">6+ core CPU (Intel i5 10th-gen+ / Ryzen 5 3600+) for stacked DFTs, particles &amp; encoding</td>
-          </tr>
-          <tr>
-            <td class="px-4 py-2.5 font-semibold text-white">GPU</td>
-            <td class="px-4 py-2.5">OpenGL 4.5-capable GPU (1 GB VRAM: Intel HD 520+, GTX 650+, Vega iGPU+)</td>
-            <td class="px-4 py-2.5">Dedicated OpenGL 4.5+ GPU (4 GB+ VRAM: GTX 1060+ / RX 570+) for RGBA16F HDR &amp; 6-mip Bloom</td>
-          </tr>
-          <tr>
-            <td class="px-4 py-2.5 font-semibold text-white">RAM &amp; Storage</td>
-            <td class="px-4 py-2.5">4 GB RAM · ~50 MB app footprint</td>
-            <td class="px-4 py-2.5">8–16 GB RAM · SSD for high-res assets &amp; exported MP4s</td>
-          </tr>
-          <tr>
-            <td class="px-4 py-2.5 font-semibold text-white">Runtime Notes</td>
-            <td class="px-4 py-2.5">Win: MSVC x64 Redist · Linux: FreeType, Fontconfig, HarfBuzz, libcurl, zenity/kdialog</td>
-            <td class="px-4 py-2.5">Optional <code class="font-mono">ffmpeg</code>/<code class="font-mono">ffprobe</code> on <code class="font-mono">PATH</code> + VA-API / NVENC drivers for GPU MP4 export</td>
-          </tr>
-        </tbody>
-      </table>
-    </div>
-    <p class="rounded-xl border border-slate-800 bg-slate-900/50 p-3.5 text-xs leading-relaxed text-slate-300">
-      <strong class="text-white">Note:</strong> Older desktop integrated GPUs capped at OpenGL 4.0–4.3 (such as Intel HD 4000 / Haswell) cannot create an OpenGL 4.5 Core context on desktop; try the <a href={withBase('/studio/')} class="text-cyan-300 hover:underline">WebGL2 browser edition</a> instead.
-    </p>
-  </section>
+  <SystemRequirements />
 
   <section class="space-y-3">
     <h2 class="text-xl font-semibold text-white">Architecture &amp; Directory Layout</h2>

@@ -1,5 +1,6 @@
 ---
 import BaseLayout from '../layouts/BaseLayout.astro';
+import SystemRequirements from '../components/SystemRequirements.astro';
 import { SITE } from '../data/site';
 import { withBase } from '../lib/url';
 
@@ -204,46 +205,8 @@ cd iota-studio/packaging/arch &amp;&amp; makepkg -si</code></pre>
     </div>
 
     <!-- System Requirements -->
-    <div class="mt-10 rounded-2xl border border-slate-800 bg-slate-900/40 p-6">
-      <div class="flex flex-wrap items-center justify-between gap-2">
-        <h2 class="text-lg font-bold text-white">System Requirements</h2>
-        <a href={withBase('/docs/linux/')} class="text-xs font-medium text-cyan-300 hover:underline">
-          Linux Distro Dependency Guide →
-        </a>
-      </div>
-      <div class="mt-4 overflow-x-auto">
-        <table class="w-full border-collapse text-left text-xs">
-          <thead>
-            <tr class="border-b border-slate-800 text-slate-400">
-              <th class="py-2.5 pr-4 font-semibold">Component</th>
-              <th class="py-2.5 pr-4 font-semibold">Minimum (720p/1080p SDR)</th>
-              <th class="py-2.5 font-semibold">Recommended (1080p–4K HDR16F + Bloom)</th>
-            </tr>
-          </thead>
-          <tbody class="divide-y divide-slate-800/70 text-slate-300">
-            <tr>
-              <td class="py-3 pr-4 font-medium text-white">OS</td>
-              <td class="py-3 pr-4">Windows 10/11 x64 or Linux x86_64</td>
-              <td class="py-3">Windows 10/11 x64 or Linux Wayland/X11</td>
-            </tr>
-            <tr>
-              <td class="py-3 pr-4 font-medium text-white">GPU</td>
-              <td class="py-3 pr-4">OpenGL 4.5 Core Profile capable GPU, 1 GB VRAM</td>
-              <td class="py-3">OpenGL 4.5+ GPU, 4 GB+ VRAM (NVIDIA / AMD / Intel)</td>
-            </tr>
-            <tr>
-              <td class="py-3 pr-4 font-medium text-white">CPU &amp; RAM</td>
-              <td class="py-3 pr-4">Dual/Quad-core x86_64 · 4 GB RAM</td>
-              <td class="py-3">6+ core CPU · 8–16 GB RAM</td>
-            </tr>
-            <tr>
-              <td class="py-3 pr-4 font-medium text-white">Runtime Tools</td>
-              <td class="py-3 pr-4">Optional <code class="font-mono">ffmpeg</code> / <code class="font-mono">ffprobe</code> on PATH</td>
-              <td class="py-3">Linux: <code class="font-mono">zenity</code>/<code class="font-mono">kdialog</code>, VA-API or NVENC + <code class="font-mono">ffmpeg</code></td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
+    <div class="mt-10">
+      <SystemRequirements />
     </div>
   </section>
 

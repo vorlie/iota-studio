@@ -1,0 +1,280 @@
+---
+import { withBase } from '../lib/url';
+
+interface Props {
+  showLinuxGuideLink?: boolean;
+}
+
+const { showLinuxGuideLink = true } = Astro.props;
+
+interface SpecRow {
+  label: string;
+  value: string;
+}
+
+interface TierSpec {
+  tier: 'Minimum' | 'Recommended';
+  target: string;
+  footnote?: string;
+  rows: SpecRow[];
+}
+
+interface PlatformReq {
+  id: 'windows' | 'linux' | 'web';
+  label: string;
+  minimum: TierSpec;
+  recommended: TierSpec;
+}
+
+const platforms: PlatformReq[] = [
+  {
+    id: 'windows',
+    label: 'Windows',
+    minimum: {
+      tier: 'Minimum',
+      target: '1080p @ 60 FPS · SDR',
+      footnote: 'Requires a 64-bit processor and operating system',
+      rows: [
+        { label: 'OS:', value: 'Windows 10 (64-bit)' },
+        { label: 'Processor:', value: 'Intel Core i3-6100 / AMD Ryzen 3 1200 (x64, AVX2 recommended)' },
+        { label: 'Memory:', value: '4 GB RAM' },
+        {
+          label: 'Graphics:',
+          value: 'OpenGL 4.5-capable GPU with 2 GB VRAM (GTX 750 Ti / RX 550 / Intel UHD 620)',
+        },
+        { label: 'Storage:', value: '100 MB available space' },
+        {
+          label: 'Additional Notes:',
+          value: 'MSVC 2015–2022 x64 Redistributable. Optional ffmpeg / ffprobe on PATH for MP4 export.',
+        },
+      ],
+    },
+    recommended: {
+      tier: 'Recommended',
+      target: '1080p–4K HDR16F · 180+ FPS & GPU Export',
+      footnote: 'Requires a 64-bit processor and operating system',
+      rows: [
+        { label: 'OS:', value: 'Windows 10 / 11 (64-bit)' },
+        { label: 'Processor:', value: 'AMD Ryzen 5 3600 / Intel Core i5-10400 (6-core / 12-thread, AVX2)' },
+        { label: 'Memory:', value: '16 GB RAM' },
+        {
+          label: 'Graphics:',
+          value: 'AMD Radeon RX 7600 / NVIDIA GeForce RTX 3060 (8 GB VRAM, OpenGL 4.5+)',
+        },
+        { label: 'Storage:', value: '500 MB+ SSD space (plus space for assets & exported MP4s)' },
+        {
+          label: 'Additional Notes:',
+          value: 'ffmpeg / ffprobe on PATH with AMD AMF, NVIDIA NVENC, or Intel Quick Sync for hardware MP4 export.',
+        },
+      ],
+    },
+  },
+  {
+    id: 'linux',
+    label: 'Linux',
+    minimum: {
+      tier: 'Minimum',
+      target: '1080p @ 60 FPS · SDR',
+      footnote: 'Requires a 64-bit processor and operating system',
+      rows: [
+        { label: 'OS:', value: '64-bit Linux (Ubuntu 22.04+, Fedora, Arch · glibc 2.35+, X11 or Wayland)' },
+        { label: 'Processor:', value: 'Intel Core i3-6100 / AMD Ryzen 3 1200 (x86_64, AVX2 recommended)' },
+        { label: 'Memory:', value: '4 GB RAM' },
+        {
+          label: 'Graphics:',
+          value: 'OpenGL 4.5 Core GPU with 2 GB VRAM (Mesa 22+ or proprietary NVIDIA driver)',
+        },
+        { label: 'Storage:', value: '100 MB available space' },
+        {
+          label: 'Additional Notes:',
+          value: 'FreeType, Fontconfig, HarfBuzz, libcurl, and zenity or kdialog for native file dialogs.',
+        },
+      ],
+    },
+    recommended: {
+      tier: 'Recommended',
+      target: '1080p–4K HDR16F · 180+ FPS & GPU Export',
+      footnote: 'Requires a 64-bit processor and operating system',
+      rows: [
+        { label: 'OS:', value: '64-bit Linux with Wayland or X11 (Arch Linux, Fedora, Ubuntu 24.04+)' },
+        { label: 'Processor:', value: 'AMD Ryzen 5 3600 / Intel Core i5-10400 (6-core / 12-thread, AVX2)' },
+        { label: 'Memory:', value: '16 GB RAM' },
+        {
+          label: 'Graphics:',
+          value: 'AMD Radeon RX 7600 / NVIDIA GeForce RTX 3060 (8 GB VRAM, Mesa radeonsi / NVIDIA OpenGL 4.5+)',
+        },
+        { label: 'Storage:', value: '500 MB+ SSD space (plus space for assets & exported MP4s)' },
+        {
+          label: 'Additional Notes:',
+          value: 'ffmpeg / ffprobe on PATH with VA-API (/dev/dri/renderD*) or NVIDIA NVENC for hardware MP4 export.',
+        },
+      ],
+    },
+  },
+  {
+    id: 'web',
+    label: 'Web Studio',
+    minimum: {
+      tier: 'Minimum',
+      target: '720p–1080p · WebGL2',
+      rows: [
+        {
+          label: 'Browser:',
+          value: 'Modern Chromium (Chrome, Edge, Brave), Firefox, or Safari with WebGL2 & WebAssembly',
+        },
+        { label: 'Memory:', value: '4 GB system RAM' },
+        { label: 'Graphics:', value: 'Any GPU with browser hardware acceleration enabled' },
+        { label: 'Storage:', value: 'Browser IndexedDB storage for local project persistence' },
+        {
+          label: 'Additional Notes:',
+          value: 'Great fallback for older OpenGL 4.0–4.3 iGPUs (e.g. Intel HD 4000). Offline FFmpeg export and MCP bridge require desktop.',
+        },
+      ],
+    },
+    recommended: {
+      tier: 'Recommended',
+      target: '1080p+ · Smooth Live Preview',
+      rows: [
+        {
+          label: 'Browser:',
+          value: 'Latest Chrome, Edge, or Firefox on desktop with hardware-accelerated WebGL2',
+        },
+        { label: 'Memory:', value: '8–16 GB system RAM' },
+        {
+          label: 'Graphics:',
+          value: 'Dedicated GPU or modern integrated GPU (AMD Radeon / NVIDIA GeForce / Intel Iris Xe / Apple Silicon)',
+        },
+        { label: 'Storage:', value: 'SSD-backed browser profile for fast asset caching' },
+        {
+          label: 'Additional Notes:',
+          value: 'Supports drag-and-drop audio (AudioContext), .iota / .viz projects, custom fonts, and .glsl shaders.',
+        },
+      ],
+    },
+  },
+];
+---
+
+<div data-sysreq-root class="rounded-2xl border border-slate-800 bg-[#0d121c] p-6">
+  <div class="flex flex-wrap items-center justify-between gap-3">
+    <h2 class="text-xl font-bold text-white">System Requirements</h2>
+    {
+      showLinuxGuideLink && (
+        <a href={withBase('/docs/linux/')} class="text-xs font-medium text-cyan-300 hover:underline">
+          Linux Distro Dependency Guide →
+        </a>
+      )
+    }
+  </div>
+
+  <!-- Steam-like OS / Runtime Tab Bar -->
+  <div class="mt-4 flex flex-wrap gap-1 border-b border-slate-800" role="tablist" aria-label="Platform Requirements">
+    {
+      platforms.map((plat, idx) => (
+        <button
+          type="button"
+          role="tab"
+          data-sysreq-tab={plat.id}
+          aria-selected={idx === 0 ? 'true' : 'false'}
+          class="relative -mb-px cursor-pointer border-b-2 px-4 py-2 text-xs font-semibold tracking-wide transition"
+        >
+          {plat.label}
+        </button>
+      ))
+    }
+  </div>
+
+  <!-- Side-by-Side Minimum / Recommended Cards -->
+  <div class="mt-5">
+    {
+      platforms.map((plat, idx) => (
+        <div
+          data-sysreq-panel={plat.id}
+          role="tabpanel"
+          class={idx === 0 ? 'grid gap-4 md:grid-cols-2' : 'hidden grid gap-4 md:grid-cols-2'}
+        >
+          {[plat.minimum, plat.recommended].map((spec) => {
+            const isRec = spec.tier === 'Recommended';
+            return (
+              <div
+                class={
+                  isRec
+                    ? 'rounded-xl border border-cyan-500/30 bg-cyan-950/15 p-4'
+                    : 'rounded-xl border border-slate-800 bg-[#080b11] p-4'
+                }
+              >
+                <div class="flex flex-wrap items-baseline justify-between gap-2 border-b border-slate-800/80 pb-2.5">
+                  <span
+                    class={
+                      isRec
+                        ? 'font-mono text-xs font-bold uppercase tracking-wider text-cyan-300'
+                        : 'font-mono text-xs font-bold uppercase tracking-wider text-slate-300'
+                    }
+                  >
+                    {spec.tier}:
+                  </span>
+                  <span class="font-mono text-[11px] text-slate-400">{spec.target}</span>
+                </div>
+
+                {spec.footnote && (
+                  <p class="mt-3 text-[11px] text-slate-400">{spec.footnote}</p>
+                )}
+
+                <dl class="mt-3 space-y-2 text-xs leading-relaxed">
+                  {spec.rows.map((row) => (
+                    <div class="grid grid-cols-[6.75rem_1fr] gap-2">
+                      <dt class="font-medium text-slate-400">{row.label}</dt>
+                      <dd class="text-slate-200">{row.value}</dd>
+                    </div>
+                  ))}
+                </dl>
+              </div>
+            );
+          })}
+        </div>
+      ))
+    }
+  </div>
+
+  <p class="mt-4 rounded-xl border border-slate-800/90 bg-slate-900/50 px-3.5 py-2.5 text-xs leading-relaxed text-slate-300">
+    <strong class="text-white">OpenGL 4.5 Core Note:</strong> Older integrated GPUs capped at OpenGL 4.0–4.3 (such as Intel HD 4000 / Haswell) cannot create an OpenGL 4.5 Core context on desktop; launch the{' '}
+    <a href={withBase('/studio/')} class="text-cyan-300 hover:underline">WebGL2 browser edition</a> instead.
+  </p>
+</div>
+
+<script is:inline>
+  (function () {
+    var ua = (navigator.userAgentData && navigator.userAgentData.platform) || navigator.userAgent || '';
+    var defaultTab = /Linux/i.test(ua) && !/Android/i.test(ua) ? 'linux' : 'windows';
+
+    document.querySelectorAll('[data-sysreq-root]').forEach(function (root) {
+      if (root.dataset.sysreqInit === '1') return;
+      root.dataset.sysreqInit = '1';
+
+      var tabs = root.querySelectorAll('[data-sysreq-tab]');
+      var panels = root.querySelectorAll('[data-sysreq-panel]');
+
+      function activate(id) {
+        tabs.forEach(function (tab) {
+          var active = tab.getAttribute('data-sysreq-tab') === id;
+          tab.setAttribute('aria-selected', active ? 'true' : 'false');
+          tab.className = active
+            ? 'relative -mb-px cursor-pointer border-b-2 border-cyan-400 bg-slate-900/70 px-4 py-2 text-xs font-semibold tracking-wide text-cyan-200 transition rounded-t-lg'
+            : 'relative -mb-px cursor-pointer border-b-2 border-transparent px-4 py-2 text-xs font-semibold tracking-wide text-slate-400 hover:text-slate-200 transition';
+        });
+        panels.forEach(function (panel) {
+          var active = panel.getAttribute('data-sysreq-panel') === id;
+          panel.className = active ? 'grid gap-4 md:grid-cols-2' : 'hidden grid gap-4 md:grid-cols-2';
+        });
+      }
+
+      tabs.forEach(function (tab) {
+        tab.addEventListener('click', function () {
+          activate(tab.getAttribute('data-sysreq-tab'));
+        });
+      });
+
+      activate(defaultTab);
+    });
+  })();
+</script>

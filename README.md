@@ -39,6 +39,19 @@
   cd iota-studio/packaging/arch && makepkg -si
   ```
 
+## System Requirements
+
+| | **Minimum** *(1080p @ 60 FPS · SDR)* | **Recommended** *(1080p–4K HDR16F · 180+ FPS)* |
+| :--- | :--- | :--- |
+| **OS** | Windows 10 (64-bit) or Linux x86_64 (`glibc 2.35+`, X11 / Wayland) | Windows 10 / 11 (64-bit) or Linux x86_64 (Wayland / X11) |
+| **Processor** | Intel Core i3-6100 / AMD Ryzen 3 1200 (AVX2 recommended) | **AMD Ryzen 5 3600** / Intel Core i5-10400 (6C/12T, AVX2) |
+| **Memory** | 4 GB RAM | **16 GB RAM** |
+| **Graphics** | OpenGL 4.5 GPU, 2 GB VRAM (GTX 750 Ti / RX 550 / Intel UHD 620) | **AMD Radeon RX 7600** / NVIDIA GeForce RTX 3060 (8 GB VRAM, OpenGL 4.5+) |
+| **Storage** | 100 MB available space | 500 MB+ SSD space (plus room for assets & exported MP4s) |
+| **Video Export** | Optional `ffmpeg` / `ffprobe` on `PATH` | `ffmpeg` / `ffprobe` on `PATH` with VA-API, NVENC, AMF, or QSV |
+
+> **WebGL2 Browser Fallback:** Older integrated GPUs capped at OpenGL 4.0–4.3 (e.g., Intel HD 4000) cannot create a desktop OpenGL 4.5 Core context; run [Iota Studio Web Edition](https://vorlie.github.io/iota-studio/studio/) in Chrome, Firefox, Edge, or Safari instead.
+
 ## Quick Start (Build from Source)
 
 See the [Building & Architecture Guide](https://vorlie.github.io/iota-studio/docs/building/) for prerequisites, system requirements, unit tests, and packaging scripts.
