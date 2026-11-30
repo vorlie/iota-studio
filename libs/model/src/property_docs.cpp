@@ -927,9 +927,9 @@ constexpr PropertyDoc kSharedPropertyDocs[] = {
      "Even at 0.0, slice bands remain deterministic and cleanly scale with intensity.", "0..1"},
 
     // MirrorEffect
-    {"mirrorMode", "Mirror Symmetry Axis",
-     "Reflects the source across Horizontal, Vertical, or both axes (Kaleidoscope 4-quadrant).",
-     "Horizontal turns a single half-spectrum into a full symmetrical mirror.", ""},
+    {"mirrorMode", "Mirror Direction",
+     "Mirrors the source horizontally (Left <-> Right), vertically (Top <-> Bottom), or both (4-quadrant kaleidoscope).",
+     "Horizontal reflects Left <-> Right across the vertical center; Vertical reflects Top <-> Bottom across the horizontal center.", ""},
     {"flipMirror", "Flip Reflected Half",
      "Swaps which half (left vs. right / top vs. bottom) is copied and reflected.",
      "Use to mirror the opposite side of the canvas.", ""},
@@ -1226,7 +1226,7 @@ const std::vector<ElementDoc>& buildElementDocs() {
       {ElementType::MirrorEffect,
        "Mirror Symmetry",
        "Effects",
-       "Reflects an image or composition horizontally, vertically, or across all four quadrants (kaleidoscope mirror).",
+       "Mirrors an image or composition horizontally (Left <-> Right), vertically (Top <-> Bottom), or across all four quadrants (kaleidoscope mirror).",
        "Great for mirroring a single half-screen spectrum into full symmetry without duplicating heavy Bars layers."},
       {ElementType::CustomShader,
        "Custom Shader (GLSL 450)",

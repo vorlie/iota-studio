@@ -803,7 +803,16 @@ void renderPropertyEntry(iota::model::ElementType ownerType,
         }
         markDeactivated("Edit");
       } else {
-        if (ImGui::BeginCombo("##v", s.c_str())) {
+        auto formatChoiceDisplay = [&](const std::string& val) -> std::string {
+          if (key == "mirrorMode") {
+            if (val == "Horizontal") return "Horizontal (Left <-> Right)";
+            if (val == "Vertical") return "Vertical (Top <-> Bottom)";
+            if (val == "HorizontalAndVertical") return "Both (4-Quadrant)";
+          }
+          return val;
+        };
+        const std::string preview = formatChoiceDisplay(s);
+        if (ImGui::BeginCombo("##v", preview.c_str())) {
           for (const auto& rawChoice : *choiceList) {
             std::string label = rawChoice;
             const size_t colon = rawChoice.find(':');
@@ -812,7 +821,8 @@ void renderPropertyEntry(iota::model::ElementType ownerType,
               label = rawChoice.substr(0, colon);
             }
             const bool selected = (s == label);
-            if (ImGui::Selectable(label.c_str(), selected)) {
+            const std::string displayLabel = formatChoiceDisplay(label);
+            if (ImGui::Selectable(displayLabel.c_str(), selected)) {
               s = label;
               actions.modified = true;
               actions.undoSnapshotNeeded = true;
