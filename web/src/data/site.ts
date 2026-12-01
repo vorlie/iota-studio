@@ -11,7 +11,7 @@ export const SITE = {
   apiLatestUrl: 'https://api.github.com/repos/vorlie/iota-studio/releases/latest',
   templatesCatalogUrl: 'https://vorlie.github.io/iota-studio-templates/index.json',
   templatesRepoUrl: 'https://github.com/vorlie/iota-studio-templates',
-  fallbackVersion: '1.17.0',
+  fallbackVersion: '2.0.0',
 };
 
 export interface NavItem {
@@ -45,7 +45,7 @@ export const DOCS_NAV: DocsNavItem[] = [
   {
     title: 'Elements & MVars',
     href: '/docs/elements/',
-    summary: 'All 15 layer types, SoundKeys bands, and all 26 MVar audio-reactive signal modes.',
+    summary: 'All 17 layer types, SoundKeys bands, and all 26 MVar audio-reactive signal modes.',
   },
   {
     title: 'Custom GLSL Shaders',
@@ -86,6 +86,8 @@ export const ELEMENTS: ElementInfo[] = [
   { name: 'Bars', category: 'Visual', summary: 'Circle, HorizontalLine, SidedPolygon, or Letter shapes rendered as Bars, SharpBars, RoundBars, or spline-interpolated curves.' },
   { name: 'Particles', category: 'Visual', summary: 'Up to 50,000 3D GPU particles with 8 emitter shapes, curl turbulence, force fields, aux sub-particles, and DoF bokeh.' },
   { name: 'Image', category: 'Visual', summary: 'Bundled or procedural textures with optional per-layer Gaussian/Kawase blur and HDR emissive gain.' },
+  { name: 'Video', category: 'Visual', summary: 'FFmpeg libav* video playback with planar GPU YUV decoding, loop/trim modes, audio track import, and offline media fallback.' },
+  { name: 'Shape', category: 'Visual', summary: 'Analytic 2D SDF vector shapes (Rectangle, Ellipse, Ring, Polygon, Star, Line) with gradients, aligned strokes, Trim Paths, and dashes.' },
   { name: 'Text', category: 'Visual', summary: 'Unicode-shaped typography with dynamic glyph atlas, circularly dilated outlines, drop shadows, word wrap, and live tokens.' },
   { name: 'StatText', category: 'Visual', summary: 'Dynamic live telemetry and audio track readout overlay driven by text tokens.' },
   { name: 'AppLogo', category: 'Visual', summary: 'Stylized logo element with alpha/glow controls compatible with preset compositions.' },

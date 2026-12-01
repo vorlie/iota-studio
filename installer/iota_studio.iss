@@ -2,7 +2,7 @@
 ; Compiles build/installer/IotaStudio-Setup-<AppVersion>.exe
 
 #ifndef AppVersion
-  #define AppVersion "1.15.1"
+  #define AppVersion "2.0.0"
 #endif
 
 #ifndef IncludeMcp
