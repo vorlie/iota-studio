@@ -754,7 +754,7 @@ struct SystemMetricsSampler::Impl {
 #elif defined(__EMSCRIPTEN__)
     const struct mallinfo mi = mallinfo();
     snap.hasProcessRam = true;
-    snap.processRamBytes = static_cast<uint64_t>(std::max(0, mi.uordblks));
+    snap.processRamBytes = static_cast<uint64_t>(mi.uordblks);
     snap.processPeakRamBytes = std::max(snap.processPeakRamBytes, snap.processRamBytes);
 
     snap.hasSystemRam = true;
