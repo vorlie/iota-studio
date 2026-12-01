@@ -15,6 +15,7 @@
 
 add_library(iota_model STATIC
   src/measured_var.cpp
+  src/keyframes.cpp
   src/property.cpp
   src/property_docs.cpp
   src/scene.cpp

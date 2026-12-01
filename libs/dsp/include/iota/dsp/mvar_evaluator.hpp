@@ -32,6 +32,8 @@ struct MVarEvalContext {
   double playAccumTimeSec = 0.0;
   double trackPositionSec = 0.0;
   double trackDurationSec = 0.0;
+  double compLocalTimeSec = 0.0;
+  double compDurationSec = 0.0;
   float beat = 0.0f;
   float peakBarIndex = 0.0f;
   std::array<float, 3> soundKeys{0.0f, 0.0f, 0.0f};
@@ -53,6 +55,7 @@ iota::core::Vec2 evaluateMVar(const iota::model::MVariableFloat& var,
 class MVarEvaluator {
  public:
   void reset();
+  void eraseElement(int elementId);
 
   iota::core::Vec2 evaluateVec2(uint64_t propertyKey,
                                 const iota::model::MVariableFloat& var,

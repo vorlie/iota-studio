@@ -54,6 +54,12 @@ class Gl45RenderDevice final : public IRenderDevice {
                             int width,
                             int height,
                             const float* data) override;
+  void updateTexture2DPlane(TextureHandle tex,
+                            int width,
+                            int height,
+                            PixelFormat format,
+                            const uint8_t* data,
+                            int rowStrideBytes = 0) override;
   void destroyTexture(TextureHandle tex) override;
   bool textureSize(TextureHandle tex, int& outW, int& outH) const override;
   [[nodiscard]] uint64_t nativeTextureId(TextureHandle tex) const noexcept override;

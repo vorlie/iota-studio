@@ -23,8 +23,10 @@
 #include "iota/engine/builtin_shaders.hpp"
 #include "iota/engine/layout.hpp"
 #include "iota/engine/particle_system.hpp"
+#include "iota/engine/shader_params.hpp"
 #include "iota/engine/shake_eval.hpp"
 #include "iota/engine/twitch_eval.hpp"
+#include "iota/engine/video_decoder.hpp"
 
 #ifdef _MSC_VER
 #pragma warning(push, 0)
@@ -338,30 +340,9 @@ iota::core::ColorHslaNorm getColorHslaCI(const iota::model::PropertyBag& bag,
   return fallback;
 }
 
-float evalKeyframeOverride(const iota::model::Project& project,
-                           int compIdx,
-                           int elemIdx,
-                           std::string_view propName,
-                           double timeSec,
-                           float baseValue) {
-  for (const auto& track : project.desktopTracks) {
-    if (track.compositionIndex == compIdx &&
-        track.elementIndex == elemIdx &&
-        asciiEqualsIgnoreCase(track.propertyPath, propName) &&
-        !track.keyframes.empty()) {
-      const auto& kfs = track.keyframes;
-      if (timeSec <= kfs.front().timeSec) return kfs.front().value;
-      if (timeSec >= kfs.back().timeSec) return kfs.back().value;
-      for (size_t i = 0; i + 1 < kfs.size(); ++i) {
-        if (timeSec >= kfs[i].timeSec && timeSec <= kfs[i + 1].timeSec) {
-          const double span = std::max(1e-6, kfs[i + 1].timeSec - kfs[i].timeSec);
-          const float t = static_cast<float>((timeSec - kfs[i].timeSec) / span);
-          return kfs[i].value + (kfs[i + 1].value - kfs[i].value) * t;
-        }
-      }
-    }
-  }
-  return baseValue;
+constexpr uint64_t makeOwnerTrackKey(int compIdx, int elemIdx) noexcept {
+  return (static_cast<uint64_t>(static_cast<uint32_t>(compIdx)) << 32) |
+         static_cast<uint64_t>(static_cast<uint32_t>(elemIdx));
 }
 
 std::optional<int> parseCompositionRef(std::string_view uri) noexcept {
@@ -377,20 +358,117 @@ std::optional<int> parseCompositionRef(std::string_view uri) noexcept {
   return idx;
 }
 
+bool isMaskUriActive(std::string_view uri) noexcept {
+  return !uri.empty() && !asciiEqualsIgnoreCase(uri, "internalres:transparent");
+}
+
+bool hasActiveMaskProp(const iota::model::PropertyBag& p) noexcept {
+  return isMaskUriActive(getStringCI(p, "MaskImage", ""));
+}
+
 void computeMaskUniforms(std::string_view mode,
                          float& addA,
                          float& mulA,
                          float& addL,
-                         float& mulL) noexcept {
-  if (mode == "TransparencyAndBlacks") {
+                         float& mulL,
+                         float& invertFinal) noexcept {
+  invertFinal = 0.0f;
+  if (asciiEqualsIgnoreCase(mode, "TransparencyAndBlacks")) {
     addA = 0.0f; mulA = 1.0f; addL = 0.0f; mulL = 1.0f;
-  } else if (mode == "TransparencyAndWhites") {
+  } else if (asciiEqualsIgnoreCase(mode, "TransparencyAndWhites")) {
     addA = 0.0f; mulA = 1.0f; addL = 1.0f; mulL = -1.0f;
-  } else if (mode == "InvertedTransparency") {
+  } else if (asciiEqualsIgnoreCase(mode, "InvertedTransparency")) {
     addA = 1.0f; mulA = -1.0f; addL = 1.0f; mulL = 0.0f;
+  } else if (asciiEqualsIgnoreCase(mode, "Luma")) {
+    addA = 1.0f; mulA = 0.0f; addL = 0.0f; mulL = 1.0f;
+  } else if (asciiEqualsIgnoreCase(mode, "InvertedLuma")) {
+    addA = 1.0f; mulA = 0.0f; addL = 1.0f; mulL = -1.0f;
+  } else if (asciiEqualsIgnoreCase(mode, "InvertedLumaAlpha")) {
+    addA = 0.0f; mulA = 1.0f; addL = 0.0f; mulL = 1.0f;
+    invertFinal = 1.0f;
   } else {
     // Transparency (default)
     addA = 0.0f; mulA = 1.0f; addL = 1.0f; mulL = 0.0f;
+  }
+}
+
+bool evalElementTimelineState(const iota::model::Element& el,
+                              double compLocalTimeSec,
+                              double compDurationSec,
+                              float& outFade) noexcept {
+  if (!iota::model::elementSupportsTimelineTrim(el.type)) {
+    outFade = 1.0f;
+    return true;
+  }
+  const double inPt = std::max(0.0, static_cast<double>(getFloatCI(el.props, "inPointSec", 0.0f)));
+  const double outPt = static_cast<double>(getFloatCI(el.props, "outPointSec", -1.0f));
+  if (compLocalTimeSec < inPt) {
+    outFade = 0.0f;
+    return false;
+  }
+  if (outPt >= 0.0 && compLocalTimeSec >= outPt) {
+    outFade = 0.0f;
+    return false;
+  }
+
+  const double fadeIn = std::max(0.0, static_cast<double>(getFloatCI(el.props, "fadeInSec", 0.0f)));
+  const double fadeOut = std::max(0.0, static_cast<double>(getFloatCI(el.props, "fadeOutSec", 0.0f)));
+  const double effectiveEnd = (outPt >= 0.0) ? outPt : compDurationSec;
+
+  float fade = 1.0f;
+  if (fadeIn > 1e-4) {
+    fade = std::min(fade, static_cast<float>(std::clamp((compLocalTimeSec - inPt) / fadeIn, 0.0, 1.0)));
+  }
+  if (fadeOut > 1e-4 && effectiveEnd > inPt) {
+    fade = std::min(fade, static_cast<float>(std::clamp((effectiveEnd - compLocalTimeSec) / fadeOut, 0.0, 1.0)));
+  }
+  outFade = std::clamp(fade, 0.0f, 1.0f);
+  return true;
+}
+
+void applyLayerFadeToColorAndBlend(iota::core::ColorRgba& col,
+                                   iota::core::BlendMode& blend,
+                                   float fade) noexcept {
+  const float f = std::clamp(fade, 0.0f, 1.0f);
+  if (f >= 0.999f) {
+    return;
+  }
+  if (blend == iota::core::BlendMode::Opaque) {
+    blend = iota::core::BlendMode::Alpha;
+  }
+  auto scaleU8 = [f](uint8_t v) noexcept -> uint8_t {
+    return static_cast<uint8_t>(std::clamp(std::lround(static_cast<float>(v) * f), 0l, 255l));
+  };
+  if (blend == iota::core::BlendMode::PreMulAlpha ||
+      blend == iota::core::BlendMode::Add ||
+      blend == iota::core::BlendMode::Screen) {
+    col.r = scaleU8(col.r);
+    col.g = scaleU8(col.g);
+    col.b = scaleU8(col.b);
+    col.a = scaleU8(col.a);
+  } else {
+    col.a = scaleU8(col.a);
+  }
+}
+
+void applyBarsSegFade(iota::core::ColorRgba& col,
+                      iota::core::BlendMode blend,
+                      float fade) noexcept {
+  const float f = std::clamp(fade, 0.0f, 1.0f);
+  if (f >= 0.999f) {
+    return;
+  }
+  auto scaleU8 = [f](uint8_t v) noexcept -> uint8_t {
+    return static_cast<uint8_t>(std::clamp(std::lround(static_cast<float>(v) * f), 0l, 255l));
+  };
+  // Note: GPU/CPU Bars shaders multiply RGB by .a themselves when blend == PreMulAlpha
+  if (blend == iota::core::BlendMode::Add || blend == iota::core::BlendMode::Screen) {
+    col.r = scaleU8(col.r);
+    col.g = scaleU8(col.g);
+    col.b = scaleU8(col.b);
+    col.a = scaleU8(col.a);
+  } else {
+    col.a = scaleU8(col.a);
   }
 }
 
@@ -913,11 +991,19 @@ struct SceneRenderer::Impl {
   iota::rhi::ShaderHandle shBloomUp{};
   iota::rhi::ShaderHandle shTonemap{};
   iota::rhi::ShaderHandle shFxaa{};
+  iota::rhi::ShaderHandle shVideoYuv{};
+  iota::rhi::ShaderHandle shShapeSdf{};
   struct CachedCustomShader {
     iota::rhi::ShaderHandle handle{};
     std::string error;
+    std::vector<ShaderParamSpec> params;
   };
   std::unordered_map<std::string, CachedCustomShader> customShaders;
+  std::unordered_map<uint64_t, std::vector<const iota::model::KeyframeTrack*>> scratchTracksByOwner;
+  iota::model::PropertyBag scratchAnimCompProps;
+  iota::model::PropertyBag scratchAnimComp0Props;
+  iota::model::Element scratchAnimElem;
+  iota::model::Element scratchAnimSoundKeysEl;
 
   // Cached asset textures
   iota::rhi::TextureHandle texWhite{};
@@ -979,6 +1065,55 @@ struct SceneRenderer::Impl {
   std::unordered_map<int, MotionBlurPrevTransform> motionBlurPrevTransforms;
   std::unordered_map<int, TwitchPose> twitchPrevPoses;
   std::unordered_map<int, TemporalBlurHistory> temporalBlurHistories;
+  std::unordered_set<int> prevActiveElementIds;
+
+  struct VideoLayerState {
+    std::unique_ptr<IVideoDecoder> decoder;
+    std::string sourceSpec;
+    std::filesystem::path basePathSnapshot;
+    const void* localAssetId = nullptr;
+    bool openAttempted = false;
+    bool offline = false;
+
+    iota::rhi::TextureHandle texY{};
+    iota::rhi::TextureHandle texU{};
+    iota::rhi::TextureHandle texV{};
+    iota::rhi::TextureHandle texA{};
+    iota::rhi::TextureHandle texRgba{};
+    uint64_t uploadedFrameSerial = 0;
+
+    int frameWidth = 0;
+    int frameHeight = 0;
+    VideoColorSpace frameColorSpace = VideoColorSpace::Bt709;
+    bool frameFullRange = false;
+    bool frameHasAlpha = false;
+    bool frameIsRgba = false;
+    VideoLayerStatus status{};
+
+    void releaseTextures(iota::rhi::IRenderDevice* dev) noexcept {
+      if (!dev) return;
+      for (auto* t : {&texY, &texU, &texV, &texA, &texRgba}) {
+        if (*t) {
+          dev->destroyTexture(*t);
+          *t = {};
+        }
+      }
+      uploadedFrameSerial = 0;
+    }
+
+    void resetSource(iota::rhi::IRenderDevice* dev) noexcept {
+      if (decoder) decoder->close();
+      releaseTextures(dev);
+      localAssetId = nullptr;
+      openAttempted = false;
+      offline = false;
+      frameWidth = 0;
+      frameHeight = 0;
+      status = {};
+    }
+  };
+  std::filesystem::path projectBasePath;
+  std::unordered_map<int, VideoLayerState> videoStates;
 
   // Render targets
   std::vector<iota::rhi::RenderTargetHandle> compTargets;  // Index matches Composition index [0..N-1]
@@ -991,6 +1126,7 @@ struct SceneRenderer::Impl {
   iota::rhi::RenderTargetHandle blurFullA{};
   iota::rhi::RenderTargetHandle blurFullB{};
   iota::rhi::RenderTargetHandle canvasSnapshotRt{};
+  iota::rhi::RenderTargetHandle maskScratchRt{};
   iota::rhi::RenderTargetHandle emitterSampleRt{};
   iota::rhi::RenderTargetHandle activeFinalRt{};
   iota::rhi::PixelFormat workingFormat = iota::rhi::PixelFormat::Rgba8;
@@ -1049,8 +1185,12 @@ struct SceneRenderer::Impl {
     if (!shTonemap) return false;
     shFxaa = device->createShader(shaders::kBlurFullscreenVert, shaders::kFxaaFrag, outError);
     if (!shFxaa) return false;
+    shVideoYuv = device->createShader(shaders::kBufferVert, shaders::kVideoYuvFrag, outError);
+    if (!shVideoYuv) return false;
+    shShapeSdf = device->createShader(shaders::kBufferVert, shaders::kShapeSdfFrag, outError);
+    if (!shShapeSdf) return false;
 
-    for (auto sh : {shBuffer, shFxLight, shRgbSplit, shMotionBlur, shParticle, shParticleInstanced, shBarsGpu, shShake, shTwitch}) {
+    for (auto sh : {shBuffer, shFxLight, shRgbSplit, shMotionBlur, shParticle, shParticleInstanced, shBarsGpu, shShake, shTwitch, shVideoYuv, shShapeSdf}) {
       device->setUniformFloat(sh, "u_hdrGain", 1.0f);
     }
     return true;
@@ -1223,7 +1363,7 @@ struct SceneRenderer::Impl {
     if (formatChanged) {
       for (auto rt : compTargets) device->destroyRenderTarget(rt);
       compTargets.clear();
-      for (auto* rt : {&blurFullA, &blurFullB, &canvasSnapshotRt}) {
+      for (auto* rt : {&blurFullA, &blurFullB, &canvasSnapshotRt, &maskScratchRt}) {
         if (*rt) {
           device->destroyRenderTarget(*rt);
           *rt = {};
@@ -1281,6 +1421,9 @@ struct SceneRenderer::Impl {
     ensureRt(blurFullA, width, height, workingFormat);
     ensureRt(blurFullB, width, height, workingFormat);
     ensureRt(canvasSnapshotRt, width, height, workingFormat);
+    if (maskScratchRt) {
+      ensureRt(maskScratchRt, width, height, workingFormat);
+    }
     if (!emitterSampleRt) {
       emitterSampleRt = device->createRenderTarget(64, 64, iota::rhi::TextureFilter::Linear, iota::rhi::PixelFormat::Rgba8);
     }
@@ -1320,11 +1463,108 @@ struct SceneRenderer::Impl {
     }
   }
 
-  std::vector<int> computeCompositionOrder(const iota::model::Project& project) const {
+  void rebuildTrackIndex(const iota::model::Project& project) {
+    for (auto& [k, vec] : scratchTracksByOwner) {
+      vec.clear();
+    }
+    if (project.desktopTracks.empty()) {
+      return;
+    }
+    for (const auto& tr : project.desktopTracks) {
+      if (tr.keyframes.empty()) continue;
+      scratchTracksByOwner[makeOwnerTrackKey(tr.compositionIndex, tr.elementIndex)].push_back(&tr);
+    }
+  }
+
+  const iota::model::PropertyBag& resolveAnimatedProps(
+      int compIdx,
+      int elemIdx,
+      const iota::model::PropertyBag& baseProps,
+      double timeSec,
+      iota::model::PropertyBag& scratch) const {
+    if (scratchTracksByOwner.empty()) {
+      return baseProps;
+    }
+    const auto it = scratchTracksByOwner.find(makeOwnerTrackKey(compIdx, elemIdx));
+    if (it == scratchTracksByOwner.end() || it->second.empty()) {
+      return baseProps;
+    }
+    scratch = baseProps;
+    for (const auto* tr : it->second) {
+      const auto val = iota::model::evaluateKeyframeTrack(*tr, timeSec);
+      iota::model::applyKeyframeValueToPropertyBag(scratch, tr->propertyPath, val);
+    }
+    return scratch;
+  }
+
+  const iota::model::Element& resolveAnimatedElement(
+      int compIdx,
+      int elemIdx,
+      const iota::model::Element& baseEl,
+      double timeSec,
+      iota::model::Element& scratch) const {
+    if (scratchTracksByOwner.empty()) {
+      return baseEl;
+    }
+    const auto it = scratchTracksByOwner.find(makeOwnerTrackKey(compIdx, elemIdx));
+    if (it == scratchTracksByOwner.end() || it->second.empty()) {
+      return baseEl;
+    }
+    scratch = baseEl;
+    for (const auto* tr : it->second) {
+      const auto val = iota::model::evaluateKeyframeTrack(*tr, timeSec);
+      if (!iota::model::applyKeyframeValueToPropertyBag(scratch.props, tr->propertyPath, val) &&
+          baseEl.type == iota::model::ElementType::CustomShader &&
+          tr->propertyPath.find('.') == std::string::npos) {
+        auto& seeded = scratch.props.getOrAdd(tr->propertyPath);
+        switch (tr->valueType) {
+          case iota::model::KeyframeValueType::Int: seeded.typeTag = "i"; break;
+          case iota::model::KeyframeValueType::Vec2: seeded.typeTag = "f2"; break;
+          case iota::model::KeyframeValueType::ColorRgba: seeded.typeTag = "crgba"; break;
+          case iota::model::KeyframeValueType::ColorHsla: seeded.typeTag = "chsla4f"; break;
+          case iota::model::KeyframeValueType::Bool: seeded.typeTag = "b"; break;
+          case iota::model::KeyframeValueType::String: seeded.typeTag = "txt"; break;
+          case iota::model::KeyframeValueType::Float:
+          default:
+            seeded.typeTag = "f";
+            break;
+        }
+        iota::model::applyKeyframeValueToPropertyBag(scratch.props, tr->propertyPath, val);
+      }
+    }
+    return scratch;
+  }
+
+  std::vector<int> computeCompositionOrder(const iota::model::Project& project,
+                                           double queryTimeSec = 0.0,
+                                           double trackDurationSec = 0.0) const {
     const int n = static_cast<int>(project.compositions.size());
+    if (n <= 0) {
+      return {};
+    }
     std::vector<std::vector<int>> deps(static_cast<size_t>(n));
+    iota::model::PropertyBag tmpCompProps;
+    iota::model::Element tmpEl;
     for (int ci = 0; ci < n; ++ci) {
-      for (const auto& el : project.compositions[static_cast<size_t>(ci)].elements) {
+      const auto& comp = project.compositions[static_cast<size_t>(ci)];
+      const auto& compProps = resolveAnimatedProps(ci, -1, comp.props, queryTimeSec, tmpCompProps);
+      const double compStart = std::max(0.0, static_cast<double>(getFloatCI(compProps, "startOffsetSec", 0.0f)));
+      const double compDurProp = static_cast<double>(getFloatCI(compProps, "durationSec", 0.0f));
+      const double compDur = (compDurProp > 0.001)
+                                 ? compDurProp
+                                 : std::max(0.0, trackDurationSec - compStart);
+      const double compLocalTime = queryTimeSec - compStart;
+
+      for (int ei = 0; ei < static_cast<int>(comp.elements.size()); ++ei) {
+        const auto& baseEl = comp.elements[static_cast<size_t>(ei)];
+        const auto& el = resolveAnimatedElement(ci, ei, baseEl, compLocalTime, tmpEl);
+        if (!getBoolCI(el.props, "visible", true)) {
+          continue;
+        }
+        float tmpFade = 1.0f;
+        if (!evalElementTimelineState(el, compLocalTime, compDur, tmpFade) || tmpFade <= 0.001f) {
+          continue;
+        }
         if (el.type == iota::model::ElementType::BlurEffect) {
           const int srcIdx = getIntCI(el.props, "sourceCompositionIndex", 1);
           if (srcIdx > 0 && srcIdx < n && srcIdx != ci) {
@@ -1355,14 +1595,7 @@ struct SceneRenderer::Impl {
       order.push_back(node);
     };
 
-    for (int ci = 1; ci < n; ++ci) {
-      if (state[static_cast<size_t>(ci)] == 0) {
-        dfs(dfs, ci);
-      }
-    }
-    if (n > 0) {
-      order.push_back(0);
-    }
+    dfs(dfs, 0);
     return order;
   }
 
@@ -1676,12 +1909,121 @@ struct SceneRenderer::Impl {
     return {device->renderTargetColorTexture(blurFullA), true};
   }
 
+  void bindMaskUniforms(iota::rhi::ShaderHandle sh,
+                        int texSlot,
+                        const ResolvedTexture& maskTex,
+                        bool maskActive,
+                        bool srcIsFbo,
+                        std::string_view maskMode,
+                        std::string_view maskSpace,
+                        iota::core::BlendMode blend,
+                        bool forceInvertFinal = false) {
+    device->setUniformInt(sh, "u_texture2", texSlot);
+    const bool premulRgb =
+        (blend != iota::core::BlendMode::Alpha && blend != iota::core::BlendMode::AddAlpha);
+    device->setUniformFloat(sh, "u_maskPremulRgb", premulRgb ? 1.0f : 0.0f);
+    if (!maskActive) {
+      device->bindTexture(texSlot, texWhite);
+      device->setUniformFloat(sh, "maskadd", 1.0f);
+      device->setUniformFloat(sh, "maskmul", 0.0f);
+      device->setUniformFloat(sh, "mask_l_add", 1.0f);
+      device->setUniformFloat(sh, "mask_l_mul", 0.0f);
+      device->setUniformFloat(sh, "u_maskInvertFinal", forceInvertFinal ? 1.0f : 0.0f);
+      device->setUniformFloat(sh, "u_maskSpaceCanvas", 0.0f);
+      device->setUniformVec2(sh, "u_canvasSize", static_cast<float>(width), static_cast<float>(height));
+      device->setUniformFloat(sh, "u_maskIsFbo", 0.0f);
+      device->setUniformFloat(sh, "tex2_y_add", 0.0f);
+      device->setUniformFloat(sh, "tex2_y_mul", 1.0f);
+      return;
+    }
+
+    float maskAdd = 0.0f, maskMul = 1.0f, maskLAdd = 1.0f, maskLMul = 0.0f, invertFinal = 0.0f;
+    computeMaskUniforms(maskMode, maskAdd, maskMul, maskLAdd, maskLMul, invertFinal);
+    if (forceInvertFinal) {
+      invertFinal = (invertFinal > 0.5f) ? 0.0f : 1.0f;
+    }
+    const bool canvasSpace = asciiEqualsIgnoreCase(maskSpace, "CanvasSpace");
+    const bool flipMaskY = (srcIsFbo != maskTex.isFbo);
+
+    device->bindTexture(texSlot, maskTex.tex);
+    device->setUniformFloat(sh, "maskadd", maskAdd);
+    device->setUniformFloat(sh, "maskmul", maskMul);
+    device->setUniformFloat(sh, "mask_l_add", maskLAdd);
+    device->setUniformFloat(sh, "mask_l_mul", maskLMul);
+    device->setUniformFloat(sh, "u_maskInvertFinal", invertFinal);
+    device->setUniformFloat(sh, "u_maskSpaceCanvas", canvasSpace ? 1.0f : 0.0f);
+    device->setUniformVec2(sh, "u_canvasSize", static_cast<float>(width), static_cast<float>(height));
+    device->setUniformFloat(sh, "u_maskIsFbo", maskTex.isFbo ? 1.0f : 0.0f);
+    device->setUniformFloat(sh, "tex2_y_add", flipMaskY ? 1.0f : 0.0f);
+    device->setUniformFloat(sh, "tex2_y_mul", flipMaskY ? -1.0f : 1.0f);
+  }
+
+  iota::rhi::RenderTargetHandle beginMaskScratchPass() {
+    if (!maskScratchRt) {
+      maskScratchRt = device->createRenderTarget(
+          std::max(1, width), std::max(1, height), iota::rhi::TextureFilter::Linear, workingFormat);
+    } else {
+      int rw = 0, rh = 0;
+      if (!device->renderTargetSize(maskScratchRt, rw, rh) || rw != width || rh != height) {
+        device->resizeRenderTarget(maskScratchRt, std::max(1, width), std::max(1, height));
+      }
+    }
+    device->bindRenderTarget(maskScratchRt, width, height);
+    device->clear(0.0f, 0.0f, 0.0f, 0.0f);
+    return maskScratchRt;
+  }
+
+  void finishMaskScratchPass(iota::rhi::RenderTargetHandle dstRt,
+                             const iota::model::Project& project,
+                             const iota::model::Element& el,
+                             RenderFrameStats* stats) {
+    const auto& p = el.props;
+    const auto reqBlend = iota::core::blendModeFromString(getStringCI(p, "blendMode", "Alpha"));
+    iota::core::BlendMode compBlend = iota::core::BlendMode::PreMulAlpha;
+    if (reqBlend == iota::core::BlendMode::Add || reqBlend == iota::core::BlendMode::AddAlpha) {
+      compBlend = iota::core::BlendMode::Add;
+    } else if (reqBlend == iota::core::BlendMode::Screen) {
+      compBlend = iota::core::BlendMode::Screen;
+    }
+
+    const std::string maskUri = getStringCI(p, "MaskImage", "");
+    const bool maskActive = isMaskUriActive(maskUri);
+    const ResolvedTexture maskTex =
+        maskActive ? resolveTextureUri(project, maskUri) : ResolvedTexture{texWhite, 2, 2, true};
+
+    device->bindRenderTarget(dstRt, width, height);
+    scratchVerts.clear();
+    scratchIndices.clear();
+    const iota::core::RectF fullRect{0.0f, 0.0f, static_cast<float>(width), static_cast<float>(height)};
+    appendQuadVertices(fullRect, 0xFFFFFFFFu, true, scratchVerts, scratchIndices);
+
+    device->setBlendMode(compBlend);
+    device->useShader(shFxLight);
+    device->setUniformMat4(shFxLight, "u_projView", makeOrthoProjView(width, height));
+    device->bindTexture(0, device->renderTargetColorTexture(maskScratchRt));
+    device->setUniformInt(shFxLight, "u_texture", 0);
+    bindMaskUniforms(shFxLight,
+                     1,
+                     maskTex,
+                     maskActive,
+                     true,
+                     getStringCI(p, "maskMode", "Transparency"),
+                     getStringCI(p, "maskSpace", "LocalUV"),
+                     compBlend);
+    device->setUniformVec4(shFxLight, "Color2", 0.0f, 0.0f, 0.0f, 0.0f);
+    device->setUniformFloat(shFxLight, "saturation", 1.0f);
+    device->setUniformFloat(shFxLight, "u_hdrGain", 1.0f);
+    device->drawIndexed(iota::rhi::PrimitiveTopology::Triangles, scratchVerts, scratchIndices);
+    if (stats) stats->drawCalls += 1;
+  }
+
   void renderImageElement(const iota::model::Project& project,
                           int compIdx,
                           int elemIdx,
                           const iota::model::Element& el,
                           iota::rhi::RenderTargetHandle currentTargetRt,
                           const iota::dsp::MVarEvalContext& mctx,
+                          float layerFade,
                           RenderFrameStats* stats) {
     const auto& p = el.props;
     const int rid = el.runtimeId();
@@ -1724,7 +2066,9 @@ struct SceneRenderer::Impl {
         p.getMVar("MeasureColorBlend"),
         mctx), 0.0f, 1.0f);
     const auto tintedHsla = iota::core::ColorHslaNorm::lerp(cFrom, cTo, colorBlend);
-    const auto tintedRgba = tintedHsla.toRgba();
+    auto tintedRgba = tintedHsla.toRgba();
+    auto blend = iota::core::blendModeFromString(getStringCI(p, "blendMode", "Alpha"));
+    applyLayerFadeToColorAndBlend(tintedRgba, blend, layerFade);
 
     const float sat = std::clamp(mvarEval.evaluateScalar(
         iota::dsp::MVarEvaluator::makeKey(rid, "saturation"),
@@ -1732,11 +2076,12 @@ struct SceneRenderer::Impl {
         mctx), 0.0f, 2.0f);
 
     const std::string maskUri = getStringCI(p, "MaskImage", "");
-    const ResolvedTexture maskTex = maskUri.empty()
-                                        ? ResolvedTexture{texWhite, 2, 2, mainTex.isFbo}
-                                        : resolveTextureUri(project, maskUri);
-    float maskAdd = 0.0f, maskMul = 1.0f, maskLAdd = 1.0f, maskLMul = 0.0f;
-    computeMaskUniforms(getStringCI(p, "maskMode", "Transparency"), maskAdd, maskMul, maskLAdd, maskLMul);
+    const bool maskActive = isMaskUriActive(maskUri);
+    const ResolvedTexture maskTex = maskActive
+                                        ? resolveTextureUri(project, maskUri)
+                                        : ResolvedTexture{texWhite, 2, 2, mainTex.isFbo};
+    const std::string maskMode = getStringCI(p, "maskMode", "Transparency");
+    const std::string maskSpace = getStringCI(p, "maskSpace", "LocalUV");
 
     scratchVerts.clear();
     scratchIndices.clear();
@@ -1769,22 +2114,12 @@ struct SceneRenderer::Impl {
       appendQuadVertices(rect, abgr, mainTex.isFbo, scratchVerts, scratchIndices);
     }
 
-    const auto blend = iota::core::blendModeFromString(getStringCI(p, "blendMode", "Alpha"));
     device->setBlendMode(blend);
     device->useShader(shFxLight);
     device->setUniformMat4(shFxLight, "u_projView", projView);
     device->bindTexture(0, mainTex.tex);
     device->setUniformInt(shFxLight, "u_texture", 0);
-    device->bindTexture(1, maskTex.tex);
-    device->setUniformInt(shFxLight, "u_texture2", 1);
-    device->setUniformFloat(shFxLight, "maskadd", maskAdd);
-    device->setUniformFloat(shFxLight, "maskmul", maskMul);
-    device->setUniformFloat(shFxLight, "mask_l_add", maskLAdd);
-    device->setUniformFloat(shFxLight, "mask_l_mul", maskLMul);
-
-    const bool flipMaskY = (mainTex.isFbo != maskTex.isFbo);
-    device->setUniformFloat(shFxLight, "tex2_y_add", flipMaskY ? 1.0f : 0.0f);
-    device->setUniformFloat(shFxLight, "tex2_y_mul", flipMaskY ? -1.0f : 1.0f);
+    bindMaskUniforms(shFxLight, 1, maskTex, maskActive, mainTex.isFbo, maskMode, maskSpace, blend);
     device->setUniformVec4(shFxLight, "Color2", 0.0f, 0.0f, 0.0f, 0.0f);
     device->setUniformFloat(shFxLight, "saturation", sat);
     device->setUniformFloat(shFxLight, "u_hdrGain", evalElementHdrGain(el, mctx));
@@ -1833,16 +2168,10 @@ struct SceneRenderer::Impl {
     spec.scale = lc.scale;
     spec.measureScaleDelta = evaluator.evaluateVec2(
         iota::dsp::MVarEvaluator::makeKey(rid, "measureScale"), lc.measureScale, mctx);
-    spec.rotationDeg = evalKeyframeOverride(project, compIdx, elemIdx, "rotation", mctx.trackPositionSec, lc.baseRot);
+    (void)project;
+    spec.rotationDeg = lc.baseRot;
     spec.measureRotTurns = evaluator.evaluateScalar(
         iota::dsp::MVarEvaluator::makeKey(rid, "measureRot"), lc.measureRot, mctx);
-
-    if (!project.desktopTracks.empty()) {
-      spec.position.x = evalKeyframeOverride(project, compIdx, elemIdx, "position.x", mctx.trackPositionSec, spec.position.x);
-      spec.position.y = evalKeyframeOverride(project, compIdx, elemIdx, "position.y", mctx.trackPositionSec, spec.position.y);
-      spec.scale.x = evalKeyframeOverride(project, compIdx, elemIdx, "scale.x", mctx.trackPositionSec, spec.scale.x);
-      spec.scale.y = evalKeyframeOverride(project, compIdx, elemIdx, "scale.y", mctx.trackPositionSec, spec.scale.y);
-    }
     return spec;
   }
 
@@ -2210,6 +2539,7 @@ struct SceneRenderer::Impl {
                          const iota::model::Element& el,
                          const iota::dsp::MVarEvalContext& mctx,
                          int analyzerCount,
+                         float layerFade,
                          RenderFrameStats* stats) {
     const auto& p = el.props;
     const int rid = el.runtimeId();
@@ -2226,10 +2556,7 @@ struct SceneRenderer::Impl {
       scratchLayerBars.assign(64, 0.0f);
     }
 
-    const float heightScale = project.desktopTracks.empty()
-                                  ? bc.heightScaleBase
-                                  : evalKeyframeOverride(project, compIdx, elemIdx, "heightScale",
-                                                         mctx.trackPositionSec, bc.heightScaleBase);
+    const float heightScale = bc.heightScaleBase;
 
     const float minDim = static_cast<float>(std::min(width, height));
     const float minH = minDim * bc.minHFrac;
@@ -2251,7 +2578,10 @@ struct SceneRenderer::Impl {
         bc.colorBlendOffsetMVar,
         mctx);
     const float hdrGain = evalElementHdrGain(el, mctx);
-    const auto blend = bc.blend;
+    auto blend = bc.blend;
+    if (layerFade < 0.999f && blend == iota::core::BlendMode::Opaque) {
+      blend = iota::core::BlendMode::Alpha;
+    }
 
     const auto curBarTex = barHeightsTex[static_cast<size_t>(barTexRingIdx)];
     const bool isCircleShape = (bc.shapeKind == "Circle");
@@ -2326,6 +2656,10 @@ struct SceneRenderer::Impl {
         if (!segPtr->present || segPtr->segKind == CachedSegmentKind::None) {
           continue;
         }
+        auto cFrom = segPtr->cFrom;
+        auto cTo = segPtr->cTo;
+        applyBarsSegFade(cFrom, blend, layerFade);
+        applyBarsSegFade(cTo, blend, layerFade);
         int gpuSegKind = 1;
         switch (segPtr->segKind) {
           case CachedSegmentKind::Line: gpuSegKind = 0; break;
@@ -2344,16 +2678,16 @@ struct SceneRenderer::Impl {
         device->setUniformFloat(shBarsGpu, "u_halfWidth", halfWidth);
         device->setUniformVec4(shBarsGpu,
                                "u_colorFrom",
-                               static_cast<float>(segPtr->cFrom.r) / 255.0f,
-                               static_cast<float>(segPtr->cFrom.g) / 255.0f,
-                               static_cast<float>(segPtr->cFrom.b) / 255.0f,
-                               static_cast<float>(segPtr->cFrom.a) / 255.0f);
+                               static_cast<float>(cFrom.r) / 255.0f,
+                               static_cast<float>(cFrom.g) / 255.0f,
+                               static_cast<float>(cFrom.b) / 255.0f,
+                               static_cast<float>(cFrom.a) / 255.0f);
         device->setUniformVec4(shBarsGpu,
                                "u_colorTo",
-                               static_cast<float>(segPtr->cTo.r) / 255.0f,
-                               static_cast<float>(segPtr->cTo.g) / 255.0f,
-                               static_cast<float>(segPtr->cTo.b) / 255.0f,
-                               static_cast<float>(segPtr->cTo.a) / 255.0f);
+                               static_cast<float>(cTo.r) / 255.0f,
+                               static_cast<float>(cTo.g) / 255.0f,
+                               static_cast<float>(cTo.b) / 255.0f,
+                               static_cast<float>(cTo.a) / 255.0f);
 
         if (segPtr->segKind == CachedSegmentKind::Line) {
           const uint32_t vCount = static_cast<uint32_t>(bc.closedShape ? (renderCount + 1) : renderCount) * 2u;
@@ -2383,9 +2717,12 @@ struct SceneRenderer::Impl {
 
     for (const SegmentStaticConfig* segPtr : {&bc.seg1, &bc.seg2}) {
       if (segPtr->present) {
+        SegmentStaticConfig fadedSeg = *segPtr;
+        applyBarsSegFade(fadedSeg.cFrom, blend, layerFade);
+        applyBarsSegFade(fadedSeg.cTo, blend, layerFade);
         scratchVerts.clear();
         scratchIndices.clear();
-        renderSegment(*segPtr, scratchShape, scratchInterpHeights, colorBlendOffset, bc.closedShape, blend);
+        renderSegment(fadedSeg, scratchShape, scratchInterpHeights, colorBlendOffset, bc.closedShape, blend);
         if (segPtr->segKind == CachedSegmentKind::Line) {
           if (!scratchVerts.empty()) {
             device->drawVertices(iota::rhi::PrimitiveTopology::TriangleStrip, scratchVerts);
@@ -2409,6 +2746,7 @@ struct SceneRenderer::Impl {
                               const iota::model::Element& el,
                               iota::rhi::RenderTargetHandle currentTargetRt,
                               const iota::dsp::MVarEvalContext& mctx,
+                              float layerFade,
                               RenderFrameStats* stats) {
     const int rid = el.runtimeId();
     auto& ps = particleSystems[rid];
@@ -2530,6 +2868,7 @@ struct SceneRenderer::Impl {
       device->setUniformFloat(shParticleInstanced, "u_feather", cfg.feather);
       device->setUniformFloat(shParticleInstanced, "u_premulRgb", premulRgb);
       device->setUniformFloat(shParticleInstanced, "u_hdrGain", evalElementHdrGain(el, mctx));
+      device->setUniformFloat(shParticleInstanced, "u_layerFade", std::clamp(layerFade, 0.0f, 1.0f));
       const float activeGlowSize =
           (cfg.shapeType == ParticleShapeType::GlowSphere && cfg.glowOpacity > 1e-4f) ? cfg.glowSize : 1.0f;
       device->setUniformFloat(shParticleInstanced, "u_glowSize", activeGlowSize);
@@ -2547,6 +2886,7 @@ struct SceneRenderer::Impl {
                          const iota::audio::AudioEngine& audio,
                          const FrameTiming& timing,
                          const iota::dsp::MVarEvalContext& mctx,
+                         float layerFade,
                          RenderFrameStats* stats) {
     const auto& p = el.props;
     const LayoutSpec layout = extractLayoutSpec(project, compIdx, elemIdx, el, mvarEval, mctx);
@@ -2574,7 +2914,11 @@ struct SceneRenderer::Impl {
     const std::string resolved = expandTextTokens(pattern, tctx);
     const float resScale = static_cast<float>(std::min(width, height)) / 720.0f;
     const float fontSizePx = std::max(10.0f, static_cast<float>(getIntCI(p, "fontSize", 32)) * resScale);
-    const auto col = getColorArgbCI(p, "color", {255, 255, 255, 255});
+    auto col = getColorArgbCI(p, "color", {255, 255, 255, 255});
+    auto scaleAlphaU8 = [layerFade](uint8_t a) noexcept -> uint8_t {
+      return static_cast<uint8_t>(std::clamp(std::lround(static_cast<float>(a) * layerFade), 0l, 255l));
+    };
+    col.a = scaleAlphaU8(col.a);
     const std::string face = getStringCI(p, "typeFace", "internal_2");
 
     TextStyle style;
@@ -2586,16 +2930,21 @@ struct SceneRenderer::Impl {
     style.lineSpacing = std::clamp(getFloatCI(p, "lineSpacing", 1.0f), 0.5f, 3.0f);
     style.outlineWidthPx = std::max(0.0f, getFloatCI(p, "outlineWidth", 0.0f)) * resScale;
     style.outlineColor = getColorArgbCI(p, "outlineColor", {0, 0, 0, 255});
+    style.outlineColor.a = scaleAlphaU8(style.outlineColor.a);
     const auto shOff = p.getVec2("shadowOffset", {0.0f, 0.0f});
     style.shadowOffsetPx = {shOff.x * resScale, shOff.y * resScale};
     style.shadowColor = getColorArgbCI(p, "shadowColor", {0, 0, 0, 180});
+    style.shadowColor.a = scaleAlphaU8(style.shadowColor.a);
     style.localAssets = &project.localAssets;
 
     scratchVerts.clear();
     scratchIndices.clear();
     const auto tex = fontCache.buildTextQuads(face, resolved, fontSizePx, rect, col, style, scratchVerts, scratchIndices);
     if (tex && !scratchVerticesEmpty()) {
-      const auto blend = iota::core::blendModeFromString(getStringCI(p, "blendMode", "PreMulAlpha"));
+      auto blend = iota::core::blendModeFromString(getStringCI(p, "blendMode", "PreMulAlpha"));
+      if (layerFade < 0.999f && blend == iota::core::BlendMode::Opaque) {
+        blend = iota::core::BlendMode::Alpha;
+      }
       device->setBlendMode(blend);
       device->useShader(shBuffer);
       device->setUniformMat4(shBuffer, "u_projView", projView);
@@ -2613,6 +2962,7 @@ struct SceneRenderer::Impl {
                         const iota::model::Element& el,
                         iota::rhi::RenderTargetHandle currentTargetRt,
                         const iota::dsp::MVarEvalContext& mctx,
+                        float layerFade,
                         RenderFrameStats* stats) {
     const auto& p = el.props;
     const int srcIdx = getIntCI(p, "sourceCompositionIndex", 1);
@@ -2649,10 +2999,12 @@ struct SceneRenderer::Impl {
         width, height, rect.centerX(), rect.centerY(), computeTotalRotationRadians(layout));
 
     const std::string maskUri = getStringCI(p, "MaskImage", "");
-    const bool noMask = maskUri.empty() || asciiEqualsIgnoreCase(maskUri, "internalres:transparent");
-    const ResolvedTexture maskTex = noMask
-                                        ? ResolvedTexture{texWhite, 2, 2, true}
-                                        : resolveTextureUri(project, maskUri);
+    const bool maskActive = isMaskUriActive(maskUri);
+    const ResolvedTexture maskTex = maskActive
+                                        ? resolveTextureUri(project, maskUri)
+                                        : ResolvedTexture{texWhite, 2, 2, true};
+    const std::string maskMode = getStringCI(p, "maskMode", "Transparency");
+    const std::string maskSpace = getStringCI(p, "maskSpace", "LocalUV");
 
     const auto contentBlend = iota::core::blendModeFromString(getStringCI(p, "blendModeContent", "Add"));
     const auto elemBlend = iota::core::blendModeFromString(getStringCI(p, "blendMode", "Add"));
@@ -2668,6 +3020,7 @@ struct SceneRenderer::Impl {
       if (layerScale.x <= 0.001f || layerScale.y <= 0.001f) {
         return;
       }
+      applyLayerFadeToColorAndBlend(tint, blend, layerFade);
       const float hw = rect.width() * 0.5f * layerScale.x;
       const float hh = rect.height() * 0.5f * layerScale.y;
       const iota::core::RectF r{rect.centerX() - hw, rect.centerY() - hh, rect.centerX() + hw, rect.centerY() + hh};
@@ -2680,15 +3033,7 @@ struct SceneRenderer::Impl {
       device->setUniformMat4(shFxLight, "u_projView", projView);
       device->bindTexture(0, tex);
       device->setUniformInt(shFxLight, "u_texture", 0);
-      device->bindTexture(1, maskTex.tex);
-      device->setUniformInt(shFxLight, "u_texture2", 1);
-      device->setUniformFloat(shFxLight, "maskadd", invertMask ? 1.0f : 0.0f);
-      device->setUniformFloat(shFxLight, "maskmul", invertMask ? -1.0f : 1.0f);
-      device->setUniformFloat(shFxLight, "mask_l_add", 1.0f);
-      device->setUniformFloat(shFxLight, "mask_l_mul", 0.0f);
-      const bool flipMaskY = (isFbo != maskTex.isFbo);
-      device->setUniformFloat(shFxLight, "tex2_y_add", flipMaskY ? 1.0f : 0.0f);
-      device->setUniformFloat(shFxLight, "tex2_y_mul", flipMaskY ? -1.0f : 1.0f);
+      bindMaskUniforms(shFxLight, 1, maskTex, maskActive, isFbo, maskMode, maskSpace, blend, invertMask);
       device->setUniformVec4(shFxLight,
                              "Color2",
                              color2Add.r / 255.0f,
@@ -2729,6 +3074,7 @@ struct SceneRenderer::Impl {
                             int elemIdx,
                             const iota::model::Element& el,
                             const iota::dsp::MVarEvalContext& mctx,
+                            float layerFade,
                             RenderFrameStats* stats) {
     const auto& p = el.props;
     const int rid = el.runtimeId();
@@ -2739,12 +3085,17 @@ struct SceneRenderer::Impl {
     const glm::mat4 projView = makeRotatedOrthoProjView(
         width, height, rect.centerX(), rect.centerY(), computeTotalRotationRadians(layout));
 
-    const auto mainCol = getColorArgbCI(p, "color", {255, 255, 255, 255});
-    const auto contentBlend = iota::core::blendModeFromString(getStringCI(p, "blendModeContent", "Add"));
-    const auto elemBlend = iota::core::blendModeFromString(getStringCI(p, "blendMode", "PreMulAlpha"));
+    const auto baseCol = getColorArgbCI(p, "color", {255, 255, 255, 255});
+    auto mainCol = baseCol;
+    auto elemBlend = iota::core::blendModeFromString(getStringCI(p, "blendMode", "PreMulAlpha"));
+    applyLayerFadeToColorAndBlend(mainCol, elemBlend, layerFade);
+
+    auto contentCol = baseCol;
+    auto contentBlend = iota::core::blendModeFromString(getStringCI(p, "blendModeContent", "Add"));
+    applyLayerFadeToColorAndBlend(contentCol, contentBlend, layerFade);
 
     if (getBoolCI(p, "showUnblurredContentUnder", false)) {
-      drawQuadWithBufferShader(target.tex, projView, rect, mainCol.toPackedAbgrU32(), contentBlend, target.isFbo, stats);
+      drawQuadWithBufferShader(target.tex, projView, rect, contentCol.toPackedAbgrU32(), contentBlend, target.isFbo, stats);
     }
 
     const float mult = mvarEval.evaluateScalar(
@@ -2778,7 +3129,7 @@ struct SceneRenderer::Impl {
     if (stats) stats->drawCalls += 1;
 
     if (getBoolCI(p, "showUnblurredContent", true)) {
-      drawQuadWithBufferShader(target.tex, projView, rect, mainCol.toPackedAbgrU32(), contentBlend, target.isFbo, stats);
+      drawQuadWithBufferShader(target.tex, projView, rect, contentCol.toPackedAbgrU32(), contentBlend, target.isFbo, stats);
     }
   }
 
@@ -2788,6 +3139,7 @@ struct SceneRenderer::Impl {
                               const iota::model::Element& el,
                               iota::rhi::RenderTargetHandle currentTargetRt,
                               const iota::dsp::MVarEvalContext& mctx,
+                              float layerFade,
                               RenderFrameStats* stats) {
     const auto& p = el.props;
     const int rid = el.runtimeId();
@@ -2813,12 +3165,17 @@ struct SceneRenderer::Impl {
     const glm::mat4 projView = makeRotatedOrthoProjView(
         width, height, rect.centerX(), rect.centerY(), angleRad);
 
-    const auto mainCol = getColorArgbCI(p, "color", {255, 255, 255, 255});
-    const auto contentBlend = iota::core::blendModeFromString(getStringCI(p, "blendModeContent", "Add"));
-    const auto elemBlend = iota::core::blendModeFromString(getStringCI(p, "blendMode", "PreMulAlpha"));
+    const auto baseCol = getColorArgbCI(p, "color", {255, 255, 255, 255});
+    auto mainCol = baseCol;
+    auto elemBlend = iota::core::blendModeFromString(getStringCI(p, "blendMode", "PreMulAlpha"));
+    applyLayerFadeToColorAndBlend(mainCol, elemBlend, layerFade);
+
+    auto contentCol = baseCol;
+    auto contentBlend = iota::core::blendModeFromString(getStringCI(p, "blendModeContent", "Add"));
+    applyLayerFadeToColorAndBlend(contentCol, contentBlend, layerFade);
 
     if (getBoolCI(p, "showUnblurredContentUnder", false)) {
-      drawQuadWithBufferShader(target.tex, projView, rect, mainCol.toPackedAbgrU32(), contentBlend, target.isFbo, stats);
+      drawQuadWithBufferShader(target.tex, projView, rect, contentCol.toPackedAbgrU32(), contentBlend, target.isFbo, stats);
     }
 
     const float mult = std::max(0.0f, mvarEval.evaluateScalar(
@@ -2971,7 +3328,7 @@ struct SceneRenderer::Impl {
     if (stats) stats->drawCalls += 1;
 
     if (getBoolCI(p, "showUnblurredContent", false)) {
-      drawQuadWithBufferShader(target.tex, projView, rect, mainCol.toPackedAbgrU32(), contentBlend, target.isFbo, stats);
+      drawQuadWithBufferShader(target.tex, projView, rect, contentCol.toPackedAbgrU32(), contentBlend, target.isFbo, stats);
     }
   }
 
@@ -2981,6 +3338,7 @@ struct SceneRenderer::Impl {
                          const iota::model::Element& el,
                          iota::rhi::RenderTargetHandle currentTargetRt,
                          const iota::dsp::MVarEvalContext& mctx,
+                         float layerFade,
                          RenderFrameStats* stats) {
     const auto& p = el.props;
     const int rid = el.runtimeId();
@@ -2994,8 +3352,9 @@ struct SceneRenderer::Impl {
     const float angleRad = computeTotalRotationRadians(layout);
     const glm::mat4 projView = makeRotatedOrthoProjView(
         width, height, rect.centerX(), rect.centerY(), angleRad);
-    const auto mainCol = getColorArgbCI(p, "color", {255, 255, 255, 255});
-    const auto elemBlend = iota::core::blendModeFromString(getStringCI(p, "blendMode", "Opaque"));
+    auto mainCol = getColorArgbCI(p, "color", {255, 255, 255, 255});
+    auto elemBlend = iota::core::blendModeFromString(getStringCI(p, "blendMode", "Opaque"));
+    applyLayerFadeToColorAndBlend(mainCol, elemBlend, layerFade);
 
     const bool fullCoverage =
         (std::abs(angleRad) < 1e-4f && rect.left <= 0.5f && rect.top <= 0.5f &&
@@ -3137,6 +3496,7 @@ struct SceneRenderer::Impl {
                           const iota::model::Element& el,
                           iota::rhi::RenderTargetHandle currentTargetRt,
                           const iota::dsp::MVarEvalContext& mctx,
+                          float layerFade,
                           RenderFrameStats* stats) {
     const auto& p = el.props;
     const int rid = el.runtimeId();
@@ -3150,8 +3510,9 @@ struct SceneRenderer::Impl {
     const float angleRad = computeTotalRotationRadians(layout);
     const glm::mat4 projView = makeRotatedOrthoProjView(
         width, height, rect.centerX(), rect.centerY(), angleRad);
-    const auto mainCol = getColorArgbCI(p, "color", {255, 255, 255, 255});
-    const auto elemBlend = iota::core::blendModeFromString(getStringCI(p, "blendMode", "Opaque"));
+    auto mainCol = getColorArgbCI(p, "color", {255, 255, 255, 255});
+    auto elemBlend = iota::core::blendModeFromString(getStringCI(p, "blendMode", "Opaque"));
+    applyLayerFadeToColorAndBlend(mainCol, elemBlend, layerFade);
 
     const bool fullCoverage =
         (std::abs(angleRad) < 1e-4f && rect.left <= 0.5f && rect.top <= 0.5f &&
@@ -3385,6 +3746,7 @@ struct SceneRenderer::Impl {
                           int elemIdx,
                           const iota::model::Element& el,
                           const iota::dsp::MVarEvalContext& mctx,
+                          float layerFade,
                           RenderFrameStats* stats) {
     const auto& p = el.props;
     const auto target = resolveTextureUri(project, getStringCI(p, "TargetImage", "composition:1"));
@@ -3393,7 +3755,10 @@ struct SceneRenderer::Impl {
     const glm::mat4 projView = makeRotatedOrthoProjView(
         width, height, rect.centerX(), rect.centerY(), computeTotalRotationRadians(layout));
 
-    const uint32_t abgr = getColorArgbCI(p, "color", {255, 255, 255, 255}).toPackedAbgrU32();
+    auto mainCol = getColorArgbCI(p, "color", {255, 255, 255, 255});
+    auto blend = iota::core::blendModeFromString(getStringCI(p, "blendMode", "PreMulAlpha"));
+    applyLayerFadeToColorAndBlend(mainCol, blend, layerFade);
+    const uint32_t abgr = mainCol.toPackedAbgrU32();
     const std::string mode = getStringCI(p, "mirrorMode", "Horizontal");
     const bool flip = getBoolCI(p, "flipMirror", false);
 
@@ -3436,7 +3801,6 @@ struct SceneRenderer::Impl {
       pushUvQuad({cx, rect.top, rect.right, rect.bottom}, ub, vTop, ua, vBot);
     }
 
-    const auto blend = iota::core::blendModeFromString(getStringCI(p, "blendMode", "PreMulAlpha"));
     device->setBlendMode(blend);
     device->useShader(shBuffer);
     device->setUniformMat4(shBuffer, "u_projView", projView);
@@ -3451,8 +3815,10 @@ struct SceneRenderer::Impl {
                                  int compIdx,
                                  int elemIdx,
                                  const iota::model::Element& el,
-                                 iota::rhi::RenderTargetHandle currentTargetRt,
+                                 iota::rhi::RenderTargetHandle sourceCanvasRt,
+                                 iota::rhi::RenderTargetHandle drawTargetRt,
                                  const iota::dsp::MVarEvalContext& mctx,
+                                 float layerFade,
                                  RenderFrameStats* stats) {
     const auto& p = el.props;
     const std::string targetUri = getStringCI(p, "TargetImage", "composition:1");
@@ -3462,11 +3828,11 @@ struct SceneRenderer::Impl {
 
     ResolvedTexture target{};
     if (useCanvasBelow) {
-      target.tex = captureCanvasSnapshot(currentTargetRt, stats);
+      target.tex = captureCanvasSnapshot(sourceCanvasRt, stats);
       target.texW = width;
       target.texH = height;
       target.isFbo = true;
-      device->bindRenderTarget(currentTargetRt, width, height);
+      device->bindRenderTarget(drawTargetRt, width, height);
     } else {
       target = resolveTextureUri(project, targetUri);
     }
@@ -3509,12 +3875,26 @@ struct SceneRenderer::Impl {
     const std::string fsSrc = resolveErr.empty() ? resolveShaderSource(fsRaw, resolveErr) : std::string{};
 
     iota::rhi::ShaderHandle sh = shBuffer;
+    const std::vector<ShaderParamSpec>* shaderParams = nullptr;
     if (!resolveErr.empty()) {
       if (stats) stats->lastError = resolveErr;
     } else if (!fsSrc.empty()) {
       const std::string key = vsSrc + "\n---\n" + fsSrc;
       auto it = customShaders.find(key);
       if (it == customShaders.end()) {
+        auto parsedParams = parseShaderParamAnnotations(fsSrc);
+        if (!vsSrc.empty()) {
+          for (auto& vp : parseShaderParamAnnotations(vsSrc)) {
+            bool dup = false;
+            for (const auto& fp : parsedParams) {
+              if (fp.name == vp.name) {
+                dup = true;
+                break;
+              }
+            }
+            if (!dup) parsedParams.push_back(std::move(vp));
+          }
+        }
         std::string err;
         auto created = device->createShader(adaptCustomGlslTo450(vsSrc, false),
                                             adaptCustomGlslTo450(fsSrc, true),
@@ -3524,24 +3904,35 @@ struct SceneRenderer::Impl {
           while (!err.empty() && err.back() == '\0') err.pop_back();
           if (err.empty()) err = "Custom shader compilation failed.";
           if (stats) stats->lastError = err;
-          customShaders.emplace(key, CachedCustomShader{created, std::move(err)});
+          auto [insIt, ok] = customShaders.emplace(
+              key, CachedCustomShader{created, std::move(err), std::move(parsedParams)});
+          (void)ok;
+          shaderParams = &insIt->second.params;
         } else {
-          customShaders.emplace(key, CachedCustomShader{created, {}});
+          auto [insIt, ok] = customShaders.emplace(
+              key, CachedCustomShader{created, {}, std::move(parsedParams)});
+          (void)ok;
+          shaderParams = &insIt->second.params;
         }
         sh = created;
       } else {
         sh = it->second.handle;
+        shaderParams = &it->second.params;
         if (stats && !it->second.error.empty()) {
           stats->lastError = it->second.error;
         }
       }
     }
 
+    iota::core::ColorRgba shaderCol{255, 255, 255, 255};
+    auto blend = iota::core::blendModeFromString(getStringCI(p, "blendMode", "PreMulAlpha"));
+    applyLayerFadeToColorAndBlend(shaderCol, blend, layerFade);
+
     scratchVerts.clear();
     scratchIndices.clear();
-    appendQuadVertices(rect, 0xFFFFFFFFu, target.isFbo, scratchVerts, scratchIndices);
+    appendQuadVertices(rect, shaderCol.toPackedAbgrU32(), target.isFbo, scratchVerts, scratchIndices);
 
-    device->setBlendMode(iota::core::blendModeFromString(getStringCI(p, "blendMode", "PreMulAlpha")));
+    device->setBlendMode(blend);
     device->useShader(sh);
     device->setUniformMat4(sh, "u_projView", projView);
     device->bindTexture(0, target.tex);
@@ -3550,7 +3941,473 @@ struct SceneRenderer::Impl {
     device->setUniformVec2(sh, "u_resolution", static_cast<float>(width), static_cast<float>(height));
     device->setUniformFloat(sh, "u_beat", mctx.beat);
     device->setUniformVec4(sh, "u_soundKeys", mctx.soundKeys[0], mctx.soundKeys[1], mctx.soundKeys[2], mctx.beat);
-    device->setUniformFloat(sh, "u_hdrGain", 1.0f);
+    device->setUniformFloat(sh, "u_hdrGain", evalElementHdrGain(el, mctx));
+    device->setUniformFloat(sh, "u_opacity", std::clamp(layerFade, 0.0f, 1.0f));
+    if (shaderParams != nullptr && !shaderParams->empty()) {
+      for (const auto& sp : *shaderParams) {
+        switch (sp.type) {
+          case ShaderParamType::Float:
+            device->setUniformFloat(sh, sp.name, getFloatCI(p, sp.name, sp.defVal[0]));
+            break;
+          case ShaderParamType::Vec2: {
+            const auto v = p.getVec2(sp.name, {sp.defVal[0], sp.defVal[1]});
+            device->setUniformVec2(sh, sp.name, v.x, v.y);
+            break;
+          }
+          case ShaderParamType::Color: {
+            auto toU8 = [](float x) noexcept -> uint8_t {
+              return static_cast<uint8_t>(std::clamp(std::lround(x * 255.0f), 0l, 255l));
+            };
+            const iota::core::ColorRgba defC{
+                toU8(sp.defVal[0]), toU8(sp.defVal[1]), toU8(sp.defVal[2]), toU8(sp.defVal[3])};
+            const auto c = getColorArgbCI(p, sp.name, defC);
+            device->setUniformVec4(sh,
+                                   sp.name,
+                                   static_cast<float>(c.r) / 255.0f,
+                                   static_cast<float>(c.g) / 255.0f,
+                                   static_cast<float>(c.b) / 255.0f,
+                                   static_cast<float>(c.a) / 255.0f);
+            break;
+          }
+          case ShaderParamType::Int:
+            device->setUniformInt(sh, sp.name, getIntCI(p, sp.name, static_cast<int>(std::llround(sp.defVal[0]))));
+            break;
+          case ShaderParamType::Bool:
+            device->setUniformInt(sh, sp.name, getBoolCI(p, sp.name, sp.defVal[0] >= 0.5f) ? 1 : 0);
+            break;
+        }
+      }
+    }
+    device->drawIndexed(iota::rhi::PrimitiveTopology::Triangles, scratchVerts, scratchIndices);
+    if (stats) stats->drawCalls += 1;
+  }
+
+  void renderVideoElement(const iota::model::Project& project,
+                          int compIdx,
+                          int elemIdx,
+                          const iota::model::Element& el,
+                          const iota::dsp::MVarEvalContext& mctx,
+                          float layerFade,
+                          RenderFrameStats* stats) {
+    const auto& p = el.props;
+    const int rid = el.runtimeId();
+    const int stateKey = (rid >= 0) ? rid : (-(compIdx * 10000 + elemIdx + 1));
+    auto& state = videoStates[stateKey];
+    if (!state.decoder) {
+      state.decoder = createVideoDecoder();
+    }
+
+    std::string rawPath = getStringCI(p, "videoPath", "");
+    while (!rawPath.empty() && std::isspace(static_cast<unsigned char>(rawPath.front()))) rawPath.erase(rawPath.begin());
+    while (!rawPath.empty() && std::isspace(static_cast<unsigned char>(rawPath.back()))) rawPath.pop_back();
+
+    const bool isLocal = (rawPath.rfind("local:", 0) == 0);
+    const void* curLocalId = nullptr;
+    const iota::model::SharedBytes* localBytesPtr = nullptr;
+    if (isLocal) {
+      const std::string assetName = rawPath.substr(6);
+      if (const auto it = project.localAssets.find(assetName); it != project.localAssets.end()) {
+        curLocalId = it->second.sharedId();
+        localBytesPtr = &it->second;
+      }
+    }
+
+    const bool sourceChanged =
+        !state.openAttempted ||
+        state.sourceSpec != rawPath ||
+        (isLocal && state.localAssetId != curLocalId) ||
+        (!isLocal && state.basePathSnapshot != projectBasePath);
+
+    if (sourceChanged) {
+      state.resetSource(device);
+      state.sourceSpec = rawPath;
+      state.basePathSnapshot = projectBasePath;
+      state.localAssetId = curLocalId;
+      state.openAttempted = true;
+
+      std::string openErr;
+      if (rawPath.empty()) {
+        state.offline = true;
+        state.status.offline = true;
+        state.status.error = "No video file selected.";
+      } else if (isLocal) {
+        if (!localBytesPtr || localBytesPtr->empty()) {
+          state.offline = true;
+          state.status.offline = true;
+          state.status.error = "Bundled video asset not found: " + rawPath;
+        } else if (!state.decoder->openFromMemory(*localBytesPtr, rawPath.substr(6), &openErr)) {
+          state.offline = true;
+          state.status.offline = true;
+          state.status.error = openErr.empty() ? "Failed to open bundled video." : openErr;
+        } else {
+          state.status.resolvedPath = rawPath;
+        }
+      } else {
+        const auto resolved = iota::core::resolvePortableMediaPath(rawPath, projectBasePath);
+        if (!resolved) {
+          state.offline = true;
+          state.status.offline = true;
+          state.status.error = "Media offline (file not found): " + rawPath;
+        } else if (!state.decoder->openFromFile(*resolved, &openErr)) {
+          state.offline = true;
+          state.status.offline = true;
+          state.status.error = openErr.empty() ? "Failed to open video file." : openErr;
+          state.status.resolvedPath = iota::core::pathToUtf8(*resolved);
+        } else {
+          state.status.resolvedPath = iota::core::pathToUtf8(*resolved);
+        }
+      }
+
+      if (!state.offline && state.decoder && state.decoder->isOpen()) {
+        const auto& inf = state.decoder->info();
+        state.status.open = true;
+        state.status.offline = false;
+        state.status.width = inf.width;
+        state.status.height = inf.height;
+        state.status.durationSec = inf.durationSec;
+        state.status.fps = inf.fps;
+        state.status.hasAlpha = inf.hasAlpha;
+        state.status.hasAudio = inf.hasAudio;
+        state.status.codecName = inf.codecName;
+      } else if (stats && !state.status.error.empty() && !rawPath.empty()) {
+        stats->lastError = state.status.error;
+      }
+    }
+
+    auto ensurePlaneTex = [&](iota::rhi::TextureHandle& h,
+                              int w,
+                              int hPx,
+                              iota::rhi::PixelFormat fmt,
+                              const uint8_t* data,
+                              int stride) {
+      if (!h) {
+        iota::rhi::TextureDesc td;
+        td.width = std::max(1, w);
+        td.height = std::max(1, hPx);
+        td.format = fmt;
+        td.filter = iota::rhi::TextureFilter::Linear;
+        td.wrap = iota::rhi::TextureWrap::ClampToEdge;
+        h = device->createTexture2D(td);
+      }
+      if (h && data) {
+        device->updateTexture2DPlane(h, w, hPx, fmt, data, stride);
+      }
+    };
+
+    bool visibleByLoop = true;
+    if (!state.offline && state.decoder && state.decoder->isOpen()) {
+      const auto& inf = state.decoder->info();
+      const float inPt = getFloatCI(p, "inPointSec", 0.0f);
+      const float clipStart = getFloatCI(p, "clipStartSec", 0.0f);
+      const float clipEnd = getFloatCI(p, "clipEndSec", -1.0f);
+      const float rate = getFloatCI(p, "playbackRate", 1.0f);
+      const std::string loopMode = getStringCI(p, "loopMode", "Loop");
+      const bool freeze = getBoolCI(p, "freezeFrame", false);
+
+      const double srcTime = computeVideoSourceTimeSec(
+          mctx.compLocalTimeSec,
+          inPt,
+          clipStart,
+          clipEnd,
+          inf.durationSec,
+          rate,
+          loopMode,
+          freeze,
+          visibleByLoop);
+      if (!visibleByLoop) {
+        return;
+      }
+
+      std::string decErr;
+      auto frame = mctx.isExporting
+                       ? state.decoder->decodeFrameExactSync(srcTime, &decErr)
+                       : state.decoder->requestFrameAsync(srcTime, &decErr);
+      if (!decErr.empty() && stats) {
+        stats->lastError = decErr;
+      }
+      if (frame && frame->width > 0 && frame->height > 0 &&
+          frame->frameSerial != state.uploadedFrameSerial) {
+        if (frame->layout == VideoPixelLayout::Rgba8) {
+          ensurePlaneTex(state.texRgba,
+                         frame->width,
+                         frame->height,
+                         iota::rhi::PixelFormat::Rgba8,
+                         frame->planeY.data(),
+                         frame->strideY);
+          state.frameIsRgba = true;
+          state.frameHasAlpha = true;
+        } else {
+          ensurePlaneTex(state.texY,
+                         frame->width,
+                         frame->height,
+                         iota::rhi::PixelFormat::R8,
+                         frame->planeY.data(),
+                         frame->strideY);
+          ensurePlaneTex(state.texU,
+                         frame->uvWidth,
+                         frame->uvHeight,
+                         iota::rhi::PixelFormat::R8,
+                         frame->planeU.data(),
+                         frame->strideU);
+          ensurePlaneTex(state.texV,
+                         frame->uvWidth,
+                         frame->uvHeight,
+                         iota::rhi::PixelFormat::R8,
+                         frame->planeV.data(),
+                         frame->strideV);
+          if (frame->layout == VideoPixelLayout::Yuva420P && !frame->planeA.empty()) {
+            ensurePlaneTex(state.texA,
+                           frame->width,
+                           frame->height,
+                           iota::rhi::PixelFormat::R8,
+                           frame->planeA.data(),
+                           frame->strideA);
+            state.frameHasAlpha = true;
+          } else {
+            state.frameHasAlpha = false;
+          }
+          state.frameIsRgba = false;
+        }
+        state.frameWidth = frame->width;
+        state.frameHeight = frame->height;
+        state.frameColorSpace = frame->colorSpace;
+        state.frameFullRange = frame->fullRange;
+        state.uploadedFrameSerial = frame->frameSerial;
+      }
+    }
+
+    const bool drawOfflineCard = state.offline;
+    if (!drawOfflineCard && state.uploadedFrameSerial == 0) {
+      return;
+    }
+
+    const int contentW = drawOfflineCard ? 256 : std::max(1, state.frameWidth);
+    const int contentH = drawOfflineCard ? 144 : std::max(1, state.frameHeight);
+
+    const LayoutSpec layout = extractLayoutSpec(project, compIdx, elemIdx, el, mvarEval, mctx);
+    iota::core::RectF rect = computeElementRect(layout, width, height);
+    rect = adjustAspectRect(rect,
+                            contentW,
+                            contentH,
+                            getBoolCI(p, "keepAspectRatio", true),
+                            getBoolCI(p, "keepAspectRatioAndCropToFit", false));
+    const float angleRad = computeTotalRotationRadians(layout);
+    const glm::mat4 projView = makeRotatedOrthoProjView(width, height, rect.centerX(), rect.centerY(), angleRad);
+
+    auto tintedRgba = getColorHslaCI(p, "Color", {0.0f, 0.0f, 1.0f, 1.0f}).toRgba();
+    auto blend = iota::core::blendModeFromString(getStringCI(p, "blendMode", "Alpha"));
+    applyLayerFadeToColorAndBlend(tintedRgba, blend, layerFade);
+
+    const float sat = std::clamp(mvarEval.evaluateScalar(
+        iota::dsp::MVarEvaluator::makeKey(rid, "saturation"),
+        p.getMVar("saturation", iota::model::MVariableFloat::constant(1.0f)),
+        mctx), 0.0f, 2.0f);
+
+    const std::string maskUri = getStringCI(p, "MaskImage", "");
+    const bool maskActive = isMaskUriActive(maskUri);
+    const ResolvedTexture maskTex = maskActive
+                                        ? resolveTextureUri(project, maskUri)
+                                        : ResolvedTexture{texWhite, 2, 2, false};
+    const std::string maskMode = getStringCI(p, "maskMode", "Transparency");
+    const std::string maskSpace = getStringCI(p, "maskSpace", "LocalUV");
+
+    scratchVerts.clear();
+    scratchIndices.clear();
+    appendQuadVertices(rect, tintedRgba.toPackedAbgrU32(), false, scratchVerts, scratchIndices);
+
+    device->setBlendMode(blend);
+    device->useShader(shVideoYuv);
+    device->setUniformMat4(shVideoYuv, "u_projView", projView);
+
+    if (drawOfflineCard) {
+      const auto offlineTex = getInternalTexture("internalres:media_offline");
+      device->bindTexture(0, offlineTex);
+      device->bindTexture(1, texWhite);
+      device->bindTexture(2, texWhite);
+      device->bindTexture(3, texWhite);
+      device->setUniformFloat(shVideoYuv, "u_isRgba", 1.0f);
+      device->setUniformFloat(shVideoYuv, "u_hasAlpha", 0.0f);
+      device->setUniformInt(shVideoYuv, "u_colorSpace", 0);
+      device->setUniformFloat(shVideoYuv, "u_fullRange", 1.0f);
+    } else if (state.frameIsRgba && state.texRgba) {
+      device->bindTexture(0, state.texRgba);
+      device->bindTexture(1, texWhite);
+      device->bindTexture(2, texWhite);
+      device->bindTexture(3, texWhite);
+      device->setUniformFloat(shVideoYuv, "u_isRgba", 1.0f);
+      device->setUniformFloat(shVideoYuv, "u_hasAlpha", 1.0f);
+      device->setUniformInt(shVideoYuv, "u_colorSpace", 0);
+      device->setUniformFloat(shVideoYuv, "u_fullRange", 1.0f);
+    } else {
+      device->bindTexture(0, state.texY ? state.texY : texBlack);
+      device->bindTexture(1, state.texU ? state.texU : texWhite);
+      device->bindTexture(2, state.texV ? state.texV : texWhite);
+      device->bindTexture(3, (state.frameHasAlpha && state.texA) ? state.texA : texWhite);
+      device->setUniformFloat(shVideoYuv, "u_isRgba", 0.0f);
+      device->setUniformFloat(shVideoYuv, "u_hasAlpha", state.frameHasAlpha ? 1.0f : 0.0f);
+      device->setUniformInt(shVideoYuv, "u_colorSpace", static_cast<int>(state.frameColorSpace));
+      device->setUniformFloat(shVideoYuv, "u_fullRange", state.frameFullRange ? 1.0f : 0.0f);
+    }
+    device->setUniformInt(shVideoYuv, "u_texY", 0);
+    device->setUniformInt(shVideoYuv, "u_texU", 1);
+    device->setUniformInt(shVideoYuv, "u_texV", 2);
+    device->setUniformInt(shVideoYuv, "u_texA", 3);
+
+    bindMaskUniforms(shVideoYuv, 4, maskTex, maskActive, false, maskMode, maskSpace, blend);
+    device->setUniformFloat(shVideoYuv, "saturation", sat);
+    device->setUniformFloat(shVideoYuv, "u_hdrGain", evalElementHdrGain(el, mctx));
+
+    device->drawIndexed(iota::rhi::PrimitiveTopology::Triangles, scratchVerts, scratchIndices);
+    if (stats) stats->drawCalls += 1;
+  }
+
+  void renderShapeElement(const iota::model::Project& project,
+                          int compIdx,
+                          int elemIdx,
+                          const iota::model::Element& el,
+                          const iota::dsp::MVarEvalContext& mctx,
+                          float layerFade,
+                          RenderFrameStats* stats) {
+    const auto& p = el.props;
+    const LayoutSpec layout = extractLayoutSpec(project, compIdx, elemIdx, el, mvarEval, mctx);
+    iota::core::RectF rect = computeElementRect(layout, width, height);
+    if (getBoolCI(p, "keepAspectRatio", true)) {
+      const float side = std::min(rect.width(), rect.height());
+      const float cx = rect.centerX();
+      const float cy = rect.centerY();
+      rect = {cx - 0.5f * side, cy - 0.5f * side, cx + 0.5f * side, cy + 0.5f * side};
+    }
+    const float shapeW = std::max(2.0f, rect.width());
+    const float shapeH = std::max(2.0f, rect.height());
+    const float resScale = static_cast<float>(std::min(width, height)) / 720.0f;
+
+    const auto* stProp = findPropCI(p, "shapeType");
+    std::string stName = "Rectangle";
+    if (stProp) {
+      if (const auto* sv = std::get_if<std::string>(&stProp->value)) {
+        stName = *sv;
+      }
+    }
+    auto childNum = [&](std::string_view key, float defVal) -> float {
+      if (!stProp) return defVal;
+      for (const auto& ch : stProp->children) {
+        if (asciiEqualsIgnoreCase(ch.key, key)) {
+          if (const auto* dv = std::get_if<double>(&ch.entry.value)) return static_cast<float>(*dv);
+          if (const auto* iv = std::get_if<int64_t>(&ch.entry.value)) return static_cast<float>(*iv);
+        }
+      }
+      return defVal;
+    };
+
+    int shapeKind = 0;
+    float p0 = 0.0f, p1 = 0.0f, p2 = 0.0f;
+    if (asciiEqualsIgnoreCase(stName, "Ellipse")) {
+      shapeKind = 1;
+    } else if (asciiEqualsIgnoreCase(stName, "Ring")) {
+      shapeKind = 2;
+      p0 = childNum("innerRadius", 0.60f);
+      p1 = childNum("startAngle", 0.0f);
+      p2 = childNum("sweepAngle", 360.0f);
+    } else if (asciiEqualsIgnoreCase(stName, "Polygon")) {
+      shapeKind = 3;
+      p0 = childNum("sides", 6.0f);
+      p1 = childNum("cornerRadius", 0.0f);
+    } else if (asciiEqualsIgnoreCase(stName, "Star")) {
+      shapeKind = 4;
+      p0 = childNum("points", 5.0f);
+      p1 = childNum("innerRadius", 0.45f);
+      p2 = childNum("cornerRadius", 0.0f);
+    } else if (asciiEqualsIgnoreCase(stName, "Line")) {
+      shapeKind = 5;
+      p0 = childNum("lineAngle", 0.0f);
+      p1 = childNum("lineLength", 1.0f);
+    } else {
+      shapeKind = 0;
+      p0 = childNum("cornerRadius", 0.12f);
+    }
+
+    const bool fillEnabled = getBoolCI(p, "fillEnabled", true);
+    const std::string fillTypeStr = getStringCI(p, "fillType", "Solid");
+    int fillType = 0;
+    if (asciiEqualsIgnoreCase(fillTypeStr, "LinearGradient")) fillType = 1;
+    else if (asciiEqualsIgnoreCase(fillTypeStr, "RadialGradient")) fillType = 2;
+    const auto fillC0 = getColorArgbCI(p, "fillColor", {255, 255, 255, 255});
+    const auto fillC1 = getColorArgbCI(p, "fillColorTo", {80, 175, 255, 255});
+    const float gradRad = getFloatCI(p, "gradientAngle", 0.0f) * (kPi / 180.0f);
+    const float fillOpacity = std::clamp(getFloatCI(p, "fillOpacity", 1.0f), 0.0f, 1.0f);
+
+    const bool strokeEnabled = getBoolCI(p, "strokeEnabled", true);
+    const auto strokeCol = getColorArgbCI(p, "strokeColor", {255, 255, 255, 255});
+    const float strokeW = strokeEnabled ? std::max(0.0f, getFloatCI(p, "strokeWidth", 4.0f) * resScale) : 0.0f;
+    const float strokeOpacity = std::clamp(getFloatCI(p, "strokeOpacity", 1.0f), 0.0f, 1.0f);
+    const std::string strokeAlignStr = getStringCI(p, "strokeAlign", "Center");
+    int strokeAlign = 0;
+    if (asciiEqualsIgnoreCase(strokeAlignStr, "Inside")) strokeAlign = 1;
+    else if (asciiEqualsIgnoreCase(strokeAlignStr, "Outside")) strokeAlign = 2;
+    const float roundCap = asciiEqualsIgnoreCase(getStringCI(p, "strokeCap", "Round"), "Butt") ? 0.0f : 1.0f;
+
+    const float featherPx = std::max(0.0f, getFloatCI(p, "featherPx", 0.0f) * resScale);
+    const float trimStart = getFloatCI(p, "trimStart", 0.0f);
+    const float trimEnd = getFloatCI(p, "trimEnd", 1.0f);
+    const float trimOffset = getFloatCI(p, "trimOffset", 0.0f);
+    const float dashCount = std::max(0.0f, getFloatCI(p, "dashCount", 0.0f));
+    const float dashDuty = std::clamp(getFloatCI(p, "dashDuty", 0.5f), 0.02f, 0.98f);
+    const float dashOffset = getFloatCI(p, "dashOffset", 0.0f);
+    const float hdrGain = evalElementHdrGain(el, mctx);
+
+    const float padPx = strokeW + featherPx + 4.0f;
+    const iota::core::RectF padRect{rect.left - padPx, rect.top - padPx, rect.right + padPx, rect.bottom + padPx};
+    const float uPadX = padPx / shapeW;
+    const float uPadY = padPx / shapeH;
+
+    iota::core::ColorRgba tint{255, 255, 255, 255};
+    auto blend = iota::core::blendModeFromString(getStringCI(p, "blendMode", "Alpha"));
+    applyLayerFadeToColorAndBlend(tint, blend, layerFade);
+    const uint32_t abgr = tint.toPackedAbgrU32();
+
+    scratchVerts.clear();
+    scratchIndices.clear();
+    scratchVerts.push_back({padRect.left, padRect.top, 0.0f, abgr, -uPadX, -uPadY});
+    scratchVerts.push_back({padRect.right, padRect.top, 0.0f, abgr, 1.0f + uPadX, -uPadY});
+    scratchVerts.push_back({padRect.right, padRect.bottom, 0.0f, abgr, 1.0f + uPadX, 1.0f + uPadY});
+    scratchVerts.push_back({padRect.left, padRect.bottom, 0.0f, abgr, -uPadX, 1.0f + uPadY});
+    scratchIndices.insert(scratchIndices.end(), {0u, 1u, 2u, 0u, 2u, 3u});
+
+    const glm::mat4 projView = makeRotatedOrthoProjView(
+        width, height, rect.centerX(), rect.centerY(), computeTotalRotationRadians(layout));
+
+    const std::string maskUri = getStringCI(p, "MaskImage", "");
+    const bool maskActive = isMaskUriActive(maskUri);
+    const ResolvedTexture maskTex =
+        maskActive ? resolveTextureUri(project, maskUri) : ResolvedTexture{texWhite, 2, 2, false};
+    const std::string maskMode = getStringCI(p, "maskMode", "Transparency");
+    const std::string maskSpace = getStringCI(p, "maskSpace", "LocalUV");
+
+    device->setBlendMode(blend);
+    device->useShader(shShapeSdf);
+    device->setUniformMat4(shShapeSdf, "u_projView", projView);
+    device->setUniformVec4(shShapeSdf, "u_shapeGeom", shapeW, shapeH, static_cast<float>(shapeKind), featherPx);
+    device->setUniformVec4(shShapeSdf, "u_shapeParams", p0, p1, p2, 0.0f);
+    device->setUniformVec4(shShapeSdf, "u_fillColor0",
+                           fillC0.r / 255.0f, fillC0.g / 255.0f, fillC0.b / 255.0f, fillC0.a / 255.0f);
+    device->setUniformVec4(shShapeSdf, "u_fillColor1",
+                           fillC1.r / 255.0f, fillC1.g / 255.0f, fillC1.b / 255.0f, fillC1.a / 255.0f);
+    device->setUniformVec4(shShapeSdf, "u_fillCfg",
+                           fillEnabled ? 1.0f : 0.0f,
+                           static_cast<float>(fillType),
+                           gradRad,
+                           fillOpacity);
+    device->setUniformVec4(shShapeSdf, "u_strokeColor",
+                           strokeCol.r / 255.0f, strokeCol.g / 255.0f, strokeCol.b / 255.0f, strokeCol.a / 255.0f);
+    device->setUniformVec4(shShapeSdf, "u_strokeCfg",
+                           strokeEnabled ? 1.0f : 0.0f,
+                           strokeW,
+                           static_cast<float>(strokeAlign),
+                           strokeOpacity);
+    device->setUniformVec4(shShapeSdf, "u_trimCfg", trimStart, trimEnd, trimOffset, roundCap);
+    device->setUniformVec4(shShapeSdf, "u_dashCfg", dashCount, dashDuty, dashOffset, hdrGain);
+    bindMaskUniforms(shShapeSdf, 0, maskTex, maskActive, false, maskMode, maskSpace, blend);
+
     device->drawIndexed(iota::rhi::PrimitiveTopology::Triangles, scratchVerts, scratchIndices);
     if (stats) stats->drawCalls += 1;
   }
@@ -3603,7 +4460,7 @@ void SceneRenderer::shutdown() {
   for (auto rt : impl_->compTargets) impl_->device->destroyRenderTarget(rt);
   impl_->compTargets.clear();
   for (auto* rt : {&impl_->finalRt, &impl_->tonemapRt, &impl_->blurFullA, &impl_->blurFullB,
-                   &impl_->canvasSnapshotRt, &impl_->emitterSampleRt}) {
+                   &impl_->canvasSnapshotRt, &impl_->maskScratchRt, &impl_->emitterSampleRt}) {
     if (*rt) {
       impl_->device->destroyRenderTarget(*rt);
       *rt = {};
@@ -3668,12 +4525,17 @@ void SceneRenderer::shutdown() {
   }
   impl_->customShaders.clear();
 
+  for (auto& [rid, vs] : impl_->videoStates) {
+    vs.resetSource(impl_->device);
+  }
+  impl_->videoStates.clear();
+
   for (auto* sh : {&impl_->shBuffer, &impl_->shFxLight, &impl_->shKawaseDown, &impl_->shKawaseUp,
                    &impl_->shGaussianSep, &impl_->shRadialBlur, &impl_->shRgbSplit,
                    &impl_->shMotionBlur, &impl_->shTemporalBlur, &impl_->shParticle,
                    &impl_->shParticleInstanced, &impl_->shBarsGpu, &impl_->shShake, &impl_->shTwitch,
                    &impl_->shBloomPrefilter, &impl_->shBloomDown, &impl_->shBloomUp,
-                   &impl_->shTonemap, &impl_->shFxaa}) {
+                   &impl_->shTonemap, &impl_->shFxaa, &impl_->shVideoYuv, &impl_->shShapeSdf}) {
     if (*sh) {
       impl_->device->destroyShader(*sh);
       *sh = {};
@@ -3701,6 +4563,20 @@ void SceneRenderer::resetSimulation() {
   for (auto& [id, hist] : impl_->temporalBlurHistories) {
     hist.initialized = false;
   }
+  impl_->prevActiveElementIds.clear();
+}
+
+void SceneRenderer::setProjectBasePath(const std::filesystem::path& projectPath) {
+  if (!impl_) return;
+  impl_->projectBasePath = projectPath;
+}
+
+std::optional<VideoLayerStatus> SceneRenderer::queryVideoLayerStatus(int elementRuntimeId) const {
+  if (!impl_) return std::nullopt;
+  if (const auto it = impl_->videoStates.find(elementRuntimeId); it != impl_->videoStates.end()) {
+    return it->second.status;
+  }
+  return std::nullopt;
 }
 
 void SceneRenderer::invalidateLocalAssets() {
@@ -3709,6 +4585,11 @@ void SceneRenderer::invalidateLocalAssets() {
     impl_->device->destroyTexture(t);
   }
   impl_->localTexCache.clear();
+  for (auto& [rid, vs] : impl_->videoStates) {
+    if (vs.sourceSpec.rfind("local:", 0) == 0 || vs.offline) {
+      vs.resetSource(impl_->device);
+    }
+  }
   impl_->missingDiskPaths.clear();
   impl_->fontCache.invalidateCustomFonts();
 }
@@ -3741,7 +4622,11 @@ iota::rhi::RenderTargetHandle SceneRenderer::renderFrame(const iota::model::Proj
   impl_->barTexRowCursor = 0;
 
   const int compCount = static_cast<int>(project.compositions.size());
-  const bool hdrEnabled = getBoolCI(project.compositions[0].props, "hdrPipeline", true);
+  const double queryTime = timing.isExporting ? timing.playAccumTimeSec : audio.currentTimeSeconds();
+  impl_->rebuildTrackIndex(project);
+  const auto& comp0Props =
+      impl_->resolveAnimatedProps(0, -1, project.compositions[0].props, queryTime, impl_->scratchAnimComp0Props);
+  const bool hdrEnabled = getBoolCI(comp0Props, "hdrPipeline", true);
   impl_->ensureRenderTargets(
       compCount,
       width,
@@ -3755,7 +4640,6 @@ iota::rhi::RenderTargetHandle SceneRenderer::renderFrame(const iota::model::Proj
   const int sampleRate = audio.sampleRate();
   const double trackDuration = audio.durationSeconds();
   const uint64_t trackRev = audio.trackRevision();
-  const double queryTime = timing.isExporting ? timing.playAccumTimeSec : audio.currentTimeSeconds();
   const bool dynamicEval = isPlaying || timing.isExporting;
 
   if (impl_->audioProviderCfgCache.size() >= 1024u) {
@@ -3764,8 +4648,9 @@ iota::rhi::RenderTargetHandle SceneRenderer::renderFrame(const iota::model::Proj
   for (int ci = 0; ci < compCount; ++ci) {
     const auto& elems = project.compositions[static_cast<size_t>(ci)].elements;
     for (int ei = 0; ei < static_cast<int>(elems.size()); ++ei) {
-      const auto& el = elems[static_cast<size_t>(ei)];
-      if (el.type == iota::model::ElementType::AudioProvider) {
+      const auto& baseEl = elems[static_cast<size_t>(ei)];
+      if (baseEl.type == iota::model::ElementType::AudioProvider) {
+        const auto& el = impl_->resolveAnimatedElement(ci, ei, baseEl, queryTime, impl_->scratchAnimElem);
         const uint64_t aKey = makeElementCacheKey(ci, ei, el.runtimeId());
         const uint64_t aHash = hashPropertyBag(el.props);
         auto& ac = impl_->audioProviderCfgCache[aKey];
@@ -3911,11 +4796,17 @@ iota::rhi::RenderTargetHandle SceneRenderer::renderFrame(const iota::model::Proj
   }
 
   const iota::model::Element* soundKeysEl = nullptr;
-  for (const auto& comp : project.compositions) {
-    for (const auto& el : comp.elements) {
-      if (el.type == iota::model::ElementType::SoundKeys && getBoolCI(el.props, "visible", true)) {
-        soundKeysEl = &el;
-        break;
+  for (int ci = 0; ci < compCount; ++ci) {
+    const auto& elems = project.compositions[static_cast<size_t>(ci)].elements;
+    for (int ei = 0; ei < static_cast<int>(elems.size()); ++ei) {
+      const auto& baseEl = elems[static_cast<size_t>(ei)];
+      if (baseEl.type == iota::model::ElementType::SoundKeys) {
+        const auto& animEl =
+            impl_->resolveAnimatedElement(ci, ei, baseEl, queryTime, impl_->scratchAnimSoundKeysEl);
+        if (getBoolCI(animEl.props, "visible", true)) {
+          soundKeysEl = &animEl;
+          break;
+        }
       }
     }
     if (soundKeysEl) {
@@ -3967,9 +4858,28 @@ iota::rhi::RenderTargetHandle SceneRenderer::renderFrame(const iota::model::Proj
   mctx.isExporting = timing.isExporting;
   mctx.frameCounter = static_cast<uint32_t>(timing.totalTimeSec * 60.0);
 
-  const std::vector<int> compOrder = impl_->computeCompositionOrder(project);
+  const double globalTrackDur = audio.durationSeconds();
+  const std::vector<int> compOrder = impl_->computeCompositionOrder(project, queryTime, globalTrackDur);
+  std::unordered_set<int> currActiveElementIds;
+  currActiveElementIds.reserve(impl_->prevActiveElementIds.size() + 16);
+
   for (int compIdx : compOrder) {
     const auto& comp = project.compositions[static_cast<size_t>(compIdx)];
+    const auto& compProps = (compIdx == 0)
+                                ? comp0Props
+                                : impl_->resolveAnimatedProps(
+                                      compIdx, -1, comp.props, queryTime, impl_->scratchAnimCompProps);
+    const double compStart = std::max(0.0, static_cast<double>(getFloatCI(compProps, "startOffsetSec", 0.0f)));
+    const double compDurProp = static_cast<double>(getFloatCI(compProps, "durationSec", 0.0f));
+    const double compDur = (compDurProp > 0.001)
+                               ? compDurProp
+                               : std::max(0.0, globalTrackDur - compStart);
+    const double compLocalTime = queryTime - compStart;
+    iota::dsp::MVarEvalContext compMctx = mctx;
+    compMctx.trackPositionSec = compLocalTime;
+    compMctx.compLocalTimeSec = compLocalTime;
+    compMctx.compDurationSec = compDur;
+
     auto rt = impl_->compTargets[static_cast<size_t>(compIdx)];
     impl_->device->bindRenderTarget(rt, impl_->width, impl_->height);
     if (compIdx == 0) {
@@ -3980,48 +4890,85 @@ iota::rhi::RenderTargetHandle SceneRenderer::renderFrame(const iota::model::Proj
     if (outStats) outStats->compositionsRendered += 1;
 
     for (int elemIdx = 0; elemIdx < static_cast<int>(comp.elements.size()); ++elemIdx) {
-      const auto& el = comp.elements[static_cast<size_t>(elemIdx)];
+      const auto& baseEl = comp.elements[static_cast<size_t>(elemIdx)];
+      const auto& el = impl_->resolveAnimatedElement(compIdx, elemIdx, baseEl, compLocalTime, impl_->scratchAnimElem);
       if (!getBoolCI(el.props, "visible", true)) {
+        continue;
+      }
+
+      float layerFade = 1.0f;
+      if (!evalElementTimelineState(el, compLocalTime, compDur, layerFade)) {
+        continue;
+      }
+      const int rid = el.runtimeId();
+      if (rid >= 0 && iota::model::elementSupportsTimelineTrim(el.type)) {
+        currActiveElementIds.insert(rid);
+      }
+      if (layerFade <= 0.001f) {
         continue;
       }
 
       switch (el.type) {
         case iota::model::ElementType::Image:
-          impl_->renderImageElement(project, compIdx, elemIdx, el, rt, mctx, outStats);
+          impl_->renderImageElement(project, compIdx, elemIdx, el, rt, compMctx, layerFade, outStats);
+          break;
+        case iota::model::ElementType::Video:
+          impl_->renderVideoElement(project, compIdx, elemIdx, el, compMctx, layerFade, outStats);
+          break;
+        case iota::model::ElementType::Shape:
+          impl_->renderShapeElement(project, compIdx, elemIdx, el, compMctx, layerFade, outStats);
           break;
         case iota::model::ElementType::Bars:
-          impl_->renderBarsElement(project, compIdx, elemIdx, el, mctx, providerSlot, outStats);
+          if (hasActiveMaskProp(el.props)) {
+            impl_->beginMaskScratchPass();
+            impl_->renderBarsElement(project, compIdx, elemIdx, el, compMctx, providerSlot, layerFade, outStats);
+            impl_->finishMaskScratchPass(rt, project, el, outStats);
+          } else {
+            impl_->renderBarsElement(project, compIdx, elemIdx, el, compMctx, providerSlot, layerFade, outStats);
+          }
           break;
         case iota::model::ElementType::Particles:
-          impl_->renderParticlesElement(project, compIdx, elemIdx, el, rt, mctx, outStats);
+          impl_->renderParticlesElement(project, compIdx, elemIdx, el, rt, compMctx, layerFade, outStats);
           break;
         case iota::model::ElementType::Text:
         case iota::model::ElementType::StatText:
         case iota::model::ElementType::AppLogo:
-          impl_->renderTextElement(project, compIdx, elemIdx, el, audio, timing, mctx, outStats);
+          if (hasActiveMaskProp(el.props)) {
+            impl_->beginMaskScratchPass();
+            impl_->renderTextElement(project, compIdx, elemIdx, el, audio, timing, compMctx, layerFade, outStats);
+            impl_->finishMaskScratchPass(rt, project, el, outStats);
+          } else {
+            impl_->renderTextElement(project, compIdx, elemIdx, el, audio, timing, compMctx, layerFade, outStats);
+          }
           break;
         case iota::model::ElementType::BlurEffect:
-          impl_->renderBlurEffect(project, compIdx, elemIdx, el, rt, mctx, outStats);
+          impl_->renderBlurEffect(project, compIdx, elemIdx, el, rt, compMctx, layerFade, outStats);
           break;
         case iota::model::ElementType::RgbSplitEffect:
-          impl_->renderRgbSplitEffect(project, compIdx, elemIdx, el, mctx, outStats);
+          impl_->renderRgbSplitEffect(project, compIdx, elemIdx, el, compMctx, layerFade, outStats);
           break;
         case iota::model::ElementType::MotionBlurEffect:
-          impl_->renderMotionBlurEffect(project, compIdx, elemIdx, el, rt, mctx, outStats);
+          impl_->renderMotionBlurEffect(project, compIdx, elemIdx, el, rt, compMctx, layerFade, outStats);
           break;
         case iota::model::ElementType::ShakeEffect:
-          impl_->renderShakeEffect(project, compIdx, elemIdx, el, rt, mctx, outStats);
+          impl_->renderShakeEffect(project, compIdx, elemIdx, el, rt, compMctx, layerFade, outStats);
           rt = impl_->compTargets[static_cast<size_t>(compIdx)];
           break;
         case iota::model::ElementType::TwitchEffect:
-          impl_->renderTwitchEffect(project, compIdx, elemIdx, el, rt, mctx, outStats);
+          impl_->renderTwitchEffect(project, compIdx, elemIdx, el, rt, compMctx, layerFade, outStats);
           rt = impl_->compTargets[static_cast<size_t>(compIdx)];
           break;
         case iota::model::ElementType::MirrorEffect:
-          impl_->renderMirrorEffect(project, compIdx, elemIdx, el, mctx, outStats);
+          impl_->renderMirrorEffect(project, compIdx, elemIdx, el, compMctx, layerFade, outStats);
           break;
         case iota::model::ElementType::CustomShader:
-          impl_->renderCustomShaderElement(project, compIdx, elemIdx, el, rt, mctx, outStats);
+          if (hasActiveMaskProp(el.props)) {
+            const auto scratchRt = impl_->beginMaskScratchPass();
+            impl_->renderCustomShaderElement(project, compIdx, elemIdx, el, rt, scratchRt, compMctx, layerFade, outStats);
+            impl_->finishMaskScratchPass(rt, project, el, outStats);
+          } else {
+            impl_->renderCustomShaderElement(project, compIdx, elemIdx, el, rt, rt, compMctx, layerFade, outStats);
+          }
           break;
         default:
           break;
@@ -4030,19 +4977,21 @@ iota::rhi::RenderTargetHandle SceneRenderer::renderFrame(const iota::model::Proj
 
     // Intro / outro fade overlay on final composition 0
     if (compIdx == 0) {
-      const float introDur = getFloatCI(comp.props, "introFadeDuration", 0.0f);
-      const float outroDur = getFloatCI(comp.props, "outroFadeDuration", 0.0f);
-      const double dur = audio.durationSeconds();
-      float fadeAlpha = 0.0f;
-      if (introDur > 0.001f && queryTime < introDur) {
-        fadeAlpha = std::clamp(1.0f - static_cast<float>(queryTime / introDur), 0.0f, 1.0f);
-      } else if (outroDur > 0.001f && dur > outroDur && queryTime > (dur - outroDur)) {
-        fadeAlpha = std::clamp(static_cast<float>((queryTime - (dur - outroDur)) / outroDur), 0.0f, 1.0f);
+      const float introDur = getFloatCI(compProps, "introFadeDuration", 0.0f);
+      const float outroDur = getFloatCI(compProps, "outroFadeDuration", 0.0f);
+      float introAlpha = 0.0f;
+      float outroAlpha = 0.0f;
+      if (introDur > 0.001f && compLocalTime < introDur) {
+        introAlpha = std::clamp(1.0f - static_cast<float>(compLocalTime / introDur), 0.0f, 1.0f);
       }
+      if (outroDur > 0.001f && compDur > outroDur && compLocalTime > (compDur - outroDur)) {
+        outroAlpha = std::clamp(static_cast<float>((compLocalTime - (compDur - outroDur)) / outroDur), 0.0f, 1.0f);
+      }
+      const float fadeAlpha = std::max(introAlpha, outroAlpha);
       if (fadeAlpha > 0.001f) {
-        auto fadeCol = getColorArgbCI(comp.props, "introFadeColor", {0, 0, 0, 223});
+        auto fadeCol = getColorArgbCI(compProps, "introFadeColor", {0, 0, 0, 223});
         fadeCol.a = static_cast<uint8_t>(std::clamp(static_cast<float>(fadeCol.a) * fadeAlpha, 0.0f, 255.0f));
-        const auto blend = iota::core::blendModeFromString(getStringCI(comp.props, "introBlendMode", "Alpha"));
+        const auto blend = iota::core::blendModeFromString(getStringCI(compProps, "introBlendMode", "Alpha"));
         impl_->drawQuadWithBufferShader(impl_->texWhite,
                                         makeOrthoProjView(impl_->width, impl_->height),
                                         {0.0f, 0.0f, static_cast<float>(impl_->width), static_cast<float>(impl_->height)},
@@ -4054,9 +5003,27 @@ iota::rhi::RenderTargetHandle SceneRenderer::renderFrame(const iota::model::Proj
     }
   }
 
+  for (const int prevRid : impl_->prevActiveElementIds) {
+    if (currActiveElementIds.find(prevRid) == currActiveElementIds.end()) {
+      impl_->particleSystems.erase(prevRid);
+      impl_->cachedEmitterSamples.erase(prevRid);
+      impl_->motionBlurPrevTransforms.erase(prevRid);
+      impl_->twitchPrevPoses.erase(prevRid);
+      if (auto histIt = impl_->temporalBlurHistories.find(prevRid);
+          histIt != impl_->temporalBlurHistories.end()) {
+        histIt->second.initialized = false;
+      }
+      if (auto vsIt = impl_->videoStates.find(prevRid); vsIt != impl_->videoStates.end()) {
+        vsIt->second.resetSource(impl_->device);
+        impl_->videoStates.erase(vsIt);
+      }
+      impl_->mvarEval.eraseElement(prevRid);
+    }
+  }
+  impl_->prevActiveElementIds = std::move(currActiveElementIds);
+
   const auto comp0Rt = impl_->compTargets[0];
   const auto dstRt = outputTarget ? outputTarget : impl_->finalRt;
-  const auto& comp0Props = project.compositions[0].props;
 
   const float exposureEv = std::clamp(getFloatCI(comp0Props, "exposureEv", 0.0f), -6.0f, 6.0f);
   const float exposure = std::pow(2.0f, exposureEv);

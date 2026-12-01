@@ -20,6 +20,7 @@ add_library(iota_engine STATIC
   src/shake_eval.cpp
   src/twitch_eval.cpp
   src/builtin_shader_library.cpp
+  src/shader_params.cpp
   src/scene_renderer.cpp
 )
 
@@ -57,8 +58,53 @@ elseif(UNIX AND NOT APPLE AND NOT EMSCRIPTEN)
     )
     message(STATUS "Typography backend: FreeType + HarfBuzz + Fontconfig")
   else()
-    message(STATUS "FreeType/HarfBuzz/Fontconfig not all found; iota_engine using fallback text atlas")
+  message(STATUS "FreeType/HarfBuzz/Fontconfig not all found; iota_engine using fallback text atlas")
   endif()
+endif()
+
+set(IOTA_FFMPEG_RUNTIME_DLLS "" CACHE INTERNAL "Runtime FFmpeg shared DLLs to copy next to Windows executables")
+set(_iota_libav_enabled FALSE)
+if(IOTA_ENABLE_LIBAV AND NOT EMSCRIPTEN)
+  if(WIN32 AND IOTA_FFMPEG_DEV_DIR AND EXISTS "${IOTA_FFMPEG_DEV_DIR}/include/libavformat/avformat.h")
+    find_library(_AVFORMAT_LIB NAMES avformat avformat.dll.a PATHS "${IOTA_FFMPEG_DEV_DIR}/lib" NO_DEFAULT_PATH)
+    find_library(_AVCODEC_LIB NAMES avcodec avcodec.dll.a PATHS "${IOTA_FFMPEG_DEV_DIR}/lib" NO_DEFAULT_PATH)
+    find_library(_AVUTIL_LIB NAMES avutil avutil.dll.a PATHS "${IOTA_FFMPEG_DEV_DIR}/lib" NO_DEFAULT_PATH)
+    find_library(_SWSCALE_LIB NAMES swscale swscale.dll.a PATHS "${IOTA_FFMPEG_DEV_DIR}/lib" NO_DEFAULT_PATH)
+    if(_AVFORMAT_LIB AND _AVCODEC_LIB AND _AVUTIL_LIB AND _SWSCALE_LIB)
+      target_sources(iota_engine PRIVATE src/video_decoder_libav.cpp)
+      target_include_directories(iota_engine SYSTEM PRIVATE "${IOTA_FFMPEG_DEV_DIR}/include")
+      target_link_libraries(iota_engine PRIVATE "${_AVFORMAT_LIB}" "${_AVCODEC_LIB}" "${_AVUTIL_LIB}" "${_SWSCALE_LIB}")
+      target_compile_definitions(iota_engine PUBLIC IOTA_HAS_LIBAV=1)
+      file(GLOB _iota_ffmpeg_dlls
+        "${IOTA_FFMPEG_DEV_DIR}/bin/avcodec*.dll"
+        "${IOTA_FFMPEG_DEV_DIR}/bin/avformat*.dll"
+        "${IOTA_FFMPEG_DEV_DIR}/bin/avutil*.dll"
+        "${IOTA_FFMPEG_DEV_DIR}/bin/swscale*.dll"
+        "${IOTA_FFMPEG_DEV_DIR}/bin/swresample*.dll"
+      )
+      set(IOTA_FFMPEG_RUNTIME_DLLS "${_iota_ffmpeg_dlls}" CACHE INTERNAL "Runtime FFmpeg shared DLLs to copy next to Windows executables")
+      set(_iota_libav_enabled TRUE)
+      message(STATUS "Video layer decoder: FFmpeg libav* enabled (${IOTA_FFMPEG_DEV_DIR})")
+    endif()
+  else()
+    find_package(PkgConfig QUIET)
+    if(PkgConfig_FOUND)
+      pkg_check_modules(IOTA_LIBAV QUIET IMPORTED_TARGET libavformat libavcodec libavutil libswscale)
+      if(TARGET PkgConfig::IOTA_LIBAV)
+        target_sources(iota_engine PRIVATE src/video_decoder_libav.cpp)
+        target_link_libraries(iota_engine PRIVATE PkgConfig::IOTA_LIBAV)
+        target_compile_definitions(iota_engine PUBLIC IOTA_HAS_LIBAV=1)
+        set(_iota_libav_enabled TRUE)
+        message(STATUS "Video layer decoder: FFmpeg libav* enabled (pkg-config)")
+      endif()
+    endif()
+  endif()
+endif()
+
+if(NOT _iota_libav_enabled)
+  target_sources(iota_engine PRIVATE src/video_decoder_stub.cpp)
+  target_compile_definitions(iota_engine PUBLIC IOTA_HAS_LIBAV=0)
+  message(STATUS "Video layer decoder: stub mode (FFmpeg libav* disabled or not found)")
 endif()
 
 iota_configure_target(iota_engine)

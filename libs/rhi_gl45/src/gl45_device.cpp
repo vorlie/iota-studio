@@ -61,13 +61,32 @@ GLint toGlInternalFormat(PixelFormat fmt) noexcept {
     case PixelFormat::Rgba16F: return GL_RGBA16F;
     case PixelFormat::R11G11B10F: return GL_R11F_G11F_B10F;
     case PixelFormat::R32F: return GL_R32F;
+    case PixelFormat::R8: return GL_R8;
+    case PixelFormat::RG8: return GL_RG8;
     case PixelFormat::Rgba8:
     default: return GL_RGBA8;
   }
 }
 
 GLenum toGlUploadFormat(PixelFormat fmt) noexcept {
-  return (fmt == PixelFormat::R32F) ? GL_RED : GL_RGBA;
+  switch (fmt) {
+    case PixelFormat::R32F:
+    case PixelFormat::R8:
+      return GL_RED;
+    case PixelFormat::RG8:
+      return GL_RG;
+    default:
+      return GL_RGBA;
+  }
+}
+
+size_t bytesPerPixelPlane(PixelFormat fmt) noexcept {
+  switch (fmt) {
+    case PixelFormat::R8: return 1u;
+    case PixelFormat::RG8: return 2u;
+    case PixelFormat::Rgba8: return 4u;
+    default: return 0u;
+  }
 }
 
 GLenum toGlUploadPixelType(PixelFormat fmt, bool hasPixelData) noexcept {
@@ -179,6 +198,11 @@ struct Gl45RenderDevice::Impl {
   std::array<int, 2> asyncW{};
   std::array<int, 2> asyncH{};
   std::vector<uint8_t> flipRowScratch;
+
+  // Double-buffered PBO ring for planar video uploads
+  std::array<GLuint, 2> uploadPbos{};
+  int uploadPboIdx = 0;
+  std::vector<uint8_t> uploadRowScratch;
 
   // Optional GL_TIME_ELAPSED GPU timer queries
   bool hasTimerQueries = false;
@@ -532,6 +556,11 @@ void Gl45RenderDevice::shutdown() {
     impl_->asyncPboCapBytes = 0;
     impl_->asyncPrimed.fill(false);
   }
+  if (impl_->uploadPbos[0] != 0 || impl_->uploadPbos[1] != 0) {
+    impl_->gl.DeleteBuffers(2, impl_->uploadPbos.data());
+    impl_->uploadPbos.fill(0);
+    impl_->uploadPboIdx = 0;
+  }
 
   for (auto& slot : impl_->renderTargets) {
     if (slot.alive && slot.value.fbo != 0) {
@@ -746,6 +775,96 @@ void Gl45RenderDevice::updateTexture2DR32F(TextureHandle tex,
   }
   glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
   glTexSubImage2D(GL_TEXTURE_2D, 0, x, y, width, height, GL_RED, GL_FLOAT, data);
+  glBindTexture(GL_TEXTURE_2D, 0);
+}
+
+void Gl45RenderDevice::updateTexture2DPlane(TextureHandle tex,
+                                            int width,
+                                            int height,
+                                            PixelFormat format,
+                                            const uint8_t* data,
+                                            int rowStrideBytes) {
+  auto* rec = Impl::findSlot(impl_->textures, tex.id);
+  const size_t bpp = bytesPerPixelPlane(format);
+  if (!impl_->ready || !rec || !data || width <= 0 || height <= 0 || bpp == 0u) {
+    return;
+  }
+
+  glBindTexture(GL_TEXTURE_2D, rec->glId);
+  if (impl_->cachedActiveTexUnit >= 0 && impl_->cachedActiveTexUnit < 16) {
+    impl_->cachedBoundTex[static_cast<size_t>(impl_->cachedActiveTexUnit)] = kInvalidGlId;
+  }
+
+  const GLenum uploadFmt = toGlUploadFormat(format);
+  if (rec->width != width || rec->height != height || rec->format != format) {
+    glTexImage2D(GL_TEXTURE_2D,
+                 0,
+                 toGlInternalFormat(format),
+                 width,
+                 height,
+                 0,
+                 uploadFmt,
+                 GL_UNSIGNED_BYTE,
+                 nullptr);
+    rec->width = width;
+    rec->height = height;
+    rec->format = format;
+  }
+
+  const size_t rowBytes = static_cast<size_t>(width) * bpp;
+  const size_t stride = (rowStrideBytes >= static_cast<int>(rowBytes))
+                            ? static_cast<size_t>(rowStrideBytes)
+                            : rowBytes;
+  const size_t totalBytes = rowBytes * static_cast<size_t>(height);
+
+  glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+
+  if (impl_->gl.GenBuffers && impl_->gl.BindBuffer && impl_->gl.BufferData &&
+      impl_->gl.MapBufferRange && impl_->gl.UnmapBuffer) {
+    if (impl_->uploadPbos[0] == 0) {
+      impl_->gl.GenBuffers(2, impl_->uploadPbos.data());
+    }
+    const GLuint pbo = impl_->uploadPbos[static_cast<size_t>(impl_->uploadPboIdx)];
+    if (pbo != 0) {
+      impl_->gl.BindBuffer(GL_PIXEL_UNPACK_BUFFER, pbo);
+      impl_->gl.BufferData(GL_PIXEL_UNPACK_BUFFER, static_cast<gl::GLsizeiptr>(totalBytes), nullptr, GL_STREAM_DRAW);
+      auto* dst = static_cast<uint8_t*>(impl_->gl.MapBufferRange(
+          GL_PIXEL_UNPACK_BUFFER,
+          0,
+          static_cast<gl::GLsizeiptr>(totalBytes),
+          GL_MAP_WRITE_BIT | GL_MAP_INVALIDATE_BUFFER_BIT));
+      if (dst != nullptr) {
+        if (stride == rowBytes) {
+          std::memcpy(dst, data, totalBytes);
+        } else {
+          for (int y = 0; y < height; ++y) {
+            std::memcpy(dst + static_cast<size_t>(y) * rowBytes,
+                        data + static_cast<size_t>(y) * stride,
+                        rowBytes);
+          }
+        }
+        impl_->gl.UnmapBuffer(GL_PIXEL_UNPACK_BUFFER);
+        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, width, height, uploadFmt, GL_UNSIGNED_BYTE, nullptr);
+        impl_->gl.BindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
+        impl_->uploadPboIdx = 1 - impl_->uploadPboIdx;
+        glBindTexture(GL_TEXTURE_2D, 0);
+        return;
+      }
+      impl_->gl.BindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
+    }
+  }
+
+  const uint8_t* srcPtr = data;
+  if (stride != rowBytes) {
+    impl_->uploadRowScratch.resize(totalBytes);
+    for (int y = 0; y < height; ++y) {
+      std::memcpy(impl_->uploadRowScratch.data() + static_cast<size_t>(y) * rowBytes,
+                  data + static_cast<size_t>(y) * stride,
+                  rowBytes);
+    }
+    srcPtr = impl_->uploadRowScratch.data();
+  }
+  glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, width, height, uploadFmt, GL_UNSIGNED_BYTE, srcPtr);
   glBindTexture(GL_TEXTURE_2D, 0);
 }
 

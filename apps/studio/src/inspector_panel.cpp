@@ -25,6 +25,7 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -422,11 +423,54 @@ void renderMVarSlotsEditor(iota::model::MVariableFloat& mvar,
   }
 }
 
+void drawKeyframeButton(const std::string& propPath,
+                        const iota::model::KeyframeValue& curVal,
+                        iota::model::KeyframeValueType valType,
+                        InspectorActions& actions) {
+  bool hasTrack = false;
+  bool onKey = false;
+  if (actions.desktopTracks != nullptr) {
+    if (const auto* tr = iota::model::findKeyframeTrack(
+            *actions.desktopTracks, actions.ownerCompIdx, actions.ownerElemIdx, propPath)) {
+      hasTrack = !tr->keyframes.empty();
+      for (const auto& kf : tr->keyframes) {
+        if (std::abs(kf.timeSec - actions.currentLocalTimeSec) <= 0.02) {
+          onKey = true;
+          break;
+        }
+      }
+    }
+  }
+  const ImVec4 btnCol = onKey
+                            ? ImVec4(0.14f, 0.65f, 0.85f, 1.0f)
+                            : (hasTrack ? ImVec4(0.70f, 0.50f, 0.12f, 1.0f)
+                                        : ImVec4(0.20f, 0.24f, 0.30f, 1.0f));
+  ImGui::PushStyleColor(ImGuiCol_Button, btnCol);
+  ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(btnCol.x + 0.14f, btnCol.y + 0.14f, btnCol.z + 0.14f, 1.0f));
+  if (ImGui::SmallButton("K##kf")) {
+    actions.addKeyframeProperty = propPath;
+    actions.addKeyframeValue = curVal;
+    actions.addKeyframeType = valType;
+    actions.removeKeyframeAtPlayhead = onKey;
+  }
+  ImGui::PopStyleColor(2);
+  if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) {
+    ImGui::SetTooltip("%s", onKey ? "Remove keyframe at playhead"
+                                  : (hasTrack ? "Add / update keyframe at playhead" : "Animate property (add keyframe)"));
+  }
+}
+
+float calcKeyBtnWidth() noexcept {
+  const auto& style = ImGui::GetStyle();
+  return ImGui::CalcTextSize("K").x + style.FramePadding.x * 2.0f + style.ItemSpacing.x;
+}
+
 void renderPropertyEntry(iota::model::ElementType ownerType,
                          const std::string& key,
                          iota::model::PropertyEntry& entry,
                          InspectorActions& actions,
-                         int depth = 0) {
+                         int depth = 0,
+                         std::string_view fullPath = {}) {
   const auto spec = iota::model::parseTypeTag(entry.typeTag);
   using iota::model::PropertyTypeTag;
 
@@ -434,6 +478,7 @@ void renderPropertyEntry(iota::model::ElementType ownerType,
     return;
   }
 
+  const std::string propPath = fullPath.empty() ? key : std::string(fullPath);
   ImGui::PushID(key.c_str());
 
   auto markDeactivated = [&](const char* opName) {
@@ -463,6 +508,8 @@ void renderPropertyEntry(iota::model::ElementType ownerType,
         actions.undoSnapshotNeeded = true;
         actions.editLabel = "Toggle " + iota::model::formatPropertyDisplayName(ownerType, key);
       }
+      ImGui::SameLine();
+      drawKeyframeButton(propPath, v, iota::model::KeyframeValueType::Bool, actions);
       break;
     }
 
@@ -471,7 +518,7 @@ void renderPropertyEntry(iota::model::ElementType ownerType,
       ImGui::TableNextRow();
       drawTableLabelCell(ownerType, key, entry.hint, &spec, actions, depth);
       ImGui::TableSetColumnIndex(1);
-      ImGui::SetNextItemWidth(-FLT_MIN);
+      ImGui::SetNextItemWidth(std::max(40.0f, ImGui::GetContentRegionAvail().x - calcKeyBtnWidth()));
       int iv = 0;
       if (const auto* p = std::get_if<int64_t>(&entry.value)) iv = static_cast<int>(*p);
       else if (const auto* d = std::get_if<double>(&entry.value)) iv = static_cast<int>(*d);
@@ -491,6 +538,8 @@ void renderPropertyEntry(iota::model::ElementType ownerType,
         actions.modified = true;
       }
       markDeactivated("Edit");
+      ImGui::SameLine();
+      drawKeyframeButton(propPath, static_cast<int64_t>(iv), iota::model::KeyframeValueType::Int, actions);
       break;
     }
 
@@ -504,9 +553,7 @@ void renderPropertyEntry(iota::model::ElementType ownerType,
       const float lo = spec.hasBounds ? spec.minVal : -1000.0f;
       const float hi = spec.hasBounds ? spec.maxVal : 1000.0f;
 
-      const auto& style = ImGui::GetStyle();
-      const float keyBtnW = ImGui::CalcTextSize("Key").x + style.FramePadding.x * 2.0f + style.ItemSpacing.x;
-      ImGui::SetNextItemWidth(std::max(40.0f, ImGui::GetContentRegionAvail().x - keyBtnW));
+      ImGui::SetNextItemWidth(std::max(40.0f, ImGui::GetContentRegionAvail().x - calcKeyBtnWidth()));
       const bool edited = actions.preciseNumericInputs
                               ? ImGui::InputFloat("##v", &fv, 0.0f, 0.0f, "%.6g")
                               : (spec.hasBounds ? ImGui::SliderFloat("##v", &fv, lo, hi, "%.3f")
@@ -517,10 +564,7 @@ void renderPropertyEntry(iota::model::ElementType ownerType,
       }
       markDeactivated("Edit");
       ImGui::SameLine();
-      if (ImGui::SmallButton("Key")) {
-        actions.addKeyframeProperty = key;
-        actions.addKeyframeValue = fv;
-      }
+      drawKeyframeButton(propPath, fv, iota::model::KeyframeValueType::Float, actions);
       break;
     }
 
@@ -528,7 +572,7 @@ void renderPropertyEntry(iota::model::ElementType ownerType,
       ImGui::TableNextRow();
       drawTableLabelCell(ownerType, key, entry.hint, &spec, actions, depth);
       ImGui::TableSetColumnIndex(1);
-      ImGui::SetNextItemWidth(-FLT_MIN);
+      ImGui::SetNextItemWidth(std::max(40.0f, ImGui::GetContentRegionAvail().x - calcKeyBtnWidth()));
       std::string* sv = std::get_if<std::string>(&entry.value);
       iota::core::Vec2 vec = sv ? iota::core::parseF2(*sv).value_or(iota::core::Vec2{}) : iota::core::Vec2{};
       float arr[2] = {vec.x, vec.y};
@@ -542,6 +586,8 @@ void renderPropertyEntry(iota::model::ElementType ownerType,
         actions.modified = true;
       }
       markDeactivated("Edit");
+      ImGui::SameLine();
+      drawKeyframeButton(propPath, iota::core::Vec2{arr[0], arr[1]}, iota::model::KeyframeValueType::Vec2, actions);
       break;
     }
 
@@ -559,6 +605,20 @@ void renderPropertyEntry(iota::model::ElementType ownerType,
                             mvar.slots.size() == 1 ? "" : "s");
       } else {
         ImGui::TextDisabled("0 slots");
+      }
+      ImGui::SameLine();
+      if (spec.tag == PropertyTypeTag::MVarVec2f) {
+        iota::core::Vec2 curV2{0.0f, 0.0f};
+        for (const auto& sl : mvar.slots) {
+          if (sl.measureWhat == "Constant") { curV2 = {sl.a, sl.b}; break; }
+        }
+        drawKeyframeButton(propPath, curV2, iota::model::KeyframeValueType::Vec2, actions);
+      } else {
+        float curF = 0.0f;
+        for (const auto& sl : mvar.slots) {
+          if (sl.measureWhat == "Constant") { curF = sl.a; break; }
+        }
+        drawKeyframeButton(propPath, curF, iota::model::KeyframeValueType::Float, actions);
       }
 
       if (open) {
@@ -581,7 +641,7 @@ void renderPropertyEntry(iota::model::ElementType ownerType,
       ImGui::TableNextRow();
       drawTableLabelCell(ownerType, key, entry.hint, &spec, actions, depth);
       ImGui::TableSetColumnIndex(1);
-      ImGui::SetNextItemWidth(-FLT_MIN);
+      ImGui::SetNextItemWidth(std::max(40.0f, ImGui::GetContentRegionAvail().x - calcKeyBtnWidth()));
       int64_t raw = -1;
       if (const auto* iv = std::get_if<int64_t>(&entry.value)) raw = *iv;
       auto col = iota::core::ColorRgba::fromArgbInt32(static_cast<int32_t>(raw));
@@ -592,10 +652,13 @@ void renderPropertyEntry(iota::model::ElementType ownerType,
                               : ImGui::ColorEdit3("##v", f4);
       if (edited) {
         if (spec.tag != PropertyTypeTag::ColorRgba) f4[3] = 1.0f;
-        entry.value = static_cast<int64_t>(iota::core::ColorRgba::fromFloat4(f4).toArgbInt32());
+        col = iota::core::ColorRgba::fromFloat4(f4);
+        entry.value = static_cast<int64_t>(col.toArgbInt32());
         actions.modified = true;
       }
       markDeactivated("Color");
+      ImGui::SameLine();
+      drawKeyframeButton(propPath, col, iota::model::KeyframeValueType::ColorRgba, actions);
       break;
     }
 
@@ -604,18 +667,20 @@ void renderPropertyEntry(iota::model::ElementType ownerType,
       ImGui::TableNextRow();
       drawTableLabelCell(ownerType, key, entry.hint, &spec, actions, depth);
       ImGui::TableSetColumnIndex(1);
-      ImGui::SetNextItemWidth(-FLT_MIN);
+      ImGui::SetNextItemWidth(std::max(40.0f, ImGui::GetContentRegionAvail().x - calcKeyBtnWidth()));
       std::string* sv = std::get_if<std::string>(&entry.value);
       auto hsla = sv ? iota::core::parseHsla4f(*sv).value_or(iota::core::ColorHslaNorm{})
                      : iota::core::ColorHslaNorm{};
       float f4[4]{};
       hsla.toRgba().toFloat4(f4);
       if (ImGui::ColorEdit4("##v", f4, ImGuiColorEditFlags_AlphaPreviewHalf)) {
-        const auto newHsla = iota::core::ColorHslaNorm::fromRgba(iota::core::ColorRgba::fromFloat4(f4));
-        entry.value = iota::core::formatHsla4f(newHsla);
+        hsla = iota::core::ColorHslaNorm::fromRgba(iota::core::ColorRgba::fromFloat4(f4));
+        entry.value = iota::core::formatHsla4f(hsla);
         actions.modified = true;
       }
       markDeactivated("Color HSLA");
+      ImGui::SameLine();
+      drawKeyframeButton(propPath, hsla, iota::model::KeyframeValueType::ColorHsla, actions);
       break;
     }
 
@@ -883,7 +948,7 @@ void renderPropertyEntry(iota::model::ElementType ownerType,
 
       if (open) {
         if (auto* mw = entry.findChild("measureWhat")) {
-          renderPropertyEntry(ownerType, "measureWhat", *mw, actions, depth + 1);
+          renderPropertyEntry(ownerType, "measureWhat", *mw, actions, depth + 1, propPath + ".measureWhat");
           const auto* mwStr = std::get_if<std::string>(&mw->value);
           if (mwStr && *mwStr != "Nothing") {
             iota::model::seedVariantChildren(entry, key, *mwStr);
@@ -891,7 +956,7 @@ void renderPropertyEntry(iota::model::ElementType ownerType,
         }
         for (auto& child : entry.children) {
           if (child.key == "measureWhat") continue;
-          renderPropertyEntry(ownerType, child.key, child.entry, actions, depth + 1);
+          renderPropertyEntry(ownerType, child.key, child.entry, actions, depth + 1, propPath + "." + child.key);
         }
       }
       break;

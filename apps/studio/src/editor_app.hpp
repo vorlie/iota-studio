@@ -21,6 +21,7 @@
 #include "platform_desktop.hpp"
 #include "project_manager_modal.hpp"
 #include "shader_editor_panel.hpp"
+#include "timeline_panel.hpp"
 #include "update_modal.hpp"
 
 #include "iota/audio/audio_engine.hpp"
@@ -74,7 +75,7 @@ class EditorApp {
   void applyUiDpiScale(float scale);
   void applySwapIntervalForCurrentMode() noexcept;
   [[nodiscard]] int currentMonitorRefreshRateHz() const noexcept;
-  void setupDefaultDockLayout(unsigned int dockspaceId);
+  void setupDefaultDockLayout(unsigned int dockspaceId, bool forceReset = false);
   void drawMenuBar();
   void drawViewportPanel();
   void drawHierarchyPanel();
@@ -213,6 +214,8 @@ class EditorApp {
 
   AssetBrowserState assetBrowserState_;
   HierarchyPanelState hierarchyState_;
+  TimelinePanelState timelineState_;
+  bool requestResetDockLayout_ = false;
   iota::model::HierarchyClipboard hierarchyClipboard_;
   mutable bool cachedSystemClipboardValid_ = false;
   mutable double lastClipboardProbeTime_ = -10.0;

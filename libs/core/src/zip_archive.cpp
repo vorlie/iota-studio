@@ -15,7 +15,10 @@
 
 #include "iota/core/zip_archive.hpp"
 
+#include <algorithm>
+#include <array>
 #include <atomic>
+#include <cctype>
 #include <cstring>
 #include <fstream>
 #include <miniz.h>
@@ -25,6 +28,31 @@ namespace iota::core {
 
 namespace {
 std::atomic<uint64_t> gZipTmpCounter{0};
+
+bool shouldStoreUncompressed(std::string_view name) noexcept {
+  const size_t slashPos = name.find_last_of("/\\");
+  const size_t dotPos = name.find_last_of('.');
+  if (dotPos == std::string_view::npos || (slashPos != std::string_view::npos && dotPos < slashPos)) {
+    return false;
+  }
+  std::string_view ext = name.substr(dotPos + 1);
+  if (ext.empty() || ext.size() > 8) return false;
+
+  std::array<char, 8> lowerBuf{};
+  for (size_t i = 0; i < ext.size(); ++i) {
+    lowerBuf[i] = static_cast<char>(std::tolower(static_cast<unsigned char>(ext[i])));
+  }
+  const std::string_view lower(lowerBuf.data(), ext.size());
+
+  static constexpr std::array<std::string_view, 17> kPrecompressedExts = {
+      "png", "jpg", "jpeg", "webp", "gif",
+      "mp4", "m4v", "webm", "mov", "mkv",
+      "mp3", "aac", "ogg", "opus", "flac",
+      "woff2", "zip",
+  };
+  return std::find(kPrecompressedExts.begin(), kPrecompressedExts.end(), lower) !=
+         kPrecompressedExts.end();
+}
 }  // namespace
 
 bool isZipSignature(std::span<const uint8_t> data) noexcept {
@@ -100,7 +128,7 @@ std::optional<std::vector<ZipEntryData>> readZipFromFile(
 }
 
 bool writeZipToMemory(
-    const std::vector<ZipEntryData>& entries,
+    std::span<const ZipEntryView> entries,
     std::vector<uint8_t>& outBytes,
     std::string* outError) {
   mz_zip_archive zip{};
@@ -111,11 +139,13 @@ bool writeZipToMemory(
   }
 
   for (const auto& e : entries) {
+    const mz_uint level = static_cast<mz_uint>(
+        shouldStoreUncompressed(e.name) ? MZ_NO_COMPRESSION : MZ_DEFAULT_COMPRESSION);
     if (!mz_zip_writer_add_mem(&zip,
                                e.name.c_str(),
                                e.bytes.data(),
                                e.bytes.size(),
-                               static_cast<mz_uint>(MZ_DEFAULT_COMPRESSION))) {
+                               level)) {
       if (outError) *outError = "Failed adding ZIP entry: " + e.name;
       mz_zip_writer_end(&zip);
       return false;
@@ -139,9 +169,21 @@ bool writeZipToMemory(
   return true;
 }
 
+bool writeZipToMemory(
+    const std::vector<ZipEntryData>& entries,
+    std::vector<uint8_t>& outBytes,
+    std::string* outError) {
+  std::vector<ZipEntryView> views;
+  views.reserve(entries.size());
+  for (const auto& e : entries) {
+    views.push_back({e.name, e.bytes});
+  }
+  return writeZipToMemory(views, outBytes, outError);
+}
+
 bool writeZipToFile(
     const std::filesystem::path& path,
-    const std::vector<ZipEntryData>& entries,
+    std::span<const ZipEntryView> entries,
     std::string* outError) {
   std::vector<uint8_t> bytes;
   if (!writeZipToMemory(entries, bytes, outError)) return false;
@@ -175,6 +217,18 @@ bool writeZipToFile(
     return false;
   }
   return true;
+}
+
+bool writeZipToFile(
+    const std::filesystem::path& path,
+    const std::vector<ZipEntryData>& entries,
+    std::string* outError) {
+  std::vector<ZipEntryView> views;
+  views.reserve(entries.size());
+  for (const auto& e : entries) {
+    views.push_back({e.name, e.bytes});
+  }
+  return writeZipToFile(path, views, outError);
 }
 
 } // namespace iota::core

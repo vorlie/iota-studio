@@ -115,6 +115,7 @@ bool HeadlessStudioSession::loadProject(const std::filesystem::path& path,
     project_.metadata.name = iota::core::pathStemUtf8(path);
   }
   currentPath_ = path;
+  renderer_.setProjectBasePath(currentPath_);
   if (outWorkingCopyPath) {
     *outWorkingCopyPath = currentPath_;
   }
@@ -142,6 +143,7 @@ bool HeadlessStudioSession::createNewProject(iota::model::Project project,
                                              const std::string& undoLabel) {
   project_ = std::move(project);
   currentPath_.clear();
+  renderer_.setProjectBasePath({});
   previewWidth_ = std::max(64, project_.metadata.previewWidth);
   previewHeight_ = std::max(64, project_.metadata.previewHeight);
   targetFps_ = std::clamp(project_.metadata.targetFps, 15, 120);
@@ -185,6 +187,7 @@ bool HeadlessStudioSession::saveProject(const std::filesystem::path& path,
     return false;
   }
   currentPath_ = target;
+  renderer_.setProjectBasePath(currentPath_);
   if (outSavedPath) {
     *outSavedPath = target;
   }
@@ -212,11 +215,12 @@ bool HeadlessStudioSession::undo(std::string* outLabel) {
   }
   const std::string desc = undoStack_.undoDescription();
   if (const auto* snap = undoStack_.undo()) {
+    const bool assetsChanged = !iota::model::localAssetsEqual(project_.localAssets, snap->localAssets);
     project_ = *snap;
     previewWidth_ = std::max(64, project_.metadata.previewWidth);
     previewHeight_ = std::max(64, project_.metadata.previewHeight);
     targetFps_ = std::clamp(project_.metadata.targetFps, 15, 120);
-    if (glReady_) {
+    if (glReady_ && assetsChanged) {
       glfwMakeContextCurrent(glWindow_);
       renderer_.invalidateLocalAssets();
     }
@@ -232,11 +236,12 @@ bool HeadlessStudioSession::redo(std::string* outLabel) {
   }
   const std::string desc = undoStack_.redoDescription();
   if (const auto* snap = undoStack_.redo()) {
+    const bool assetsChanged = !iota::model::localAssetsEqual(project_.localAssets, snap->localAssets);
     project_ = *snap;
     previewWidth_ = std::max(64, project_.metadata.previewWidth);
     previewHeight_ = std::max(64, project_.metadata.previewHeight);
     targetFps_ = std::clamp(project_.metadata.targetFps, 15, 120);
-    if (glReady_) {
+    if (glReady_ && assetsChanged) {
       glfwMakeContextCurrent(glWindow_);
       renderer_.invalidateLocalAssets();
     }

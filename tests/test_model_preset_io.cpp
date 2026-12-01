@@ -20,7 +20,10 @@
 #include "iota/core/types.hpp"
 #include "iota/core/utf8_path.hpp"
 #include "iota/core/zip_archive.hpp"
+#include "iota/engine/shader_params.hpp"
 #include "iota/model/command_stack.hpp"
+#include "iota/model/hierarchy_ops.hpp"
+#include "iota/model/keyframes.hpp"
 #include "iota/model/measured_var.hpp"
 #include "iota/model/scene.hpp"
 #include "iota/preset_io/preset_io.hpp"
@@ -28,9 +31,11 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -557,4 +562,369 @@ TEST_CASE("Bundled project templates manifest and archives load cleanly") {
 
   CHECK(sawBeyond);
   CHECK(sawBlaze);
+}
+
+TEST_CASE("SharedBytes copy-on-write preserves buffer identity across CommandStack snapshots") {
+  using namespace iota::model;
+
+  Project proj = createStarterProject();
+  proj.localAssets["hero.png"] = std::vector<uint8_t>(256, 0xAB);
+  const void* originalPtr = proj.localAssets.at("hero.png").sharedId();
+  REQUIRE(originalPtr != nullptr);
+
+  CommandStack stack(16);
+  stack.clear(proj);
+
+  // Non-asset edit must share the exact underlying asset allocation
+  proj.metadata.name = "Renamed";
+  stack.pushSnapshot("Rename", proj);
+  CHECK(proj.localAssets.at("hero.png").sharedId() == originalPtr);
+
+  const Project* prevSnap = stack.undo();
+  REQUIRE(prevSnap != nullptr);
+  CHECK(prevSnap->metadata.name != "Renamed");
+  CHECK(prevSnap->localAssets.at("hero.png").sharedId() == originalPtr);
+  CHECK(localAssetsEqual(proj.localAssets, prevSnap->localAssets));
+
+  const Project* redoSnap = stack.redo();
+  REQUIRE(redoSnap != nullptr);
+  CHECK(redoSnap->metadata.name == "Renamed");
+  CHECK(redoSnap->localAssets.at("hero.png").sharedId() == originalPtr);
+  CHECK(localAssetsEqual(proj.localAssets, redoSnap->localAssets));
+
+  // Replacing an asset produces a new buffer without mutating earlier snapshots
+  proj.localAssets["hero.png"] = std::vector<uint8_t>(128, 0xCD);
+  stack.pushSnapshot("Replace Asset", proj);
+  const void* newPtr = proj.localAssets.at("hero.png").sharedId();
+  REQUIRE(newPtr != nullptr);
+  CHECK(newPtr != originalPtr);
+
+  const Project* beforeReplace = stack.undo();
+  REQUIRE(beforeReplace != nullptr);
+  CHECK(beforeReplace->localAssets.at("hero.png").sharedId() == originalPtr);
+  CHECK(beforeReplace->localAssets.at("hero.png").size() == 256);
+  CHECK_FALSE(localAssetsEqual(proj.localAssets, beforeReplace->localAssets));
+}
+
+TEST_CASE("ZIP archive stores pre-compressed media uncompressed while compressing text assets") {
+  using namespace iota::core;
+
+  // Compressible payload so deflate actually triggers method 8 when compression is enabled
+  std::vector<uint8_t> textBytes(2048, static_cast<uint8_t>('A'));
+  std::vector<uint8_t> pngBytes(2048, static_cast<uint8_t>('P'));
+  std::vector<uint8_t> mp4Bytes(2048, static_cast<uint8_t>('M'));
+
+  std::vector<ZipEntryView> views = {
+      {"scene.json", textBytes},
+      {"shader.glsl", textBytes},
+      {"photo.png", pngBytes},
+      {"intro.MP4", mp4Bytes},
+  };
+
+  std::vector<uint8_t> zipBytes;
+  std::string err;
+  REQUIRE_MESSAGE(writeZipToMemory(views, zipBytes, &err), err);
+
+  // Parse ZIP Central Directory headers (PK\x01\x02) via EOCD (PK\x05\x06)
+  // to verify compression method and compressed sizes per entry.
+  auto readU16 = [&](size_t off) -> uint16_t {
+    return static_cast<uint16_t>(zipBytes[off]) |
+           (static_cast<uint16_t>(zipBytes[off + 1]) << 8);
+  };
+  auto readU32 = [&](size_t off) -> uint32_t {
+    return static_cast<uint32_t>(zipBytes[off]) |
+           (static_cast<uint32_t>(zipBytes[off + 1]) << 8) |
+           (static_cast<uint32_t>(zipBytes[off + 2]) << 16) |
+           (static_cast<uint32_t>(zipBytes[off + 3]) << 24);
+  };
+
+  size_t eocdPos = std::string::npos;
+  REQUIRE(zipBytes.size() >= 22);
+  for (size_t i = zipBytes.size() - 22;; --i) {
+    if (zipBytes[i] == 0x50 && zipBytes[i + 1] == 0x4B &&
+        zipBytes[i + 2] == 0x05 && zipBytes[i + 3] == 0x06) {
+      eocdPos = i;
+      break;
+    }
+    if (i == 0) break;
+  }
+  REQUIRE(eocdPos != std::string::npos);
+
+  const uint16_t totalEntries = readU16(eocdPos + 10);
+  const uint32_t cdOffset = readU32(eocdPos + 16);
+  REQUIRE(totalEntries == 4);
+
+  struct CdInfo {
+    uint16_t method = 0;
+    uint32_t compSize = 0;
+    uint32_t uncompSize = 0;
+  };
+  std::map<std::string, CdInfo> infos;
+  size_t pos = cdOffset;
+  for (uint16_t idx = 0; idx < totalEntries; ++idx) {
+    REQUIRE(pos + 46 <= eocdPos);
+    REQUIRE(zipBytes[pos] == 0x50);
+    REQUIRE(zipBytes[pos + 1] == 0x4B);
+    REQUIRE(zipBytes[pos + 2] == 0x01);
+    REQUIRE(zipBytes[pos + 3] == 0x02);
+    const uint16_t method = readU16(pos + 10);
+    const uint32_t compSize = readU32(pos + 20);
+    const uint32_t uncompSize = readU32(pos + 24);
+    const uint16_t nameLen = readU16(pos + 28);
+    const uint16_t extraLen = readU16(pos + 30);
+    const uint16_t commentLen = readU16(pos + 32);
+    REQUIRE(pos + 46 + nameLen + extraLen + commentLen <= eocdPos);
+    std::string entryName(reinterpret_cast<const char*>(zipBytes.data() + pos + 46), nameLen);
+    infos[entryName] = {method, compSize, uncompSize};
+    pos += 46 + nameLen + extraLen + commentLen;
+  }
+
+  REQUIRE(infos.size() == 4);
+  CHECK(infos.at("scene.json").method == 8);
+  CHECK(infos.at("scene.json").compSize < infos.at("scene.json").uncompSize);
+  CHECK(infos.at("shader.glsl").method == 8);
+  CHECK(infos.at("shader.glsl").compSize < infos.at("shader.glsl").uncompSize);
+  CHECK(infos.at("photo.png").method == 0);
+  CHECK(infos.at("photo.png").compSize == infos.at("photo.png").uncompSize);
+  CHECK(infos.at("intro.MP4").method == 0);
+  CHECK(infos.at("intro.MP4").compSize == infos.at("intro.MP4").uncompSize);
+
+  auto reloaded = readZipFromMemory(zipBytes, &err);
+  REQUIRE_MESSAGE(reloaded.has_value(), err);
+  REQUIRE(reloaded->size() == 4);
+  CHECK((*reloaded)[0].bytes == textBytes);
+  CHECK((*reloaded)[2].bytes == pngBytes);
+  CHECK((*reloaded)[3].bytes == mp4Bytes);
+}
+
+TEST_CASE("Typed keyframes evaluate all value types, easing curves, and overshoot cubic bezier") {
+  using namespace iota::model;
+  using namespace iota::core;
+
+  SUBCASE("Float easings and overshoot CubicBezier") {
+    KeyframeTrack lin{0, 0, "blurRadius", {{0.0, 0.0f}, {2.0, 100.0f}}, KeyframeValueType::Float};
+    CHECK(std::get<float>(evaluateKeyframeTrack(lin, -1.0)) == doctest::Approx(0.0f));
+    CHECK(std::get<float>(evaluateKeyframeTrack(lin, 1.0)) == doctest::Approx(50.0f));
+    CHECK(std::get<float>(evaluateKeyframeTrack(lin, 3.0)) == doctest::Approx(100.0f));
+
+    KeyframeTrack hold = lin;
+    hold.keyframes[0].easing = KeyframeEasing::Hold;
+    CHECK(std::get<float>(evaluateKeyframeTrack(hold, 1.99)) == doctest::Approx(0.0f));
+    CHECK(std::get<float>(evaluateKeyframeTrack(hold, 2.0)) == doctest::Approx(100.0f));
+
+    KeyframeTrack easeIn = lin;
+    easeIn.keyframes[0].easing = KeyframeEasing::EaseIn;
+    CHECK(std::get<float>(evaluateKeyframeTrack(easeIn, 1.0)) < 50.0f);
+
+    KeyframeTrack easeOut = lin;
+    easeOut.keyframes[0].easing = KeyframeEasing::EaseOut;
+    CHECK(std::get<float>(evaluateKeyframeTrack(easeOut, 1.0)) > 50.0f);
+
+    KeyframeTrack easeIO = lin;
+    easeIO.keyframes[0].easing = KeyframeEasing::EaseInOut;
+    CHECK(std::get<float>(evaluateKeyframeTrack(easeIO, 1.0)) == doctest::Approx(50.0f).epsilon(0.01));
+
+    // Overshoot bezier: cp1y = -0.6, cp2y = 1.6
+    Keyframe k0{0.0, 0.0f, KeyframeEasing::CubicBezier, 0.4f, -0.6f, 0.2f, 1.6f};
+    Keyframe k1{1.0, 100.0f, KeyframeEasing::Linear};
+    KeyframeTrack bez{0, 0, "blurRadius", {k0, k1}, KeyframeValueType::Float};
+    CHECK(std::get<float>(evaluateKeyframeTrack(bez, 0.08)) < 0.0f);
+    CHECK(std::get<float>(evaluateKeyframeTrack(bez, 0.65)) > 100.0f);
+  }
+
+  SUBCASE("Int, Vec2, ColorRgba, ColorHsla, Bool, and String evaluation") {
+    KeyframeTrack intTr{0, 0, "barCount", {{0.0, int64_t{10}}, {1.0, int64_t{20}}}, KeyframeValueType::Int};
+    CHECK(std::get<int64_t>(evaluateKeyframeTrack(intTr, 0.5)) == 15);
+
+    KeyframeTrack vecTr{0, 0, "scale", {{0.0, Vec2{1.0f, 2.0f}}, {1.0, Vec2{3.0f, 6.0f}}}, KeyframeValueType::Vec2};
+    const auto vMid = std::get<Vec2>(evaluateKeyframeTrack(vecTr, 0.25));
+    CHECK(vMid.x == doctest::Approx(1.5f));
+    CHECK(vMid.y == doctest::Approx(3.0f));
+
+    KeyframeTrack rgbaTr{0, 0, "colorFrom",
+                         {{0.0, ColorRgba{0, 100, 200, 0}}, {1.0, ColorRgba{200, 200, 100, 250}}},
+                         KeyframeValueType::ColorRgba};
+    const auto cMid = std::get<ColorRgba>(evaluateKeyframeTrack(rgbaTr, 0.5));
+    CHECK(cMid.r == 100);
+    CHECK(cMid.g == 150);
+    CHECK(cMid.b == 150);
+    CHECK(cMid.a == 125);
+
+    KeyframeTrack hslaTr{0, 0, "Color",
+                         {{0.0, ColorHslaNorm{0.2f, 0.0f, 0.2f, 1.0f}},
+                          {1.0, ColorHslaNorm{0.6f, 1.0f, 0.8f, 0.0f}}},
+                         KeyframeValueType::ColorHsla};
+    const auto hMid = std::get<ColorHslaNorm>(evaluateKeyframeTrack(hslaTr, 0.5));
+    CHECK(hMid.h == doctest::Approx(0.4f));
+    CHECK(hMid.s == doctest::Approx(0.5f));
+    CHECK(hMid.l == doctest::Approx(0.5f));
+    CHECK(hMid.a == doctest::Approx(0.5f));
+
+    KeyframeTrack boolTr{0, 0, "visible", {{0.0, true}, {1.0, false}}, KeyframeValueType::Bool};
+    CHECK(std::get<bool>(evaluateKeyframeTrack(boolTr, 0.9)) == true);
+    CHECK(std::get<bool>(evaluateKeyframeTrack(boolTr, 1.0)) == false);
+
+    KeyframeTrack strTr{0, 0, "text", {{0.0, std::string("A")}, {1.0, std::string("B")}}, KeyframeValueType::String};
+    CHECK(std::get<std::string>(evaluateKeyframeTrack(strTr, 0.99)) == "A");
+    CHECK(std::get<std::string>(evaluateKeyframeTrack(strTr, 1.0)) == "B");
+  }
+
+  SUBCASE("PropertyBag apply (dot-paths + MVar slots) and upsert/remove helpers") {
+    auto img = createDefaultElement(ElementType::Image);
+    auto split = createDefaultElement(ElementType::RgbSplitEffect);
+    CHECK(inferKeyframeValueType(img.props, "scale") == KeyframeValueType::Vec2);
+    CHECK(inferKeyframeValueType(img.props, "scale.x") == KeyframeValueType::Float);
+    CHECK(inferKeyframeValueType(img.props, "saturation") == KeyframeValueType::Float);
+    CHECK(inferKeyframeValueType(split.props, "splitAmount") == KeyframeValueType::Vec2);
+    CHECK(inferKeyframeValueType(split.props, "splitAmount.x") == KeyframeValueType::Float);
+    CHECK(inferKeyframeValueType(img.props, "Color") == KeyframeValueType::ColorHsla);
+    CHECK(inferKeyframeValueType(img.props, "visible") == KeyframeValueType::Bool);
+
+    CHECK(applyKeyframeValueToPropertyBag(img.props, "scale.x", 2.5f));
+    CHECK(img.props.getVec2("scale").x == doctest::Approx(2.5f));
+
+    CHECK(applyKeyframeValueToPropertyBag(split.props, "splitAmount", Vec2{0.25f, 0.75f}));
+    const auto mv = parseMVarString(split.props.getString("splitAmount"));
+    REQUIRE(!mv.slots.empty());
+    CHECK(mv.slots[0].a == doctest::Approx(0.25f));
+    CHECK(mv.slots[0].b == doctest::Approx(0.75f));
+
+    std::vector<KeyframeTrack> tracks;
+    upsertKeyframe(tracks, 0, 1, "scale", KeyframeValueType::Vec2,
+                   Keyframe{1.0, Vec2{2.0f, 2.0f}, KeyframeEasing::EaseOut});
+    upsertKeyframe(tracks, 0, 1, "scale", KeyframeValueType::Vec2,
+                   Keyframe{0.0, Vec2{1.0f, 1.0f}, KeyframeEasing::EaseIn});
+    const auto* tr = findKeyframeTrack(tracks, 0, 1, "SCALE");
+    REQUIRE(tr != nullptr);
+    REQUIRE(tr->keyframes.size() == 2);
+    CHECK(tr->keyframes[0].timeSec == doctest::Approx(0.0));
+    CHECK(removeKeyframeAtTime(tracks, 0, 1, "scale", 0.01, 0.02));
+    CHECK(tracks.size() == 1);
+    CHECK(removeKeyframeAtTime(tracks, 0, 1, "scale", 1.0, 0.02));
+    CHECK(tracks.empty());
+  }
+}
+
+TEST_CASE("Preset IO round-trips legacy v1 and typed/eased v2 keyframe tracks") {
+  using namespace iota::model;
+  using namespace iota::core;
+
+  // 1. Legacy v1 JSON track without valType or easing
+  Project base = createStarterProject();
+  base.compositions[0].elements.push_back(createDefaultElement(ElementType::BlurEffect));
+  std::string err;
+  std::string v1Json = iota::preset_io::serializeProjectToJsonString(base);
+  REQUIRE(!v1Json.empty());
+
+  const size_t objTypePos = v1Json.rfind("\"objType\": \"Root\"");
+  REQUIRE(objTypePos != std::string::npos);
+  v1Json.replace(objTypePos, std::string("\"objType\": \"Root\"").size(),
+                 "\"objType\": \"Root\",\n  \"_desktopExt\": {\"keyframeTracks\": [{\"comp\": 0, \"elem\": 1, \"prop\": \"blurRadius\", "
+                 "\"keys\": [{\"t\": 0.5, \"v\": 12.5}]}]}");
+
+  auto loadedV1 = iota::preset_io::parseProjectJsonString(v1Json, &err);
+  REQUIRE_MESSAGE(loadedV1.has_value(), err);
+  REQUIRE(loadedV1->desktopTracks.size() == 1);
+  CHECK(loadedV1->desktopTracks[0].valueType == KeyframeValueType::Float);
+  REQUIRE(loadedV1->desktopTracks[0].keyframes.size() == 1);
+  CHECK(loadedV1->desktopTracks[0].keyframes[0].easing == KeyframeEasing::Linear);
+  CHECK(std::get<float>(loadedV1->desktopTracks[0].keyframes[0].value) == doctest::Approx(12.5f));
+
+  // 2. Typed v2 tracks round-trip (Vec2 bezier, ColorHsla, Bool, Composition -1)
+  Project typed = createStarterProject();
+  typed.desktopTracks = {
+      {0, -1, "exposureEv",
+       {{0.0, -1.5f, KeyframeEasing::EaseInOut}, {2.0, 1.0f, KeyframeEasing::Hold}},
+       KeyframeValueType::Float},
+      {0, 0, "scale",
+       {{0.0, Vec2{1.0f, 1.0f}, KeyframeEasing::CubicBezier, 0.2f, -0.4f, 0.2f, 1.4f},
+        {1.0, Vec2{2.0f, 3.0f}, KeyframeEasing::Linear}},
+       KeyframeValueType::Vec2},
+      {0, 0, "Color",
+       {{0.0, ColorHslaNorm{0.1f, 0.8f, 0.5f, 1.0f}, KeyframeEasing::EaseOut}},
+       KeyframeValueType::ColorHsla},
+      {0, 0, "visible",
+       {{0.0, true, KeyframeEasing::Hold}, {1.5, false, KeyframeEasing::Hold}},
+       KeyframeValueType::Bool},
+  };
+
+  const std::string savedV2 = iota::preset_io::serializeProjectToJsonString(typed);
+  REQUIRE(!savedV2.empty());
+  auto reloadedV2 = iota::preset_io::parseProjectJsonString(savedV2, &err);
+  REQUIRE_MESSAGE(reloadedV2.has_value(), err);
+  REQUIRE(reloadedV2->desktopTracks.size() == 4);
+
+  CHECK(reloadedV2->desktopTracks[0].elementIndex == -1);
+  CHECK(reloadedV2->desktopTracks[0].keyframes[0].easing == KeyframeEasing::EaseInOut);
+
+  CHECK(reloadedV2->desktopTracks[1].valueType == KeyframeValueType::Vec2);
+  CHECK(reloadedV2->desktopTracks[1].keyframes[0].easing == KeyframeEasing::CubicBezier);
+  CHECK(reloadedV2->desktopTracks[1].keyframes[0].cp1y == doctest::Approx(-0.4f));
+  CHECK(reloadedV2->desktopTracks[1].keyframes[0].cp2y == doctest::Approx(1.4f));
+  CHECK(std::get<Vec2>(reloadedV2->desktopTracks[1].keyframes[1].value).y == doctest::Approx(3.0f));
+
+  CHECK(reloadedV2->desktopTracks[2].valueType == KeyframeValueType::ColorHsla);
+  CHECK(std::get<ColorHslaNorm>(reloadedV2->desktopTracks[2].keyframes[0].value).s == doctest::Approx(0.8f));
+
+  CHECK(reloadedV2->desktopTracks[3].valueType == KeyframeValueType::Bool);
+  CHECK(std::get<bool>(reloadedV2->desktopTracks[3].keyframes[1].value) == false);
+}
+
+TEST_CASE("Hierarchy operations preserve elementIndex == -1 composition keyframe tracks") {
+  using namespace iota::model;
+  using namespace iota::core;
+
+  Project proj = createStarterProject();
+  proj.compositions[0].elements.push_back(createDefaultElement(ElementType::Image));
+  proj.compositions[0].elements.push_back(createDefaultElement(ElementType::Text));
+  proj.desktopTracks.push_back({0, -1, "exposureEv", {{0.0, 0.5f}}, KeyframeValueType::Float});
+  proj.desktopTracks.push_back({0, 1, "scale", {{0.0, Vec2{1.0f, 1.0f}}}, KeyframeValueType::Vec2});
+
+  const auto moved = moveElements(proj, {ElementRef{0, 1}}, 0, 0);
+  REQUIRE(moved.size() == 1);
+  CHECK(findKeyframeTrack(proj.desktopTracks, 0, -1, "exposureEv") != nullptr);
+  CHECK(findKeyframeTrack(proj.desktopTracks, 0, 0, "scale") != nullptr);
+
+  (void)deleteElements(proj, {ElementRef{0, 1}});
+  CHECK(findKeyframeTrack(proj.desktopTracks, 0, -1, "exposureEv") != nullptr);
+  CHECK(findKeyframeTrack(proj.desktopTracks, 0, 0, "scale") != nullptr);
+}
+
+TEST_CASE("CustomShader @param annotations parse and sync to Element properties") {
+  using namespace iota::engine;
+  using namespace iota::model;
+
+  const std::string glsl = R"(
+    // @param u_gain float 1.25 0.0 5.0 "Master Gain"
+    // @param u_offset vec2 0.2 -0.3 -2.0 2.0 "Offset"
+    // @param u_tint color #FF112233 "Tint Color"
+    // @param u_steps int 4 1 16 "Steps"
+    // @param u_invert bool true "Invert"
+    uniform float u_gain;
+    void main() { gl_FragColor = vec4(1.0); }
+  )";
+
+  const auto params = parseShaderParamAnnotations(glsl);
+  REQUIRE(params.size() == 5);
+  CHECK(params[0].name == "u_gain");
+  CHECK(params[0].type == ShaderParamType::Float);
+  CHECK(params[0].label == "Master Gain");
+  CHECK(params[0].defVal[0] == doctest::Approx(1.25f));
+  CHECK(params[0].hasBounds);
+  CHECK(params[1].type == ShaderParamType::Vec2);
+  CHECK(params[2].type == ShaderParamType::Color);
+  CHECK(params[3].type == ShaderParamType::Int);
+  CHECK(params[4].type == ShaderParamType::Bool);
+
+  auto cs = createDefaultElement(ElementType::CustomShader);
+  CHECK(syncShaderParamsToElementProps(cs, params));
+  CHECK(cs.props.getFloat("u_gain") == doctest::Approx(1.25f));
+  CHECK(cs.props.getVec2("u_offset").y == doctest::Approx(-0.3f));
+  CHECK(cs.props.getInt("u_steps") == 4);
+  CHECK(cs.props.getBool("u_invert") == true);
+
+  // Re-syncing must preserve user-modified values
+  cs.props.setFloat("u_gain", 3.5f, 0.0f, 5.0f, "2_shaderParams");
+  CHECK_FALSE(syncShaderParamsToElementProps(cs, params));
+  CHECK(cs.props.getFloat("u_gain") == doctest::Approx(3.5f));
 }

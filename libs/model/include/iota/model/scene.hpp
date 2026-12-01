@@ -16,11 +16,16 @@
 #pragma once
 
 #include <cstdint>
+#include <cstring>
+#include <initializer_list>
 #include <map>
+#include <memory>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
 
+#include "iota/model/keyframes.hpp"
 #include "iota/model/property.hpp"
 
 namespace iota::model {
@@ -44,12 +49,22 @@ enum class ElementType {
   CustomShader,
   SoundKeys,
   ShakeEffect,
-  TwitchEffect
+  TwitchEffect,
+  Video,
+  Shape
 };
 
 ElementType elementTypeFromString(std::string_view name) noexcept;
 std::string_view elementTypeToString(ElementType type) noexcept;
 const std::vector<ElementType>& addableElementTypes() noexcept;
+
+[[nodiscard]] constexpr bool elementSupportsTimelineTrim(ElementType type) noexcept {
+  return type != ElementType::Unknown &&
+         type != ElementType::Root &&
+         type != ElementType::Composition &&
+         type != ElementType::AudioProvider &&
+         type != ElementType::SoundKeys;
+}
 
 struct Element {
   ElementType type = ElementType::Unknown;
@@ -68,19 +83,6 @@ struct Composition {
   std::vector<Element> elements;
 };
 
-// Optional desktop-only keyframe timeline extension (non-destructive alongside MeasuredVar)
-struct Keyframe {
-  double timeSec = 0.0;
-  float value = 0.0f;
-};
-
-struct KeyframeTrack {
-  int compositionIndex = 0;
-  int elementIndex = 0;
-  std::string propertyPath;
-  std::vector<Keyframe> keyframes;
-};
-
 struct ProjectMetadata {
   std::string name = "Untitled Project";
   std::string notes;
@@ -93,6 +95,74 @@ struct ProjectMetadata {
   std::map<std::string, std::string> audioAssets;   // audio asset label -> file path
 };
 
+// Immutable copy-on-write byte buffer so Project snapshots in CommandStack share unchanged assets in O(1).
+class SharedBytes {
+public:
+  SharedBytes() = default;
+
+  SharedBytes(std::vector<uint8_t> bytes) {
+    if (!bytes.empty()) {
+      buf_ = std::make_shared<const std::vector<uint8_t>>(std::move(bytes));
+    }
+  }
+
+  SharedBytes(std::initializer_list<uint8_t> init)
+      : SharedBytes(std::vector<uint8_t>(init)) {}
+
+  template <typename InputIt>
+  SharedBytes(InputIt first, InputIt last)
+      : SharedBytes(std::vector<uint8_t>(first, last)) {}
+
+  [[nodiscard]] const std::vector<uint8_t>& vec() const noexcept {
+    static const std::vector<uint8_t> kEmpty;
+    return buf_ ? *buf_ : kEmpty;
+  }
+
+  [[nodiscard]] const uint8_t* data() const noexcept { return buf_ ? buf_->data() : nullptr; }
+  [[nodiscard]] size_t size() const noexcept { return buf_ ? buf_->size() : 0; }
+  [[nodiscard]] bool empty() const noexcept { return !buf_ || buf_->empty(); }
+  [[nodiscard]] const uint8_t* begin() const noexcept { return data(); }
+  [[nodiscard]] const uint8_t* end() const noexcept { return data() + size(); }
+  [[nodiscard]] const uint8_t& operator[](size_t i) const noexcept { return (*buf_)[i]; }
+  [[nodiscard]] std::span<const uint8_t> span() const noexcept { return {data(), size()}; }
+  operator std::span<const uint8_t>() const noexcept { return span(); }
+  [[nodiscard]] const void* sharedId() const noexcept { return buf_.get(); }
+
+  bool operator==(const SharedBytes& o) const noexcept {
+    if (buf_ == o.buf_) return true;
+    const size_t n = size();
+    if (n != o.size()) return false;
+    return n == 0 || std::memcmp(data(), o.data(), n) == 0;
+  }
+
+  bool operator!=(const SharedBytes& o) const noexcept { return !(*this == o); }
+
+  bool operator==(const std::vector<uint8_t>& o) const noexcept {
+    const size_t n = size();
+    if (n != o.size()) return false;
+    return n == 0 || std::memcmp(data(), o.data(), n) == 0;
+  }
+
+  bool operator!=(const std::vector<uint8_t>& o) const noexcept { return !(*this == o); }
+
+  friend bool operator==(const std::vector<uint8_t>& a, const SharedBytes& b) noexcept {
+    return b == a;
+  }
+
+  friend bool operator!=(const std::vector<uint8_t>& a, const SharedBytes& b) noexcept {
+    return !(b == a);
+  }
+
+private:
+  std::shared_ptr<const std::vector<uint8_t>> buf_;
+};
+
+using LocalAssetMap = std::map<std::string, SharedBytes>;
+
+[[nodiscard]] inline bool localAssetsEqual(const LocalAssetMap& a, const LocalAssetMap& b) noexcept {
+  return a == b;
+}
+
 struct Project {
   std::string version = "10";
   int templateId = 0;
@@ -100,7 +170,7 @@ struct Project {
   std::vector<Composition> compositions;
 
   // Bundled local assets inside .viz / .iota archives (keyed by filename for "local:<filename>")
-  std::map<std::string, std::vector<uint8_t>> localAssets;
+  LocalAssetMap localAssets;
 
   // Optional desktop timeline extension
   std::vector<KeyframeTrack> desktopTracks;
@@ -115,6 +185,7 @@ int countAssetReferences(const Project& project, std::string_view assetUri) noex
 bool renameLocalAsset(Project& project, std::string_view oldName, std::string_view newName);
 int removeUnusedLocalAssets(Project& project);
 bool assignAssetToElement(Element& el, std::string_view uri, bool asMask = false);
+[[nodiscard]] bool isVideoAssetUri(std::string_view uriOrPath) noexcept;
 
 // Helpers to ensure Base transform props exist cleanly on newly created Elements
 void addBaseElementProperties(PropertyBag& props, int id, iota::core::BlendMode defaultBlend);

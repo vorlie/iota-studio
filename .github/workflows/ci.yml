@@ -38,6 +38,10 @@ jobs:
             libcurl4-openssl-dev \
             libasound2-dev \
             ffmpeg \
+            libavformat-dev \
+            libavcodec-dev \
+            libavutil-dev \
+            libswscale-dev \
             xvfb \
             desktop-file-utils
 
@@ -69,11 +73,67 @@ jobs:
       - name: Setup MSVC x64 Developer Environment
         uses: ilammy/msvc-dev-cmd@v1
 
+      - name: Install FFmpeg shared SDK (Windows)
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $headers = @{ 'User-Agent' = 'iota-studio-ci' }
+          if ($env:GH_TOKEN) { $headers['Authorization'] = "Bearer $env:GH_TOKEN" }
+          $downloadUrl = $null
+          try {
+            $rel = Invoke-RestMethod -Uri 'https://api.github.com/repos/FFmpeg-Builds/FFmpeg-Builds/releases/tags/latest' -Headers $headers
+            $candidates = @()
+            foreach ($asset in $rel.assets) {
+              if ($asset.name -match '^ffmpeg-n(\d+\.\d+)-latest-win64-gpl-shared-\1\.zip$') {
+                $candidates += [pscustomobject]@{
+                  Ver = [version]$matches[1]
+                  Url = $asset.browser_download_url
+                }
+              }
+            }
+            $best = $candidates | Sort-Object Ver -Descending | Select-Object -First 1
+            if ($best) { $downloadUrl = $best.Url }
+          } catch {
+            Write-Warning "GitHub API lookup for FFmpeg-Builds failed: $_"
+          }
+          if (-not $downloadUrl) {
+            $downloadUrl = 'https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl-shared.zip'
+          }
+          Write-Host "Downloading FFmpeg shared SDK from: $downloadUrl"
+          $zipPath = Join-Path '${{ runner.temp }}' 'ffmpeg-shared.zip'
+          $extractDir = Join-Path '${{ runner.temp }}' 'ffmpeg-sdk'
+          if (Test-Path $extractDir) { Remove-Item -Recurse -Force $extractDir }
+          Invoke-WebRequest -Uri $downloadUrl -OutFile $zipPath -Headers $headers
+          Expand-Archive -Path $zipPath -DestinationPath $extractDir -Force
+          $hdr = Get-ChildItem -Path $extractDir -Filter 'avformat.h' -Recurse | Select-Object -First 1
+          if (-not $hdr) { throw "avformat.h not found under $extractDir" }
+          $sdkRoot = Split-Path (Split-Path (Split-Path $hdr.FullName -Parent) -Parent) -Parent
+          if (-not (Test-Path (Join-Path $sdkRoot 'lib\avformat.lib'))) { throw "avformat.lib not found under $sdkRoot\lib" }
+          if (-not (Get-ChildItem -Path (Join-Path $sdkRoot 'bin') -Filter 'avformat-*.dll')) { throw "avformat-*.dll not found under $sdkRoot\bin" }
+          $sdkCmake = $sdkRoot -replace '\\', '/'
+          "IOTA_FFMPEG_DEV_DIR=$sdkCmake" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          (Join-Path $sdkRoot 'bin') | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          Write-Host "Using IOTA_FFMPEG_DEV_DIR=$sdkCmake"
+
       - name: Configure
-        run: cmake --preset windows-msvc-ninja-release-mcp
+        run: cmake --preset windows-msvc-ninja-release-mcp -DIOTA_FFMPEG_DEV_DIR="$env:IOTA_FFMPEG_DEV_DIR"
 
       - name: Build
         run: cmake --build --preset release-mcp --parallel
+
+      - name: Verify copied FFmpeg runtime DLLs
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          foreach ($dir in @('build\release-mcp\apps\studio', 'build\release-mcp\apps\mcp', 'build\release-mcp\tests')) {
+            foreach ($pat in @('avcodec-*.dll', 'avformat-*.dll', 'avutil-*.dll', 'swscale-*.dll', 'swresample-*.dll')) {
+              if (-not (Get-ChildItem -Path $dir -Filter $pat)) {
+                throw "Missing $pat in $dir"
+              }
+            }
+          }
 
       - name: Run non-GL unit tests
         run: .\build\release-mcp\tests\iota_tests.exe "-tce=*OpenGL*,*GL*,*VideoExportSession*,*render_preview_frame*"

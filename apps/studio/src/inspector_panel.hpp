@@ -15,6 +15,7 @@
 
 #pragma once
 
+#include "iota/model/keyframes.hpp"
 #include "iota/model/property.hpp"
 #include "iota/model/scene.hpp"
 
@@ -30,14 +31,20 @@ struct InspectorActions {
   bool undoSnapshotNeeded = false;
   std::string editLabel;
   std::string addKeyframeProperty;
-  float addKeyframeValue = 0.0f;
+  iota::model::KeyframeValue addKeyframeValue = 0.0f;
+  iota::model::KeyframeValueType addKeyframeType = iota::model::KeyframeValueType::Float;
+  bool removeKeyframeAtPlayhead = false;
+  const std::vector<iota::model::KeyframeTrack>* desktopTracks = nullptr;
+  int ownerCompIdx = 0;
+  int ownerElemIdx = -1;
+  double currentLocalTimeSec = 0.0;
   bool requestLocalAssetImport = false;
   bool requestLocalFontImport = false;
   bool requestLocalShaderImport = false;
   bool requestOpenShaderEditor = false;
   std::string assetTargetPropName;
   std::string editShaderTargetProp;
-  const std::map<std::string, std::vector<uint8_t>>* availableLocalAssets = nullptr;
+  const iota::model::LocalAssetMap* availableLocalAssets = nullptr;
   bool showHiddenProperties = false;
   bool preciseNumericInputs = false;
   bool showRawPropertyKeys = false;

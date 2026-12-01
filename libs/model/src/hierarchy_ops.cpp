@@ -261,6 +261,7 @@ std::vector<ElementRef> moveElements(Project& project,
       std::remove_if(tracks.begin(), tracks.end(),
                      [&](KeyframeTrack& tr) {
                        if (tr.compositionIndex < 0 || tr.compositionIndex >= numComps) return true;
+                       if (tr.elementIndex == -1) return false;
                        const auto& compMap = destMap[static_cast<size_t>(tr.compositionIndex)];
                        if (tr.elementIndex < 0 || tr.elementIndex >= static_cast<int>(compMap.size())) {
                          return true;
@@ -433,6 +434,7 @@ std::optional<ElementRef> deleteElements(Project& project, const std::vector<Ele
       std::remove_if(tracks.begin(), tracks.end(),
                      [&](KeyframeTrack& tr) {
                        if (tr.compositionIndex < 0 || tr.compositionIndex >= numComps) return true;
+                       if (tr.elementIndex == -1) return false;
                        const auto& mapVec = newIndexMap[static_cast<size_t>(tr.compositionIndex)];
                        if (tr.elementIndex < 0 || tr.elementIndex >= static_cast<int>(mapVec.size())) {
                          return true;
@@ -489,7 +491,7 @@ std::vector<ElementRef> pasteClipboard(Project& project,
     project.compositions.push_back(std::move(copyComp));
 
     for (const auto& tr : clip.compTracks) {
-      if (tr.elementIndex >= 0 && tr.elementIndex < elemCount) {
+      if (tr.elementIndex == -1 || (tr.elementIndex >= 0 && tr.elementIndex < elemCount)) {
         KeyframeTrack cloned = tr;
         cloned.compositionIndex = newCompIdx;
         project.desktopTracks.push_back(std::move(cloned));

@@ -202,28 +202,149 @@ bool asciiEndsWithCaseInsensitive(std::string_view s, std::string_view suffix) n
   return true;
 }
 
+Json serializeKeyframeValueJson(const iota::model::KeyframeValue& val) {
+  if (const auto* f = std::get_if<float>(&val)) return *f;
+  if (const auto* i = std::get_if<int64_t>(&val)) return *i;
+  if (const auto* v2 = std::get_if<iota::core::Vec2>(&val)) return Json::array({v2->x, v2->y});
+  if (const auto* c = std::get_if<iota::core::ColorRgba>(&val)) {
+    return Json::array({c->r, c->g, c->b, c->a});
+  }
+  if (const auto* hs = std::get_if<iota::core::ColorHslaNorm>(&val)) {
+    return Json::array({hs->h, hs->s, hs->l, hs->a});
+  }
+  if (const auto* b = std::get_if<bool>(&val)) return *b;
+  if (const auto* s = std::get_if<std::string>(&val)) return *s;
+  return 0.0f;
+}
+
+iota::model::KeyframeValue parseKeyframeValueJson(const Json& vj, iota::model::KeyframeValueType valType) {
+  using namespace iota::model;
+  switch (valType) {
+    case KeyframeValueType::Int: {
+      if (vj.is_number_integer()) return vj.get<int64_t>();
+      if (vj.is_number()) return static_cast<int64_t>(std::llround(vj.get<double>()));
+      if (vj.is_boolean()) return int64_t{vj.get<bool>() ? 1 : 0};
+      return int64_t{0};
+    }
+    case KeyframeValueType::Vec2: {
+      if (vj.is_array() && vj.size() >= 2 && vj[0].is_number() && vj[1].is_number()) {
+        return iota::core::Vec2{vj[0].get<float>(), vj[1].get<float>()};
+      }
+      if (vj.is_object() && vj.contains("x") && vj.contains("y")) {
+        return iota::core::Vec2{vj.value("x", 0.0f), vj.value("y", 0.0f)};
+      }
+      if (vj.is_number()) {
+        const float f = vj.get<float>();
+        return iota::core::Vec2{f, f};
+      }
+      return iota::core::Vec2{};
+    }
+    case KeyframeValueType::ColorRgba: {
+      if (vj.is_array() && vj.size() >= 3 && vj[0].is_number() && vj[1].is_number() && vj[2].is_number()) {
+        auto clampU8 = [](double x) { return static_cast<uint8_t>(std::clamp(std::lround(x), 0l, 255l)); };
+        return iota::core::ColorRgba{
+            clampU8(vj[0].get<double>()),
+            clampU8(vj[1].get<double>()),
+            clampU8(vj[2].get<double>()),
+            (vj.size() >= 4 && vj[3].is_number()) ? clampU8(vj[3].get<double>()) : uint8_t{255}};
+      }
+      if (vj.is_number_integer()) {
+        return iota::core::ColorRgba::fromArgbInt32(static_cast<int32_t>(vj.get<int64_t>()));
+      }
+      return iota::core::ColorRgba{255, 255, 255, 255};
+    }
+    case KeyframeValueType::ColorHsla: {
+      if (vj.is_array() && vj.size() >= 3 && vj[0].is_number() && vj[1].is_number() && vj[2].is_number()) {
+        return iota::core::ColorHslaNorm{
+            vj[0].get<float>(),
+            vj[1].get<float>(),
+            vj[2].get<float>(),
+            (vj.size() >= 4 && vj[3].is_number()) ? vj[3].get<float>() : 1.0f};
+      }
+      return iota::core::ColorHslaNorm{};
+    }
+    case KeyframeValueType::Bool: {
+      if (vj.is_boolean()) return vj.get<bool>();
+      if (vj.is_number()) return vj.get<double>() >= 0.5;
+      return false;
+    }
+    case KeyframeValueType::String: {
+      if (vj.is_string()) return vj.get<std::string>();
+      return std::string{};
+    }
+    case KeyframeValueType::Float:
+    default: {
+      if (vj.is_number()) return vj.get<float>();
+      if (vj.is_boolean()) return vj.get<bool>() ? 1.0f : 0.0f;
+      return 0.0f;
+    }
+  }
+}
+
 Json serializeKeyframeTrack(const iota::model::KeyframeTrack& tr) {
+  using namespace iota::model;
   Json keys = Json::array();
   for (const auto& k : tr.keyframes) {
-    keys.push_back({{"t", k.timeSec}, {"v", k.value}});
+    Json kj = {
+        {"t", k.timeSec},
+        {"v", serializeKeyframeValueJson(k.value)},
+    };
+    if (k.easing != KeyframeEasing::Linear) {
+      kj["ease"] = keyframeEasingToString(k.easing);
+    }
+    if (k.easing == KeyframeEasing::CubicBezier) {
+      kj["cp"] = Json::array({k.cp1x, k.cp1y, k.cp2x, k.cp2y});
+    }
+    keys.push_back(std::move(kj));
   }
-  return {
+  Json tj = {
       {"comp", tr.compositionIndex},
       {"elem", tr.elementIndex},
       {"prop", tr.propertyPath},
       {"keys", std::move(keys)},
   };
+  if (tr.valueType != KeyframeValueType::Float) {
+    tj["valType"] = keyframeValueTypeToString(tr.valueType);
+  }
+  return tj;
 }
 
 iota::model::KeyframeTrack parseKeyframeTrack(const Json& tj) {
-  iota::model::KeyframeTrack tr;
+  using namespace iota::model;
+  KeyframeTrack tr;
   tr.compositionIndex = tj.value("comp", 0);
   tr.elementIndex = tj.value("elem", 0);
   tr.propertyPath = tj.value("prop", "");
+
+  const bool hasExplicitValType = tj.contains("valType") && tj["valType"].is_string();
+  if (hasExplicitValType) {
+    tr.valueType = keyframeValueTypeFromString(tj["valType"].get<std::string>());
+  }
+
   if (auto kfsIt = tj.find("keys"); kfsIt != tj.end() && kfsIt->is_array()) {
+    if (!hasExplicitValType && !kfsIt->empty() && (*kfsIt)[0].is_object() && (*kfsIt)[0].contains("v")) {
+      const auto& v0 = (*kfsIt)[0]["v"];
+      if (v0.is_boolean()) tr.valueType = KeyframeValueType::Bool;
+      else if (v0.is_string()) tr.valueType = KeyframeValueType::String;
+      else if (v0.is_array() && v0.size() == 2) tr.valueType = KeyframeValueType::Vec2;
+      else if (v0.is_array() && v0.size() >= 3) tr.valueType = KeyframeValueType::ColorRgba;
+    }
+
     for (const auto& kj : *kfsIt) {
       if (!kj.is_object()) continue;
-      tr.keyframes.push_back({kj.value("t", 0.0), kj.value("v", 0.0f)});
+      Keyframe kf;
+      kf.timeSec = kj.value("t", 0.0);
+      kf.value = kj.contains("v") ? parseKeyframeValueJson(kj["v"], tr.valueType) : KeyframeValue{0.0f};
+      if (kj.contains("ease") && kj["ease"].is_string()) {
+        kf.easing = keyframeEasingFromString(kj["ease"].get<std::string>());
+      }
+      if (auto cpIt = kj.find("cp"); cpIt != kj.end() && cpIt->is_array() && cpIt->size() >= 4) {
+        if ((*cpIt)[0].is_number()) kf.cp1x = (*cpIt)[0].get<float>();
+        if ((*cpIt)[1].is_number()) kf.cp1y = (*cpIt)[1].get<float>();
+        if ((*cpIt)[2].is_number()) kf.cp2x = (*cpIt)[2].get<float>();
+        if ((*cpIt)[3].is_number()) kf.cp2y = (*cpIt)[3].get<float>();
+      }
+      tr.keyframes.push_back(std::move(kf));
     }
   }
   return tr;
@@ -401,7 +522,7 @@ std::optional<iota::model::Project> loadProjectFromMemory(
       if (&e == sceneEntry) continue;
       std::string baseName = iota::core::baseNameFromSlashPath(e.name);
       if (!baseName.empty()) {
-        projOpt->localAssets.emplace(std::move(baseName), e.bytes);
+        projOpt->localAssets.emplace(std::move(baseName), std::move(e.bytes));
       }
     }
     return projOpt;
@@ -479,14 +600,15 @@ bool saveProjectAsViz(
     const iota::model::Project& project,
     const std::filesystem::path& path,
     std::string* outError) {
-  std::vector<iota::core::ZipEntryData> entries;
+  std::vector<iota::core::ZipEntryView> entries;
+  entries.reserve(1 + project.localAssets.size());
   const std::string txt = serializeProjectToJsonString(project, 2);
   entries.push_back({
       "scene.json",
-      std::vector<uint8_t>(txt.begin(), txt.end()),
+      std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(txt.data()), txt.size()),
   });
   for (const auto& [name, bytes] : project.localAssets) {
-    entries.push_back({name, bytes});
+    entries.push_back({name, bytes.span()});
   }
   return iota::core::writeZipToFile(path, entries, outError);
 }
@@ -603,90 +725,13 @@ std::optional<iota::model::HierarchyClipboard> parseHierarchyClipboardFromJson(
 std::string makePortableAudioPath(
     std::string_view audioPath,
     const std::filesystem::path& projectPath) {
-  if (audioPath.empty() || projectPath.empty()) {
-    return std::string(audioPath);
-  }
-  const std::filesystem::path projDir = projectPath.parent_path();
-  if (projDir.empty()) {
-    return std::string(audioPath);
-  }
-
-  const std::filesystem::path rawAudio = iota::core::pathFromUtf8(audioPath);
-  std::error_code ec;
-  std::filesystem::path canonAudio = std::filesystem::weakly_canonical(rawAudio, ec);
-  if (ec || canonAudio.empty()) {
-    canonAudio = rawAudio.lexically_normal();
-  }
-  ec.clear();
-  std::filesystem::path canonProjDir = std::filesystem::weakly_canonical(projDir, ec);
-  if (ec || canonProjDir.empty()) {
-    canonProjDir = projDir.lexically_normal();
-  }
-
-  const std::filesystem::path rel = canonAudio.lexically_relative(canonProjDir);
-  if (rel.empty() || rel.is_absolute()) {
-    return std::string(audioPath);
-  }
-  const auto firstIt = rel.begin();
-  if (firstIt == rel.end() || *firstIt == ".." || *firstIt == ".") {
-    return std::string(audioPath);
-  }
-
-  std::string relUtf8 = iota::core::pathToUtf8(rel);
-  std::replace(relUtf8.begin(), relUtf8.end(), '\\', '/');
-  if (relUtf8.empty()) {
-    return std::string(audioPath);
-  }
-  return relUtf8;
+  return iota::core::makePortableMediaPath(audioPath, projectPath);
 }
 
 std::optional<std::filesystem::path> resolvePortableAudioPath(
     std::string_view storedAudioPath,
     const std::filesystem::path& projectPath) {
-  if (storedAudioPath.empty()) {
-    return std::nullopt;
-  }
-  auto isExistingRegularFile = [](const std::filesystem::path& p) -> bool {
-    if (p.empty()) return false;
-    std::error_code ec;
-    return std::filesystem::is_regular_file(p, ec);
-  };
-
-  // 1. Direct path as stored (supports native paths and current CWD-relative paths).
-  const std::filesystem::path direct = iota::core::pathFromUtf8(storedAudioPath);
-  if (isExistingRegularFile(direct)) {
-    return direct;
-  }
-
-  const std::filesystem::path projDir = projectPath.parent_path();
-  if (!projDir.empty()) {
-    // 2. Normalized relative path against the project's parent directory.
-    std::string normSlash(storedAudioPath);
-    std::replace(normSlash.begin(), normSlash.end(), '\\', '/');
-    const bool looksWindowsAbs =
-        normSlash.size() >= 3 &&
-        std::isalpha(static_cast<unsigned char>(normSlash[0])) != 0 &&
-        normSlash[1] == ':' &&
-        normSlash[2] == '/';
-    const bool looksAbs = !normSlash.empty() && (normSlash[0] == '/' || looksWindowsAbs);
-    if (!looksAbs) {
-      const std::filesystem::path relCand = (projDir / iota::core::pathFromUtf8(normSlash)).lexically_normal();
-      if (isExistingRegularFile(relCand)) {
-        return relCand;
-      }
-    }
-
-    // 3. Sibling fallback next to the project file (cross-OS Windows <-> Linux bundle).
-    const std::string baseName = iota::core::baseNameFromSlashPath(storedAudioPath);
-    if (!baseName.empty()) {
-      const std::filesystem::path sibling = projDir / iota::core::pathFromUtf8(baseName);
-      if (isExistingRegularFile(sibling)) {
-        return sibling;
-      }
-    }
-  }
-
-  return std::nullopt;
+  return iota::core::resolvePortableMediaPath(storedAudioPath, projectPath);
 }
 
 } // namespace iota::preset_io

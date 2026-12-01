@@ -58,6 +58,7 @@ struct AssetBrowserActions {
   bool invalidateLocalAssets = false;
 
   bool requestImportImages = false;
+  bool requestImportVideos = false;
   bool requestImportAudio = false;
   bool requestImportShaders = false;
   bool requestEditShader = false;

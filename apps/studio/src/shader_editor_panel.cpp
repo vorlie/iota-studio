@@ -23,6 +23,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cstdio>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -53,7 +54,7 @@ bool isShaderAssetName(std::string_view name) noexcept {
          hasSuffixCI(name, ".vs");
 }
 
-std::string bytesToUtf8StrippingBom(const std::vector<uint8_t>& bytes) {
+std::string bytesToUtf8StrippingBom(std::span<const uint8_t> bytes) {
   std::string out(reinterpret_cast<const char*>(bytes.data()), bytes.size());
   if (out.size() >= 3 &&
       static_cast<uint8_t>(out[0]) == 0xEF &&

@@ -1006,7 +1006,7 @@ struct FontAtlasCache::Impl {
         if (isLocalUri && style.localAssets) {
           const std::string assetName(typeFaceKey.substr(6));
           if (auto mapIt = style.localAssets->find(assetName); mapIt != style.localAssets->end()) {
-            bytes = mapIt->second;
+            bytes = mapIt->second.vec();
           }
         } else if (isDiskFont) {
           bytes = readFileBytes(diskPath);
@@ -1201,7 +1201,7 @@ struct FontAtlasCache::Impl {
     if (isLocalUri && style.localAssets) {
       const std::string assetName(typeFaceKey.substr(6));
       if (auto mapIt = style.localAssets->find(assetName); mapIt != style.localAssets->end()) {
-        bytes = mapIt->second;
+        bytes = mapIt->second.vec();
       }
     } else if (isDiskFont) {
       bytes = readFileBytes(diskPath);
@@ -1518,7 +1518,7 @@ struct FontAtlasCache::Impl {
     if (isLocalUri && style.localAssets) {
       const std::string assetName(typeFaceKey.substr(6));
       if (auto mapIt = style.localAssets->find(assetName); mapIt != style.localAssets->end()) {
-        bytes = mapIt->second;
+        bytes = mapIt->second.vec();
       }
     } else if (isDiskFont) {
       bytes = readFileBytes(diskPath);

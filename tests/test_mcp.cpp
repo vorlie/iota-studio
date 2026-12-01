@@ -674,3 +674,123 @@ TEST_CASE("MCP LiveBridgeHost serves concurrent LiveBridgeClient connections cle
   CHECK(!host.isListening());
   CHECK(!host.hasConnectedClient());
 }
+
+TEST_CASE("MCP typed/eased keyframes, composition keyframes, and CustomShader @param introspection") {
+  using namespace iota::mcp;
+
+  HeadlessStudioSession session;
+  McpServer server(session);
+
+  REQUIRE(!callMcpTool(server, 1, "project_new", {{"name", "MCP Keyframes"}})["result"]["isError"].get<bool>());
+
+  auto addImg = callMcpTool(server, 2, "layer_add", {{"element_type", "Image"}, {"name", "Hero"}});
+  REQUIRE(!addImg["result"]["isError"].get<bool>());
+  const int imgIdx = parseToolTextJson(addImg)["element_index"].get<int>();
+
+  // Vec2 batch keyframes with cubic bezier
+  auto kfVec = callMcpTool(
+      server,
+      3,
+      "layer_set_keyframe",
+      {{"composition_index", 0},
+       {"element_index", imgIdx},
+       {"property_path", "scale"},
+       {"keyframes",
+        {{{"time_sec", 0.0}, {"value", {1.0, 1.0}}, {"easing", "bezier"}, {"bezier", {0.25, 0.1, 0.25, 1.0}}},
+         {{"time_sec", 1.5}, {"value", {2.5, 1.5}}, {"easing", "linear"}}}}});
+  REQUIRE(!kfVec["result"]["isError"].get<bool>());
+  const auto kfVecJson = parseToolTextJson(kfVec);
+  CHECK(kfVecJson["value_type"] == "vec2");
+  CHECK(kfVecJson["keyframe_count"] == 2);
+
+  // ColorHsla keyframe
+  auto kfCol = callMcpTool(
+      server,
+      4,
+      "layer_set_keyframe",
+      {{"composition_index", 0},
+       {"element_index", imgIdx},
+       {"property_path", "Color"},
+       {"time_sec", 0.5},
+       {"value", {0.5, 1.0, 0.5, 1.0}},
+       {"easing", "easeInOut"}});
+  REQUIRE(!kfCol["result"]["isError"].get<bool>());
+  CHECK(parseToolTextJson(kfCol)["value_type"] == "colorHsla");
+
+  // Composition-level (element_index = -1) keyframe
+  auto kfComp = callMcpTool(
+      server,
+      5,
+      "layer_set_keyframe",
+      {{"composition_index", 0},
+       {"element_index", -1},
+       {"property_path", "exposureEv"},
+       {"time_sec", 1.0},
+       {"value", 1.25},
+       {"easing", "easeOut"}});
+  REQUIRE(!kfComp["result"]["isError"].get<bool>());
+  CHECK(parseToolTextJson(kfComp)["element_index"] == -1);
+
+  // CustomShader @param atomic set + get + keyframe
+  auto addCs = callMcpTool(server, 6, "layer_add", {{"element_type", "CustomShader"}, {"name", "ParamShader"}});
+  REQUIRE(!addCs["result"]["isError"].get<bool>());
+  const int csIdx = parseToolTextJson(addCs)["element_index"].get<int>();
+
+  auto setCs = callMcpTool(
+      server,
+      7,
+      "layer_set_properties",
+      {{"composition_index", 0},
+       {"element_index", csIdx},
+       {"properties",
+        {{"u_gain", 0.5},
+         {"shaderFragment", "// @param u_gain float 0.25 0.0 2.0 \"Gain\"\nuniform float u_gain;\nvoid main() { gl_FragColor = vec4(u_gain); }"}}}});
+  REQUIRE(!setCs["result"]["isError"].get<bool>());
+
+  auto getCs = callMcpTool(server, 8, "layer_get_properties", {{"composition_index", 0}, {"element_index", csIdx}});
+  REQUIRE(!getCs["result"]["isError"].get<bool>());
+  const auto getCsJson = parseToolTextJson(getCs);
+  REQUIRE(getCsJson.contains("shader_params"));
+  REQUIRE(getCsJson["shader_params"].size() == 1);
+  CHECK(getCsJson["shader_params"][0]["name"] == "u_gain");
+  CHECK(getCsJson["shader_params"][0]["label"] == "Gain");
+
+  auto kfParam = callMcpTool(
+      server,
+      9,
+      "layer_set_keyframe",
+      {{"composition_index", 0},
+       {"element_index", csIdx},
+       {"property_path", "u_gain"},
+       {"time_sec", 1.0},
+       {"value", 1.75}});
+  REQUIRE(!kfParam["result"]["isError"].get<bool>());
+  CHECK(parseToolTextJson(kfParam)["value_type"] == "float");
+
+  auto getImg = callMcpTool(server, 10, "layer_get_properties", {{"composition_index", 0}, {"element_index", imgIdx}});
+  REQUIRE(!getImg["result"]["isError"].get<bool>());
+  CHECK(parseToolTextJson(getImg)["keyframe_tracks"].size() == 2);
+
+  // Clear single keyframe then whole track
+  auto clrOne = callMcpTool(
+      server,
+      11,
+      "layer_clear_keyframes",
+      {{"composition_index", 0}, {"element_index", imgIdx}, {"property_path", "scale"}, {"time_sec", 0.0}});
+  REQUIRE(!clrOne["result"]["isError"].get<bool>());
+  CHECK(parseToolTextJson(clrOne)["cleared"] == true);
+
+  auto clrAll = callMcpTool(
+      server,
+      12,
+      "layer_clear_keyframes",
+      {{"composition_index", 0}, {"element_index", imgIdx}, {"property_path", "scale"}});
+  REQUIRE(!clrAll["result"]["isError"].get<bool>());
+  CHECK(parseToolTextJson(clrAll)["cleared"] == true);
+
+  auto sum = callMcpTool(server, 13, "project_get_summary");
+  REQUIRE(!sum["result"]["isError"].get<bool>());
+  const auto sumJson = parseToolTextJson(sum);
+  CHECK(sumJson["desktop_keyframe_tracks"] == 3);
+  CHECK(sumJson["keyframe_tracks"].size() == 3);
+}

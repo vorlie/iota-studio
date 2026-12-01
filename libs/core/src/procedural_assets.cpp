@@ -189,6 +189,25 @@ RgbaImage makePlaceholderArt(int size) {
   return img;
 }
 
+RgbaImage makeMediaOffline(int w, int h) {
+  RgbaImage img{w, h, std::vector<uint8_t>(static_cast<size_t>(w) * h * 4)};
+  for (int y = 0; y < h; ++y) {
+    for (int x = 0; x < w; ++x) {
+      const bool border = (x < 4 || x >= w - 4 || y < 4 || y >= h - 4);
+      const bool stripe = ((x + y) / 14) % 2 == 0;
+      const bool cross = std::abs(x * h - y * w) < w * 3 || std::abs((w - 1 - x) * h - y * w) < w * 3;
+      if (border || cross) {
+        setPixel(img, x, y, 220, 56, 64, 255);
+      } else if (stripe) {
+        setPixel(img, x, y, 44, 22, 26, 255);
+      } else {
+        setPixel(img, x, y, 26, 24, 30, 255);
+      }
+    }
+  }
+  return img;
+}
+
 } // namespace
 
 std::optional<RgbaImage> generateInternalResource(std::string_view uri) {
@@ -212,6 +231,7 @@ std::optional<RgbaImage> generateInternalResource(std::string_view uri) {
   if (uri == "lens_flare_2") return makeLensFlare(128, false);
   if (uri == "snowflake") return makeSnowflake(64);
   if (uri == "placeholderart5") return makePlaceholderArt(256);
+  if (uri == "media_offline") return makeMediaOffline(256, 144);
   if (uri == "anim128_g_m10_15" || uri == "year2017" || uri == "year2018") {
     return makeCircle(64, 0.15f);
   }

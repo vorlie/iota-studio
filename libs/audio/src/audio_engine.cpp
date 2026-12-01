@@ -23,6 +23,7 @@
 #endif
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstring>
@@ -52,11 +53,52 @@ int64_t steadyNowNs() noexcept {
       .count();
 }
 
+constexpr std::array<size_t, 4> kWaveformMipSizes = {256, 1024, 4096, 16384};
+
+std::array<std::vector<WaveformBin>, 4> buildWaveformMips(const std::vector<float>& mono) {
+  std::array<std::vector<WaveformBin>, 4> mips;
+  if (mono.empty()) return mips;
+
+  const size_t baseStep = kWaveformMipSizes[0];
+  const size_t baseCount = (mono.size() + baseStep - 1) / baseStep;
+  mips[0].resize(baseCount);
+  for (size_t b = 0; b < baseCount; ++b) {
+    const size_t i0 = b * baseStep;
+    const size_t i1 = std::min(mono.size(), i0 + baseStep);
+    float mn = mono[i0];
+    float mx = mono[i0];
+    for (size_t i = i0 + 1; i < i1; ++i) {
+      mn = std::min(mn, mono[i]);
+      mx = std::max(mx, mono[i]);
+    }
+    mips[0][b] = {mn, mx};
+  }
+
+  for (size_t lvl = 1; lvl < mips.size(); ++lvl) {
+    const auto& prev = mips[lvl - 1];
+    const size_t cnt = (prev.size() + 3) / 4;
+    mips[lvl].resize(cnt);
+    for (size_t b = 0; b < cnt; ++b) {
+      const size_t j0 = b * 4;
+      const size_t j1 = std::min(prev.size(), j0 + 4);
+      float mn = prev[j0].minVal;
+      float mx = prev[j0].maxVal;
+      for (size_t j = j0 + 1; j < j1; ++j) {
+        mn = std::min(mn, prev[j].minVal);
+        mx = std::max(mx, prev[j].maxVal);
+      }
+      mips[lvl][b] = {mn, mx};
+    }
+  }
+  return mips;
+}
+
 }  // namespace
 
 struct AudioEngine::Impl {
   mutable std::mutex trackMutex;
   AudioTrackData track;
+  std::array<std::vector<WaveformBin>, 4> waveformMips;
   bool hasTrackData = false;
 
   std::mutex deviceMutex;
@@ -206,11 +248,13 @@ bool AudioEngine::loadTrack(AudioTrackData track, std::string* /*outError*/) {
   if (track.monoPcm.empty() && !track.interleavedPcm.empty()) {
     rebuildMonoAndDuration(track);
   }
+  auto mips = buildWaveformMips(track.monoPcm);
   impl_->playing.store(false, std::memory_order_release);
   int sampleRate = 44100;
   {
     std::lock_guard<std::mutex> lock(impl_->trackMutex);
     impl_->track = std::move(track);
+    impl_->waveformMips = std::move(mips);
     impl_->hasTrackData = true;
     impl_->trackRevision.fetch_add(1, std::memory_order_release);
     sampleRate = impl_->track.sampleRate;
@@ -229,6 +273,7 @@ void AudioEngine::unload() {
   impl_->playing.store(false, std::memory_order_release);
   std::lock_guard<std::mutex> lock(impl_->trackMutex);
   impl_->track = AudioTrackData{};
+  for (auto& m : impl_->waveformMips) m.clear();
   impl_->hasTrackData = false;
   impl_->trackRevision.fetch_add(1, std::memory_order_release);
   impl_->totalFrames.store(0, std::memory_order_release);
@@ -406,6 +451,83 @@ void AudioEngine::extractMonoWindow(double timeSec,
   std::copy_n(impl_->track.monoPcm.data() + validStart,
               copyLen,
               outMono.data() + dstOffset);
+}
+
+void AudioEngine::sampleWaveformPeaks(double startSec,
+                                      double endSec,
+                                      int numBins,
+                                      std::vector<WaveformBin>& outBins) const {
+  const int clampedBins = std::max(0, numBins);
+  outBins.assign(static_cast<size_t>(clampedBins), WaveformBin{0.0f, 0.0f});
+  if (clampedBins <= 0 || endSec <= startSec) {
+    return;
+  }
+
+  std::lock_guard<std::mutex> lock(impl_->trackMutex);
+  if (!impl_->hasTrackData || impl_->track.monoPcm.empty()) {
+    return;
+  }
+
+  const auto& mono = impl_->track.monoPcm;
+  const double sr = static_cast<double>(std::max(1, impl_->track.sampleRate));
+  const double totalSamples = static_cast<double>(mono.size());
+  const double startSample = startSec * sr;
+  const double endSample = endSec * sr;
+  const double samplesPerBin = (endSample - startSample) / static_cast<double>(clampedBins);
+
+  int mipIdx = -1;
+  for (int i = 0; i < static_cast<int>(kWaveformMipSizes.size()); ++i) {
+    if (static_cast<double>(kWaveformMipSizes[static_cast<size_t>(i)]) <= samplesPerBin &&
+        !impl_->waveformMips[static_cast<size_t>(i)].empty()) {
+      mipIdx = i;
+    }
+  }
+
+  if (mipIdx < 0) {
+    const int64_t maxIdx = static_cast<int64_t>(mono.size());
+    for (int b = 0; b < clampedBins; ++b) {
+      const double f0 = startSample + samplesPerBin * static_cast<double>(b);
+      const double f1 = startSample + samplesPerBin * static_cast<double>(b + 1);
+      int64_t i0 = static_cast<int64_t>(std::floor(f0));
+      int64_t i1 = static_cast<int64_t>(std::ceil(f1));
+      i0 = std::clamp<int64_t>(i0, 0, maxIdx);
+      i1 = std::clamp<int64_t>(std::max(i1, i0 + 1), 0, maxIdx);
+      if (i0 >= i1) continue;
+      float mn = mono[static_cast<size_t>(i0)];
+      float mx = mn;
+      for (int64_t i = i0 + 1; i < i1; ++i) {
+        const float v = mono[static_cast<size_t>(i)];
+        mn = std::min(mn, v);
+        mx = std::max(mx, v);
+      }
+      outBins[static_cast<size_t>(b)] = {mn, mx};
+    }
+    return;
+  }
+
+  const auto& mip = impl_->waveformMips[static_cast<size_t>(mipIdx)];
+  const double mipStride = static_cast<double>(kWaveformMipSizes[static_cast<size_t>(mipIdx)]);
+  const int64_t mipCount = static_cast<int64_t>(mip.size());
+  const double totalMips = totalSamples / mipStride;
+  (void)totalMips;
+
+  for (int b = 0; b < clampedBins; ++b) {
+    const double s0 = startSample + samplesPerBin * static_cast<double>(b);
+    const double s1 = startSample + samplesPerBin * static_cast<double>(b + 1);
+    if (s1 <= 0.0 || s0 >= totalSamples) continue;
+    int64_t m0 = static_cast<int64_t>(std::floor(std::max(0.0, s0) / mipStride));
+    int64_t m1 = static_cast<int64_t>(std::ceil(std::min(totalSamples, s1) / mipStride));
+    m0 = std::clamp<int64_t>(m0, 0, mipCount);
+    m1 = std::clamp<int64_t>(std::max(m1, m0 + 1), 0, mipCount);
+    if (m0 >= m1) continue;
+    float mn = mip[static_cast<size_t>(m0)].minVal;
+    float mx = mip[static_cast<size_t>(m0)].maxVal;
+    for (int64_t m = m0 + 1; m < m1; ++m) {
+      mn = std::min(mn, mip[static_cast<size_t>(m)].minVal);
+      mx = std::max(mx, mip[static_cast<size_t>(m)].maxVal);
+    }
+    outBins[static_cast<size_t>(b)] = {mn, mx};
+  }
 }
 
 }  // namespace iota::audio

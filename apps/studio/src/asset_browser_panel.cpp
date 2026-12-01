@@ -131,9 +131,11 @@ void pushAssetDragSource(std::string_view uri,
     std::string payload(uri);
     ImGui::SetDragDropPayload(kAssetDragDropPayload, payload.c_str(), payload.size() + 1);
     const bool isShader = isShaderAssetName(label);
-    drawFittedThumbnailBox(device, renderer, project, uri, 32.0f, !isShader,
-                           isShader ? "GLSL" : "AUD",
-                           isShader ? IM_COL32(250, 195, 90, 255) : IM_COL32(95, 205, 250, 255));
+    const bool isVid = iota::model::isVideoAssetUri(label);
+    drawFittedThumbnailBox(device, renderer, project, uri, 32.0f, !isShader && !isVid,
+                           isShader ? "GLSL" : (isVid ? "VID" : "AUD"),
+                           isShader ? IM_COL32(250, 195, 90, 255)
+                                    : (isVid ? IM_COL32(235, 130, 240, 255) : IM_COL32(95, 205, 250, 255)));
     ImGui::SameLine();
     ImGui::AlignTextToFramePadding();
     ImGui::TextUnformatted(std::string(label).c_str());
@@ -148,8 +150,10 @@ void addImageLayerWithAsset(iota::model::Project& project,
                             AssetBrowserActions& actions) {
   if (project.compositions.empty()) return;
   const int compIdx = std::clamp(selectedCompIdx, 0, static_cast<int>(project.compositions.size()) - 1);
-  auto el = iota::model::createDefaultElement(iota::model::ElementType::Image);
-  el.displayName = label.empty() ? "Image Layer" : std::string(label);
+  const bool isVid = iota::model::isVideoAssetUri(uri) || iota::model::isVideoAssetUri(label);
+  auto el = iota::model::createDefaultElement(
+      isVid ? iota::model::ElementType::Video : iota::model::ElementType::Image);
+  el.displayName = label.empty() ? (isVid ? "Video Layer" : "Image Layer") : std::string(label);
   iota::model::assignAssetToElement(el, uri, false);
   auto& elems = project.compositions[static_cast<size_t>(compIdx)].elements;
   elems.push_back(std::move(el));
@@ -157,7 +161,7 @@ void addImageLayerWithAsset(iota::model::Project& project,
   actions.selectElemIdx = static_cast<int>(elems.size()) - 1;
   actions.modified = true;
   actions.undoSnapshotNeeded = true;
-  actions.editLabel = "Add Image from Asset";
+  actions.editLabel = isVid ? "Add Video from Asset" : "Add Image from Asset";
 }
 
 void addCustomShaderLayerWithAsset(iota::model::Project& project,
@@ -287,6 +291,7 @@ void renderAssetBrowserPanel(iota::model::Project& project,
   }
   const bool canAssignVisual = selectedEl != nullptr &&
       (selectedEl->type == iota::model::ElementType::Image ||
+       selectedEl->type == iota::model::ElementType::Video ||
        selectedEl->type == iota::model::ElementType::Particles ||
        selectedEl->type == iota::model::ElementType::RgbSplitEffect ||
        selectedEl->type == iota::model::ElementType::MotionBlurEffect ||
@@ -296,6 +301,11 @@ void renderAssetBrowserPanel(iota::model::Project& project,
        selectedEl->type == iota::model::ElementType::CustomShader);
   const bool canAssignMask = selectedEl != nullptr &&
       (selectedEl->type == iota::model::ElementType::Image ||
+       selectedEl->type == iota::model::ElementType::Video ||
+       selectedEl->type == iota::model::ElementType::Shape ||
+       selectedEl->type == iota::model::ElementType::Bars ||
+       selectedEl->type == iota::model::ElementType::Text ||
+       selectedEl->type == iota::model::ElementType::CustomShader ||
        selectedEl->type == iota::model::ElementType::BlurEffect);
 
   const bool canAssignShader =
@@ -309,9 +319,12 @@ void renderAssetBrowserPanel(iota::model::Project& project,
             : nullptr;
     const bool selectedIsShader =
         (state.selectedKind == BrowserItemKind::LocalImage && isShaderAssetName(state.selectedLabel));
-    const bool isVisual = (state.selectedKind == BrowserItemKind::LocalImage && !selectedIsShader) ||
+    const bool selectedIsVideo =
+        (state.selectedKind == BrowserItemKind::LocalImage && iota::model::isVideoAssetUri(state.selectedLabel));
+    const bool isVisual = (state.selectedKind == BrowserItemKind::LocalImage && !selectedIsShader && !selectedIsVideo) ||
                           state.selectedKind == BrowserItemKind::InternalTexture ||
                           state.selectedKind == BrowserItemKind::CompositionRef;
+    const bool isLayerAddableVisual = isVisual || selectedIsVideo;
     const bool validPreviewUri =
         (state.selectedKind != BrowserItemKind::CompositionRef || state.selectedUri != "composition:0");
 
@@ -320,6 +333,9 @@ void renderAssetBrowserPanel(iota::model::Project& project,
     if (selectedIsShader) {
       badgeTag = "GLSL";
       badgeCol = IM_COL32(250, 195, 90, 255);
+    } else if (selectedIsVideo) {
+      badgeTag = "VID";
+      badgeCol = IM_COL32(235, 130, 240, 255);
     } else if (selectedBuiltinShader != nullptr) {
       badgeTag = "GLSL";
       badgeCol = (selectedBuiltinShader->kind == iota::engine::BuiltinShaderKind::PostFx)
@@ -386,7 +402,7 @@ void renderAssetBrowserPanel(iota::model::Project& project,
         applyAssetToSelectedElement(project, selectedCompIdx, selectedElemIdx, state.selectedUri, false, actions);
       }
       ImGui::EndDisabled();
-    } else if (isVisual && validPreviewUri) {
+    } else if (isLayerAddableVisual && validPreviewUri) {
       if (ImGui::SmallButton("+ Layer")) {
         addImageLayerWithAsset(project, selectedCompIdx, state.selectedUri, state.selectedLabel, actions);
       }
@@ -427,6 +443,9 @@ void renderAssetBrowserPanel(iota::model::Project& project,
   if (ImGui::BeginPopup("ImportAssetPopup")) {
     if (ImGui::MenuItem("Import Images...")) {
       actions.requestImportImages = true;
+    }
+    if (ImGui::MenuItem("Import Video Clips...")) {
+      actions.requestImportVideos = true;
     }
     if (ImGui::MenuItem("Import Shaders (.glsl)...")) {
       actions.requestImportShaders = true;
@@ -554,6 +573,7 @@ void renderAssetBrowserPanel(iota::model::Project& project,
   auto drawLocalAssetContextMenu = [&](const std::string& assetName, const std::string& uri) {
     if (!ImGui::BeginPopupContextItem()) return;
     const bool isShader = isShaderAssetName(assetName);
+    const bool isVid = iota::model::isVideoAssetUri(assetName);
     if (isShader) {
       if (ImGui::MenuItem("Edit in Shader Editor")) {
         actions.requestEditShader = true;
@@ -563,6 +583,14 @@ void renderAssetBrowserPanel(iota::model::Project& project,
         addCustomShaderLayerWithAsset(project, selectedCompIdx, uri, assetName, actions);
       }
       if (ImGui::MenuItem("Assign to Selected CustomShader", nullptr, false, canAssignShader)) {
+        applyAssetToSelectedElement(project, selectedCompIdx, selectedElemIdx, uri, false, actions);
+      }
+    } else if (isVid) {
+      if (ImGui::MenuItem("Add as Video Layer")) {
+        addImageLayerWithAsset(project, selectedCompIdx, uri, assetName, actions);
+      }
+      if (ImGui::MenuItem("Assign to Selected Video Layer", nullptr, false,
+                          selectedEl != nullptr && selectedEl->type == iota::model::ElementType::Video)) {
         applyAssetToSelectedElement(project, selectedCompIdx, selectedElemIdx, uri, false, actions);
       }
     } else {
@@ -789,11 +817,13 @@ void renderAssetBrowserPanel(iota::model::Project& project,
       auto renderLocalRow = [&](const std::string& name) {
         const std::string uri = "local:" + name;
         const bool isShader = isShaderAssetName(name);
+        const bool isVid = iota::model::isVideoAssetUri(name);
         const int refs = iota::model::countAssetReferences(project, uri);
         ImGui::PushID(name.c_str());
-        drawFittedThumbnailBox(device, renderer, project, uri, 18.0f, !isShader,
-                               isShader ? "GLSL" : "AUD",
-                               isShader ? IM_COL32(250, 195, 90, 255) : IM_COL32(95, 205, 250, 255));
+        drawFittedThumbnailBox(device, renderer, project, uri, 18.0f, !isShader && !isVid,
+                               isShader ? "GLSL" : (isVid ? "VID" : "AUD"),
+                               isShader ? IM_COL32(250, 195, 90, 255)
+                                        : (isVid ? IM_COL32(235, 130, 240, 255) : IM_COL32(95, 205, 250, 255)));
         ImGui::SameLine();
         const bool selected = (state.selectedKind == BrowserItemKind::LocalImage && state.selectedUri == uri);
         const std::string lbl = name + (refs > 0 ? (" [" + std::to_string(refs) + "]") : "");
