@@ -42,7 +42,7 @@ TEST_CASE("SystemMetricsSampler reports valid memory and bounded CPU metrics") {
   const auto& sCached = sampler.sample(0.1, 0.5);
   CHECK(sCached.processRamBytes == s0.processRamBytes);
 
-  std::this_thread::sleep_for(std::chrono::milliseconds(15));
+  std::this_thread::sleep_for(std::chrono::milliseconds(35));
   const auto& s1 = sampler.sample(1.0, 0.5);
   CHECK(s1.hasProcessCpu);
   CHECK(s1.processCpuPercent >= 0.0f);

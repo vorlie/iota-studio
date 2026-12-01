@@ -42,6 +42,7 @@
 #include <windows.h>
 #include <dxgi1_4.h>
 #include <pdh.h>
+#include <pdhmsg.h>
 #include <psapi.h>
 #elif defined(__EMSCRIPTEN__)
 #include <emscripten/heap.h>
@@ -718,14 +719,14 @@ struct SystemMetricsSampler::Impl {
           DWORD bufSize = 0;
           DWORD itemCount = 0;
           PDH_STATUS st = pPdhGetFormattedCounterArrayW(pdhGpuCounter, PDH_FMT_DOUBLE, &bufSize, &itemCount, nullptr);
-          if (st == PDH_MORE_DATA && bufSize > 0) {
+          if (st == static_cast<PDH_STATUS>(PDH_MORE_DATA) && bufSize > 0) {
             std::vector<uint8_t> buf(bufSize);
             auto* items = reinterpret_cast<PDH_FMT_COUNTERVALUE_ITEM_W*>(buf.data());
             if (pPdhGetFormattedCounterArrayW(pdhGpuCounter, PDH_FMT_DOUBLE, &bufSize, &itemCount, items) ==
                 ERROR_SUCCESS) {
               double sumPct = 0.0;
               for (DWORD n = 0; n < itemCount; ++n) {
-                if (items[n].FmtValue.CStatus == PDH_CSTATUS_VALID_DATA &&
+                if (items[n].FmtValue.CStatus == static_cast<DWORD>(PDH_CSTATUS_VALID_DATA) &&
                     items[n].FmtValue.doubleValue > 0.0) {
                   sumPct += items[n].FmtValue.doubleValue;
                 }
