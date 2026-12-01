@@ -41,6 +41,8 @@ add_executable(iota_studio
   src/asset_browser_panel.cpp
   src/docs_panel.hpp
   src/docs_panel.cpp
+  src/perf_overlay.hpp
+  src/perf_overlay.cpp
   src/project_manager_modal.hpp
   src/project_manager_modal.cpp
   src/update_modal.hpp

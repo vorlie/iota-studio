@@ -18,6 +18,7 @@
 #include "asset_browser_panel.hpp"
 #include "docs_panel.hpp"
 #include "hierarchy_panel.hpp"
+#include "perf_overlay.hpp"
 #include "platform_desktop.hpp"
 #include "project_manager_modal.hpp"
 #include "shader_editor_panel.hpp"
@@ -198,7 +199,9 @@ class EditorApp {
   };
   PreviewScaleMode previewScaleMode_ = PreviewScaleMode::Full100;
   VSyncMode vsyncMode_ = VSyncMode::On;
-  bool showPerfOverlay_ = false;
+  iota::studio::PerfOverlay perfOverlay_;
+  float lastUiCpuMs_ = 0.0f;
+  float lastFrameDtSec_ = 1.0f / 60.0f;
   int previewWidth_ = 1280;
   int previewHeight_ = 720;
   int lastLiveRenderW_ = 1280;

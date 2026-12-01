@@ -120,6 +120,8 @@ class Gl45RenderDevice final : public IRenderDevice {
                                  std::vector<float>& outRgbaFloat,
                                  bool flipVertical = true) override;
   [[nodiscard]] float lastGpuFrameTimeMs() const noexcept override;
+  [[nodiscard]] GpuDeviceInfo gpuDeviceInfo() const override;
+  [[nodiscard]] GpuMemoryStats gpuMemoryStats() const override;
 
  private:
   struct Impl;

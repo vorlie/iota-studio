@@ -21,14 +21,15 @@ add_library(iota_core STATIC
   src/procedural_assets.cpp
   src/update_checker.cpp
   src/http_client.cpp
+  src/system_metrics.cpp
 )
 target_include_directories(iota_core PUBLIC include)
 target_compile_definitions(iota_core PUBLIC IOTA_STUDIO_VERSION="${PROJECT_VERSION}")
 target_link_libraries(iota_core PRIVATE miniz nlohmann_json::nlohmann_json)
 if(WIN32)
-  target_link_libraries(iota_core PRIVATE winhttp)
+  target_link_libraries(iota_core PRIVATE winhttp psapi)
 elseif(UNIX AND NOT APPLE AND NOT EMSCRIPTEN)
-  target_link_libraries(iota_core PRIVATE Threads::Threads)
+  target_link_libraries(iota_core PRIVATE Threads::Threads ${CMAKE_DL_LIBS})
   find_package(CURL QUIET)
   if(CURL_FOUND)
     target_compile_definitions(iota_core PRIVATE IOTA_HAS_LIBCURL=1)

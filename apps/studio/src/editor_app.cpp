@@ -47,6 +47,7 @@
 #include <fstream>
 #include <iostream>
 #include <thread>
+#include <unordered_set>
 #include <vector>
 
 namespace iota::studio {
@@ -450,6 +451,7 @@ void EditorApp::tickFrame() {
   const double now = frameStartWallSec;
   const float rawDt = static_cast<float>(now - lastWallTimeSec_);
   lastWallTimeSec_ = now;
+  lastFrameDtSec_ = std::clamp(rawDt, 0.0005f, 1.0f);
   const float dt = std::clamp(rawDt, 1.0f / 240.0f, 0.1f);
   totalTimeSec_ += dt;
   if (audio_.isPlaying()) {
@@ -528,6 +530,7 @@ void EditorApp::tickFrame() {
     }
   }
 
+  const double uiCpuStartWallSec = glfwGetTime();
   ImGui_ImplOpenGL3_NewFrame();
   ImGui_ImplGlfw_NewFrame();
   ImGui::NewFrame();
@@ -577,6 +580,7 @@ void EditorApp::tickFrame() {
 #endif
 
   ImGui::Render();
+  lastUiCpuMs_ = static_cast<float>(std::max(0.0, (glfwGetTime() - uiCpuStartWallSec) * 1000.0));
 
   glfwGetFramebufferSize(window_, &fbW, &fbH);
 #ifndef __EMSCRIPTEN__
@@ -648,6 +652,7 @@ int EditorApp::runSmokeTest() {
     return 4;
   }
 
+  const double uiCpuStartWallSec = glfwGetTime();
   ImGui_ImplOpenGL3_NewFrame();
   ImGui_ImplGlfw_NewFrame();
   ImGui::NewFrame();
@@ -661,6 +666,7 @@ int EditorApp::runSmokeTest() {
   drawAudioTimelinePanel();
   drawSoundKeysPanel();
   ImGui::Render();
+  lastUiCpuMs_ = static_cast<float>(std::max(0.0, (glfwGetTime() - uiCpuStartWallSec) * 1000.0));
   device_->bindRenderTarget({}, 320, 240);
   ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
 
@@ -722,6 +728,8 @@ void EditorApp::handleShortcuts() {
     }
   } else if (ImGui::IsKeyPressed(ImGuiKey_F2)) {
     hierarchyState_.beginRenameCurrent(project_);
+  } else if (ImGui::IsKeyPressed(ImGuiKey_F3)) {
+    perfOverlay_.cycleMode();
   } else if (ImGui::IsKeyPressed(ImGuiKey_Space)) {
     if (audio_.isPlaying()) audio_.pause();
     else audio_.play();
@@ -1188,7 +1196,35 @@ void EditorApp::drawMenuBar() {
 #endif
     ImGui::Separator();
     ImGui::MenuItem("FXAA Anti-Aliasing", nullptr, &fxaaEnabled_);
-    ImGui::MenuItem("Performance Stats Overlay", nullptr, &showPerfOverlay_);
+    if (ImGui::BeginMenu("Performance Overlay")) {
+      if (ImGui::MenuItem("Off", "F3", perfOverlay_.mode == PerfOverlayMode::Off)) {
+        perfOverlay_.mode = PerfOverlayMode::Off;
+      }
+      if (ImGui::MenuItem("Compact HUD", "F3", perfOverlay_.mode == PerfOverlayMode::Compact)) {
+        perfOverlay_.mode = PerfOverlayMode::Compact;
+      }
+      if (ImGui::MenuItem("Detailed Stats + Graph", "F3", perfOverlay_.mode == PerfOverlayMode::Detailed)) {
+        perfOverlay_.mode = PerfOverlayMode::Detailed;
+      }
+      ImGui::Separator();
+      if (ImGui::BeginMenu("Corner Anchor")) {
+        if (ImGui::MenuItem("Top-Left", nullptr, perfOverlay_.corner == PerfOverlayCorner::TopLeft)) {
+          perfOverlay_.corner = PerfOverlayCorner::TopLeft;
+        }
+        if (ImGui::MenuItem("Top-Right", nullptr, perfOverlay_.corner == PerfOverlayCorner::TopRight)) {
+          perfOverlay_.corner = PerfOverlayCorner::TopRight;
+        }
+        if (ImGui::MenuItem("Bottom-Left", nullptr, perfOverlay_.corner == PerfOverlayCorner::BottomLeft)) {
+          perfOverlay_.corner = PerfOverlayCorner::BottomLeft;
+        }
+        if (ImGui::MenuItem("Bottom-Right", nullptr, perfOverlay_.corner == PerfOverlayCorner::BottomRight)) {
+          perfOverlay_.corner = PerfOverlayCorner::BottomRight;
+        }
+        ImGui::EndMenu();
+      }
+      ImGui::MenuItem("Show Frame Graph", nullptr, &perfOverlay_.showFrameGraph);
+      ImGui::EndMenu();
+    }
     if (!project_.compositions.empty()) {
       auto ensureComp0HdrProps = [&]() {
         const auto defComp = iota::model::createDefaultComposition(0);
@@ -1406,35 +1442,58 @@ void EditorApp::drawViewportPanel() {
   } else {
     ImGui::TextDisabled("No active render target.");
   }
-  if (showPerfOverlay_) {
-    char overlayBuf[256];
-    const float fps = ImGui::GetIO().Framerate;
-    const float frameMs = fps > 0.01f ? (1000.0f / fps) : 0.0f;
-    std::snprintf(overlayBuf, sizeof(overlayBuf),
-                  "FPS: %.1f (%.2f ms)\n"
-                  "Render: %dx%d\n"
-                  "DSP: %.2f ms | CPU: %.2f ms | GPU: %.2f ms\n"
-                  "Draws: %d | Particles: %d",
-                  fps,
-                  frameMs,
-                  lastLiveRenderW_,
-                  lastLiveRenderH_,
-                  frameStats_.cpuDspMs,
-                  frameStats_.cpuRenderMs,
-                  frameStats_.gpuRenderMs,
-                  frameStats_.drawCalls,
-                  frameStats_.activeParticles + frameStats_.activeAuxParticles);
-    const ImVec2 pad(8.0f, 6.0f);
-    const ImVec2 boxPos(contentStart.x + 8.0f, contentStart.y + 8.0f);
-    const ImVec2 textSz = ImGui::CalcTextSize(overlayBuf);
-    ImDrawList* dl = ImGui::GetWindowDrawList();
-    dl->AddRectFilled(boxPos,
-                      ImVec2(boxPos.x + textSz.x + pad.x * 2.0f, boxPos.y + textSz.y + pad.y * 2.0f),
-                      IM_COL32(12, 14, 20, 196), 4.0f);
-    dl->AddRect(boxPos,
-                ImVec2(boxPos.x + textSz.x + pad.x * 2.0f, boxPos.y + textSz.y + pad.y * 2.0f),
-                IM_COL32(90, 110, 145, 160), 4.0f);
-    dl->AddText(ImVec2(boxPos.x + pad.x, boxPos.y + pad.y), IM_COL32(235, 240, 248, 255), overlayBuf);
+  if (perfOverlay_.isVisible()) {
+    PerfOverlayInputs perfIn;
+    perfIn.frameDtSec = lastFrameDtSec_;
+    perfIn.smoothedFps = ImGui::GetIO().Framerate;
+    perfIn.uiCpuMs = lastUiCpuMs_;
+    perfIn.nowWallSec = lastWallTimeSec_;
+    perfIn.liveRenderW = lastLiveRenderW_;
+    perfIn.liveRenderH = lastLiveRenderH_;
+    perfIn.projectW = previewWidth_;
+    perfIn.projectH = previewHeight_;
+    perfIn.targetFps = currentTargetFps();
+    switch (previewScaleMode_) {
+      case PreviewScaleMode::Scale75: perfIn.previewScaleLabel = "75%"; break;
+      case PreviewScaleMode::Scale50: perfIn.previewScaleLabel = "50%"; break;
+      case PreviewScaleMode::AutoFitViewport: perfIn.previewScaleLabel = "Auto"; break;
+      case PreviewScaleMode::Full100:
+      default: perfIn.previewScaleLabel = "100%"; break;
+    }
+#ifdef __EMSCRIPTEN__
+    perfIn.vsyncLabel = "Browser";
+#else
+    switch (vsyncMode_) {
+      case VSyncMode::Off: perfIn.vsyncLabel = "NoVSync"; break;
+      case VSyncMode::Adaptive: perfIn.vsyncLabel = "Adaptive"; break;
+      case VSyncMode::On:
+      default: perfIn.vsyncLabel = "VSync"; break;
+    }
+#endif
+    perfIn.fxaaEnabled = fxaaEnabled_;
+    perfIn.totalCompositions = static_cast<int>(project_.compositions.size());
+
+    std::unordered_set<const uint8_t*> seenAssets;
+    seenAssets.reserve(project_.localAssets.size());
+    uint64_t assetBytes = 0;
+    for (const auto& [name, bytes] : project_.localAssets) {
+      (void)name;
+      if (bytes.empty()) continue;
+      if (seenAssets.insert(bytes.data()).second) {
+        assetBytes += static_cast<uint64_t>(bytes.size());
+      }
+    }
+    perfIn.uniqueLocalAssetsBytes = assetBytes;
+    perfIn.localAssetCount = static_cast<int>(seenAssets.size());
+
+    perfIn.audioLoaded = audio_.hasTrack();
+    perfIn.audioPlaying = audio_.isPlaying();
+    perfIn.audioSampleRate = audio_.sampleRate();
+    perfIn.renderStats = &frameStats_;
+    perfIn.device = device_.get();
+
+    perfOverlay_.update(perfIn);
+    perfOverlay_.draw(ImGui::GetWindowDrawList(), contentStart, avail, perfIn);
   }
   ImGui::End();
 }

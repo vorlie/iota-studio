@@ -67,6 +67,10 @@ struct FrameTiming {
 struct RenderFrameStats {
   int drawCalls = 0;
   int compositionsRendered = 0;
+  int elementsEvaluated = 0;
+  int activeVideoDecoders = 0;
+  int offlineVideoDecoders = 0;
+  int cachedLocalTextures = 0;
   float beat = 0.0f;
   float peakBarIndex = 0.0f;
   std::vector<float> lastBars;
@@ -84,6 +88,7 @@ struct RenderFrameStats {
   bool hdrPipelineActive = false;
   bool bloomActive = false;
   float cpuDspMs = 0.0f;
+  float cpuSceneMs = 0.0f;
   float cpuRenderMs = 0.0f;
   float gpuRenderMs = 0.0f;
   std::string lastError;
