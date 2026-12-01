@@ -187,6 +187,7 @@ const std::vector<ElementType>& addableElementTypes() noexcept {
 void addBaseElementProperties(PropertyBag& props, int id, iota::core::BlendMode defaultBlend) {
   props.setInt("_id", id, 0, 0, "", "ih");
   props.setBool("visible", true, "0_general", "b");
+  props.setFloat("opacity", 1.0f, 0.0f, 1.0f, "0_general");
   const bool isOpaque = (defaultBlend == iota::core::BlendMode::Opaque);
   const std::string_view blendName =
       isOpaque ? std::string_view("Opaque") : iota::core::blendModeToString(defaultBlend);
@@ -206,6 +207,28 @@ void addBaseElementProperties(PropertyBag& props, int id, iota::core::BlendMode 
   props.setFloat("outPointSec", -1.0f, -1.0f, 3600.0f, "9_timeline");
   props.setFloat("fadeInSec", 0.0f, 0.0f, 30.0f, "9_timeline");
   props.setFloat("fadeOutSec", 0.0f, 0.0f, 30.0f, "9_timeline");
+}
+
+bool ensureLayerOpacityProperty(Element& el) {
+  if (!elementSupportsTimelineTrim(el.type) || el.props.contains("opacity")) {
+    return false;
+  }
+  PropertyBag::Item opacityItem;
+  opacityItem.key = "opacity";
+  opacityItem.entry.typeTag = "f 0.00 1.00";
+  opacityItem.entry.groupTag = "0_general";
+  opacityItem.entry.value = 1.0;
+
+  auto& items = el.props.items();
+  for (auto it = items.begin(); it != items.end(); ++it) {
+    if (eqCI(it->key, "visible")) {
+      opacityItem.entry.order = it->entry.order;
+      items.insert(it + 1, std::move(opacityItem));
+      return true;
+    }
+  }
+  items.insert(items.begin(), std::move(opacityItem));
+  return true;
 }
 
 void seedVariantChildren(PropertyEntry& entry, std::string_view propKey, std::string_view variant) {
@@ -765,6 +788,7 @@ Element createDefaultElement(ElementType type) {
     case ElementType::AppLogo: {
       el.props.setString("typeFace", "internal_3", "passet internal_0:2131230884 internal_1:2131230885 internal_2:2131230886 internal_3:2131230887", "appearance");
       el.props.setBool("visible", false, "0_general", "pb");
+      el.props.setFloat("opacity", 1.0f, 0.0f, 1.0f, "0_general");
       el.props.setColorArgb("color", {255, 255, 255, 160}, "crgba", "0_general");
       break;
     }

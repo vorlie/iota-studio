@@ -2352,6 +2352,7 @@ void EditorApp::drawInspectorPanel() {
       });
     }
 
+    iota::model::ensureLayerOpacityProperty(el);
     if (el.type == iota::model::ElementType::CustomShader) {
       auto resolveShaderSrc = [&](const std::string& rawSrc) -> std::string {
         std::string_view sv = rawSrc;

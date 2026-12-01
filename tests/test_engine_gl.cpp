@@ -2307,8 +2307,77 @@ TEST_CASE("GL45 HDR additive alpha clamp, CustomShader error persistence, and GL
     CHECK(lumaCs1 > lumaCs0 + 200000);
   }
 
+  SUBCASE("Universal layer opacity default, keyframe fade, and zero-opacity culling") {
+    auto sumRgbaLuma = [](const std::vector<uint8_t>& px) -> int64_t {
+      int64_t s = 0;
+      for (size_t i = 0; i + 3 < px.size(); i += 4) {
+        s += px[i] + px[i + 1] + px[i + 2];
+      }
+      return s;
+    };
+    iota::model::Project opProj;
+    opProj.version = "10";
+    opProj.compositions.push_back(iota::model::createDefaultComposition(0));
+    opProj.compositions[0].props.getOrAdd("hdrPipeline").value = false;
+
+    auto img = iota::model::createDefaultElement(iota::model::ElementType::Image);
+    CHECK(img.props.contains("opacity"));
+    CHECK(img.props.getFloat("opacity", -1.0f) == doctest::Approx(1.0f));
+    img.props.setString("customImage", "internalres:white", "img", "1_image");
+    img.props.setColorHsla("Color", {0.0f, 0.0f, 1.0f, 1.0f}, "2_color");
+    img.props.setVec2("scale", {1.0f, 1.0f}, 0.0f, 2.0f, "0_general");
+    opProj.compositions[0].elements.push_back(std::move(img));
+
+    opProj.desktopTracks = {
+        {0, 0, "opacity",
+         {{0.0, 1.0f, iota::model::KeyframeEasing::Linear},
+          {1.0, 0.0f, iota::model::KeyframeEasing::Linear}},
+         iota::model::KeyframeValueType::Float},
+    };
+
+    renderer.resetSimulation();
+    iota::engine::RenderFrameStats stFull, stHalf, stZero;
+    REQUIRE(renderer.renderFrame(opProj, audio, {1.0f / 60.0f, 0.0, 0.0, true, 0.0f, false, 60.0f}, kW, kH, {}, &stFull));
+    const int64_t lumaFull = sumRgbaLuma(readRgba());
+
+    REQUIRE(renderer.renderFrame(opProj, audio, {1.0f / 60.0f, 0.5, 0.5, true, 0.0f, false, 60.0f}, kW, kH, {}, &stHalf));
+    const int64_t lumaHalf = sumRgbaLuma(readRgba());
+
+    REQUIRE(renderer.renderFrame(opProj, audio, {1.0f / 60.0f, 1.0, 1.0, true, 0.0f, false, 60.0f}, kW, kH, {}, &stZero));
+    const int64_t lumaZero = sumRgbaLuma(readRgba());
+
+    CHECK(stFull.elementsEvaluated == 1);
+    CHECK(stHalf.elementsEvaluated == 1);
+    CHECK(stZero.elementsEvaluated == 0);
+    CHECK(stZero.drawCalls < stFull.drawCalls);
+    CHECK(lumaFull > lumaHalf + 150000);
+    CHECK(lumaHalf > lumaZero + 150000);
+  }
+
   renderer.shutdown();
   device.shutdown();
   glfwDestroyWindow(win);
   glfwTerminate();
+}
+
+TEST_CASE("Universal layer opacity defaults and legacy backfill") {
+  for (const auto type : iota::model::addableElementTypes()) {
+    const auto el = iota::model::createDefaultElement(type);
+    if (iota::model::elementSupportsTimelineTrim(type)) {
+      CHECK(el.props.contains("opacity"));
+      CHECK(el.props.getFloat("opacity", -1.0f) == doctest::Approx(1.0f));
+    }
+  }
+
+  iota::model::Element legacy;
+  legacy.type = iota::model::ElementType::CustomShader;
+  legacy.props.setBool("visible", true, "0_general", "b");
+  legacy.props.setVec2("scale", {1.0f, 1.0f}, 0.0f, 2.0f, "0_general");
+  CHECK_FALSE(legacy.props.contains("opacity"));
+  CHECK(iota::model::ensureLayerOpacityProperty(legacy));
+  CHECK(legacy.props.contains("opacity"));
+  CHECK(legacy.props.getFloat("opacity", -1.0f) == doctest::Approx(1.0f));
+  REQUIRE(legacy.props.items().size() >= 2);
+  CHECK(legacy.props.items()[1].key == "opacity");
+  CHECK_FALSE(iota::model::ensureLayerOpacityProperty(legacy));
 }

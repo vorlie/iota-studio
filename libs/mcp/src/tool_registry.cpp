@@ -1877,6 +1877,13 @@ nlohmann::json executeMcpTool(IStudioBridgeTarget& target,
     }
 
     nlohmann::json propsArr = nlohmann::json::array();
+    iota::model::Element tempElCopy;
+    if (elemIdx >= 0 && iota::model::elementSupportsTimelineTrim(ownerType) && !bag->contains("opacity")) {
+      tempElCopy.type = ownerType;
+      tempElCopy.props = *bag;
+      iota::model::ensureLayerOpacityProperty(tempElCopy);
+      bag = &tempElCopy.props;
+    }
     for (const auto& item : bag->items()) {
       nlohmann::json pj = serializePropertyEntryJson(ownerType, item.key, item.entry, includeDocs, includeHidden);
       if (!pj.is_null()) {
@@ -1955,6 +1962,9 @@ nlohmann::json executeMcpTool(IStudioBridgeTarget& target,
 
     // Apply onto a temporary clone first so an error leaves the project atomically untouched
     iota::model::PropertyBag stagedBag = *bag;
+    if (ownerType == iota::model::ElementType::CustomShader) {
+      syncCustomShaderBagParams(proj, stagedBag);
+    }
     std::vector<std::string> updatedKeys;
     bool mayInvalidateAssets = false;
     for (const auto& [propKey, propVal] : orderedProps) {

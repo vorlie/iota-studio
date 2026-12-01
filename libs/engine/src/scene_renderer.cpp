@@ -422,7 +422,8 @@ bool evalElementTimelineState(const iota::model::Element& el,
   if (fadeOut > 1e-4 && effectiveEnd > inPt) {
     fade = std::min(fade, static_cast<float>(std::clamp((effectiveEnd - compLocalTimeSec) / fadeOut, 0.0, 1.0)));
   }
-  outFade = std::clamp(fade, 0.0f, 1.0f);
+  const float layerOpacity = std::clamp(getFloatCI(el.props, "opacity", 1.0f), 0.0f, 1.0f);
+  outFade = std::clamp(fade * layerOpacity, 0.0f, 1.0f);
   return true;
 }
 
@@ -2844,7 +2845,10 @@ struct SceneRenderer::Impl {
                                        ? resolveTextureUri(project, pc.customImage)
                                        : ResolvedTexture{texWhite, 1, 1, true};
 
-    const auto blend = pc.blend;
+    auto blend = pc.blend;
+    if (layerFade < 0.999f && blend == iota::core::BlendMode::Opaque) {
+      blend = iota::core::BlendMode::Alpha;
+    }
     const bool sortBackToFront =
         (blend == iota::core::BlendMode::Alpha || blend == iota::core::BlendMode::PreMulAlpha) &&
         (cfg.camera3DEnabled || cfg.perspectiveDepth > 0.0f);
