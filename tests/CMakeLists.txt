@@ -27,6 +27,7 @@ add_executable(iota_tests
   test_video_export.cpp
   test_video_layer.cpp
   test_shape_and_masks.cpp
+  test_perf_metrics.cpp
   test_discord_presence.cpp
 )
 

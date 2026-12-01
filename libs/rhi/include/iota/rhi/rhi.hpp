@@ -102,6 +102,24 @@ struct TextureDesc {
   PixelFormat format = PixelFormat::Rgba8;
 };
 
+struct GpuDeviceInfo {
+  std::string rendererName;
+  std::string vendorName;
+  std::string apiVersion;
+};
+
+struct GpuMemoryStats {
+  uint32_t trackedTextureCount = 0;
+  uint32_t trackedRenderTargetCount = 0;
+  uint32_t trackedShaderCount = 0;
+  uint64_t trackedTextureBytes = 0;
+  uint64_t trackedBufferBytes = 0;
+
+  bool hasDriverVramInfo = false;
+  uint64_t driverVramTotalBytes = 0;
+  uint64_t driverVramAvailableBytes = 0;
+};
+
 /// Abstract Rendering Hardware Interface (OpenGL 4.5 implementation now, Vulkan-ready).
 class IRenderDevice {
  public:
@@ -203,6 +221,8 @@ class IRenderDevice {
                                          std::vector<float>& outRgbaFloat,
                                          bool flipVertical = true) = 0;
   [[nodiscard]] virtual float lastGpuFrameTimeMs() const noexcept { return 0.0f; }
+  [[nodiscard]] virtual GpuDeviceInfo gpuDeviceInfo() const { return {}; }
+  [[nodiscard]] virtual GpuMemoryStats gpuMemoryStats() const { return {}; }
 };
 
 }  // namespace iota::rhi

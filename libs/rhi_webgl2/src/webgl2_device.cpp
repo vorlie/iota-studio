@@ -101,6 +101,26 @@ size_t bytesPerPixelPlane(PixelFormat fmt) noexcept {
   }
 }
 
+uint64_t bytesPerPixelTracked(PixelFormat fmt) noexcept {
+  switch (fmt) {
+    case PixelFormat::R8: return 1u;
+    case PixelFormat::RG8: return 2u;
+    case PixelFormat::Rgba8:
+    case PixelFormat::R11G11B10F:
+    case PixelFormat::R32F:
+      return 4u;
+    case PixelFormat::Rgba16F:
+      return 8u;
+    default:
+      return 4u;
+  }
+}
+
+std::string glStringToStd(GLenum name) {
+  const GLubyte* s = glGetString(name);
+  return s ? std::string(reinterpret_cast<const char*>(s)) : std::string();
+}
+
 GLenum toGlUploadPixelType(PixelFormat fmt, bool hasPixelData) noexcept {
   if (fmt == PixelFormat::R32F) {
     return GL_FLOAT;
@@ -176,6 +196,7 @@ struct TextureRecord {
   TextureFilter filter = TextureFilter::Linear;
   TextureWrap wrap = TextureWrap::ClampToEdge;
   PixelFormat format = PixelFormat::Rgba8;
+  bool hasMipmaps = false;
 };
 
 struct RenderTargetRecord {
@@ -225,6 +246,8 @@ struct WebGl2RenderDevice::Impl {
   GLuint instDynVbo = 0;
 
   std::vector<uint8_t> flipRowScratch;
+  GpuDeviceInfo deviceInfo{};
+  uint64_t staticBufferBytes = 0;
 
   // Cached GL state
   GLuint activeProgram = kInvalidGlId;
@@ -438,6 +461,12 @@ bool WebGl2RenderDevice::initialize(std::string* outError) {
   glVertexAttribDivisor(4, 1);
 
   glBindVertexArray(0);
+  impl_->deviceInfo.rendererName = glStringToStd(GL_RENDERER);
+  impl_->deviceInfo.vendorName = glStringToStd(GL_VENDOR);
+  impl_->deviceInfo.apiVersion = glStringToStd(GL_VERSION);
+  impl_->staticBufferBytes = static_cast<uint64_t>(
+      sizeof(kFullscreenQuad) + sizeof(kFullscreenIdx) + sizeof(kUnitQuadVerts) + sizeof(kUnitQuadIdx));
+
   impl_->invalidateStateCache();
   impl_->ready = true;
   return true;
@@ -447,6 +476,8 @@ void WebGl2RenderDevice::shutdown() {
   if (!impl_ || !impl_->ready) {
     return;
   }
+  impl_->staticBufferBytes = 0;
+  impl_->deviceInfo = {};
 
   for (auto& slot : impl_->renderTargets) {
     if (slot.alive && slot.value.fbo != 0) {
@@ -549,13 +580,14 @@ TextureHandle WebGl2RenderDevice::createTexture2D(const TextureDesc& desc, std::
                pixelType,
                desc.rgbaPixels);
 
-  if (desc.generateMipmaps && desc.rgbaPixels != nullptr) {
+  const bool hasMips = (desc.generateMipmaps && desc.rgbaPixels != nullptr);
+  if (hasMips) {
     glGenerateMipmap(GL_TEXTURE_2D);
   }
   glBindTexture(GL_TEXTURE_2D, 0);
 
   const uint32_t id = Impl::allocSlot(
-      impl_->textures, TextureRecord{glTex, desc.width, desc.height, desc.filter, desc.wrap, effectiveFormat});
+      impl_->textures, TextureRecord{glTex, desc.width, desc.height, desc.filter, desc.wrap, effectiveFormat, hasMips});
   return TextureHandle{id};
 }
 
@@ -576,6 +608,7 @@ void WebGl2RenderDevice::updateTexture2D(TextureHandle tex, int width, int heigh
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgbaPixels);
     rec->width = width;
     rec->height = height;
+    rec->hasMipmaps = false;
   }
   glBindTexture(GL_TEXTURE_2D, 0);
 }
@@ -649,6 +682,7 @@ void WebGl2RenderDevice::updateTexture2DPlane(TextureHandle tex,
     rec->width = width;
     rec->height = height;
     rec->format = format;
+    rec->hasMipmaps = false;
   }
   const size_t rowBytes = static_cast<size_t>(width) * bpp;
   const size_t stride = (rowStrideBytes >= static_cast<int>(rowBytes))
@@ -1221,6 +1255,30 @@ bool WebGl2RenderDevice::readRenderTargetRgbaFloat(RenderTargetHandle rt,
     }
   }
   return true;
+}
+
+GpuDeviceInfo WebGl2RenderDevice::gpuDeviceInfo() const {
+  return impl_->deviceInfo;
+}
+
+GpuMemoryStats WebGl2RenderDevice::gpuMemoryStats() const {
+  GpuMemoryStats stats{};
+  for (const auto& slot : impl_->textures) {
+    if (!slot.alive) continue;
+    ++stats.trackedTextureCount;
+    const uint64_t baseBytes = static_cast<uint64_t>(std::max(0, slot.value.width)) *
+                               static_cast<uint64_t>(std::max(0, slot.value.height)) *
+                               bytesPerPixelTracked(slot.value.format);
+    stats.trackedTextureBytes += slot.value.hasMipmaps ? ((baseBytes * 4u) / 3u) : baseBytes;
+  }
+  for (const auto& slot : impl_->renderTargets) {
+    if (slot.alive) ++stats.trackedRenderTargetCount;
+  }
+  for (const auto& slot : impl_->shaders) {
+    if (slot.alive) ++stats.trackedShaderCount;
+  }
+  stats.trackedBufferBytes = impl_->staticBufferBytes;
+  return stats;
 }
 
 }  // namespace iota::rhi

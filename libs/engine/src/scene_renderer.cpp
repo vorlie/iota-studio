@@ -4908,6 +4908,8 @@ iota::rhi::RenderTargetHandle SceneRenderer::renderFrame(const iota::model::Proj
         continue;
       }
 
+      if (outStats) outStats->elementsEvaluated += 1;
+
       switch (el.type) {
         case iota::model::ElementType::Image:
           impl_->renderImageElement(project, compIdx, elemIdx, el, rt, compMctx, layerFade, outStats);
@@ -5145,9 +5147,24 @@ iota::rhi::RenderTargetHandle SceneRenderer::renderFrame(const iota::model::Proj
     outStats->cachedGlyphs = fStats.cachedGlyphs;
     outStats->fontUsingDirectWrite = fStats.usingDirectWrite;
     outStats->fontUsingNativeBackend = fStats.usingNativeFontBackend;
+    outStats->cachedLocalTextures = static_cast<int>(impl_->localTexCache.size());
+    int openVid = 0;
+    int offVid = 0;
+    for (const auto& [rid, vs] : impl_->videoStates) {
+      (void)rid;
+      if (vs.decoder && vs.decoder->isOpen()) {
+        ++openVid;
+      }
+      if (vs.offline) {
+        ++offVid;
+      }
+    }
+    outStats->activeVideoDecoders = openVid;
+    outStats->offlineVideoDecoders = offVid;
     outStats->cpuDspMs = std::chrono::duration<float, std::milli>(dspCpuEnd - frameCpuStart).count();
     outStats->cpuRenderMs =
         std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - frameCpuStart).count();
+    outStats->cpuSceneMs = std::max(0.0f, outStats->cpuRenderMs - outStats->cpuDspMs);
     outStats->gpuRenderMs = impl_->device->lastGpuFrameTimeMs();
   }
   return impl_->activeFinalRt;

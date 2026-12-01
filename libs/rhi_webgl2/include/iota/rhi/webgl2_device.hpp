@@ -113,6 +113,8 @@ class WebGl2RenderDevice final : public IRenderDevice {
                                  int& outHeight,
                                  std::vector<float>& outRgbaFloat,
                                  bool flipVertical = true) override;
+  [[nodiscard]] GpuDeviceInfo gpuDeviceInfo() const override;
+  [[nodiscard]] GpuMemoryStats gpuMemoryStats() const override;
 
  private:
   struct Impl;

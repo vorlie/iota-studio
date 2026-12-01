@@ -89,6 +89,26 @@ size_t bytesPerPixelPlane(PixelFormat fmt) noexcept {
   }
 }
 
+uint64_t bytesPerPixelTracked(PixelFormat fmt) noexcept {
+  switch (fmt) {
+    case PixelFormat::R8: return 1u;
+    case PixelFormat::RG8: return 2u;
+    case PixelFormat::Rgba8:
+    case PixelFormat::R11G11B10F:
+    case PixelFormat::R32F:
+      return 4u;
+    case PixelFormat::Rgba16F:
+      return 8u;
+    default:
+      return 4u;
+  }
+}
+
+std::string glStringToStd(GLenum name) {
+  const GLubyte* s = glGetString(name);
+  return s ? std::string(reinterpret_cast<const char*>(s)) : std::string();
+}
+
 GLenum toGlUploadPixelType(PixelFormat fmt, bool hasPixelData) noexcept {
   if (fmt == PixelFormat::R32F) {
     return GL_FLOAT;
@@ -123,6 +143,7 @@ struct TextureRecord {
   TextureFilter filter = TextureFilter::Linear;
   TextureWrap wrap = TextureWrap::ClampToEdge;
   PixelFormat format = PixelFormat::Rgba8;
+  bool hasMipmaps = false;
 };
 
 struct RenderTargetRecord {
@@ -202,7 +223,14 @@ struct Gl45RenderDevice::Impl {
   // Double-buffered PBO ring for planar video uploads
   std::array<GLuint, 2> uploadPbos{};
   int uploadPboIdx = 0;
+  std::array<size_t, 2> uploadPboCapBytes{};
   std::vector<uint8_t> uploadRowScratch;
+
+  // Device identification & VRAM accounting
+  GpuDeviceInfo deviceInfo{};
+  uint64_t staticBufferBytes = 0;
+  bool hasNvxMemInfo = false;
+  bool hasAtiMemInfo = false;
 
   // Optional GL_TIME_ELAPSED GPU timer queries
   bool hasTimerQueries = false;
@@ -521,6 +549,36 @@ bool Gl45RenderDevice::initialize(std::string* outError) {
     impl_->gl.GenQueries(2, impl_->timerQueries.data());
   }
 
+  // 5. Device metadata, static GPU buffer accounting, and optional driver VRAM extensions
+  impl_->deviceInfo.rendererName = glStringToStd(GL_RENDERER);
+  impl_->deviceInfo.vendorName = glStringToStd(GL_VENDOR);
+  impl_->deviceInfo.apiVersion = glStringToStd(GL_VERSION);
+
+  impl_->staticBufferBytes =
+      (impl_->persistentRingReady ? static_cast<uint64_t>(totalVboBytes + totalIboBytes) : 0ULL) +
+      (impl_->instRingReady ? static_cast<uint64_t>(totalInstBytes) : 0ULL) +
+      static_cast<uint64_t>(sizeof(kFullscreenQuad) + sizeof(kFullscreenIdx) +
+                            sizeof(kUnitQuadVerts) + sizeof(kUnitQuadIdx));
+
+  impl_->hasNvxMemInfo = false;
+  impl_->hasAtiMemInfo = false;
+  while (glGetError() != GL_NO_ERROR) {}
+  {
+    GLint nvxAvailKb = 0;
+    glGetIntegerv(0x9049 /* GL_GPU_MEMORY_INFO_CURRENT_AVAILABLE_VIDMEM_NVX */, &nvxAvailKb);
+    if (glGetError() == GL_NO_ERROR && nvxAvailKb > 0) {
+      impl_->hasNvxMemInfo = true;
+    } else {
+      while (glGetError() != GL_NO_ERROR) {}
+      GLint atiFreeKb[4]{};
+      glGetIntegerv(0x87FC /* GL_TEXTURE_FREE_MEMORY_ATI */, atiFreeKb);
+      if (glGetError() == GL_NO_ERROR && atiFreeKb[0] > 0) {
+        impl_->hasAtiMemInfo = true;
+      }
+      while (glGetError() != GL_NO_ERROR) {}
+    }
+  }
+
   impl_->invalidateStateCache();
   impl_->ready = true;
   return true;
@@ -560,7 +618,12 @@ void Gl45RenderDevice::shutdown() {
     impl_->gl.DeleteBuffers(2, impl_->uploadPbos.data());
     impl_->uploadPbos.fill(0);
     impl_->uploadPboIdx = 0;
+    impl_->uploadPboCapBytes.fill(0);
   }
+  impl_->staticBufferBytes = 0;
+  impl_->deviceInfo = {};
+  impl_->hasNvxMemInfo = false;
+  impl_->hasAtiMemInfo = false;
 
   for (auto& slot : impl_->renderTargets) {
     if (slot.alive && slot.value.fbo != 0) {
@@ -708,13 +771,14 @@ TextureHandle Gl45RenderDevice::createTexture2D(const TextureDesc& desc, std::st
                pixelType,
                desc.rgbaPixels);
 
-  if (desc.generateMipmaps && desc.rgbaPixels != nullptr) {
+  const bool hasMips = (desc.generateMipmaps && desc.rgbaPixels != nullptr);
+  if (hasMips) {
     impl_->gl.GenerateMipmap(GL_TEXTURE_2D);
   }
   glBindTexture(GL_TEXTURE_2D, 0);
 
   const uint32_t id = Impl::allocSlot(
-      impl_->textures, TextureRecord{glTex, desc.width, desc.height, desc.filter, desc.wrap, desc.format});
+      impl_->textures, TextureRecord{glTex, desc.width, desc.height, desc.filter, desc.wrap, desc.format, hasMips});
   return TextureHandle{id};
 }
 
@@ -734,6 +798,7 @@ void Gl45RenderDevice::updateTexture2D(TextureHandle tex, int width, int height,
     glTexImage2D(GL_TEXTURE_2D, 0, toGlInternalFormat(rec->format), width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgbaPixels);
     rec->width = width;
     rec->height = height;
+    rec->hasMipmaps = false;
   }
   glBindTexture(GL_TEXTURE_2D, 0);
 }
@@ -809,6 +874,7 @@ void Gl45RenderDevice::updateTexture2DPlane(TextureHandle tex,
     rec->width = width;
     rec->height = height;
     rec->format = format;
+    rec->hasMipmaps = false;
   }
 
   const size_t rowBytes = static_cast<size_t>(width) * bpp;
@@ -824,10 +890,12 @@ void Gl45RenderDevice::updateTexture2DPlane(TextureHandle tex,
     if (impl_->uploadPbos[0] == 0) {
       impl_->gl.GenBuffers(2, impl_->uploadPbos.data());
     }
-    const GLuint pbo = impl_->uploadPbos[static_cast<size_t>(impl_->uploadPboIdx)];
+    const size_t idx = static_cast<size_t>(impl_->uploadPboIdx);
+    const GLuint pbo = impl_->uploadPbos[idx];
     if (pbo != 0) {
       impl_->gl.BindBuffer(GL_PIXEL_UNPACK_BUFFER, pbo);
       impl_->gl.BufferData(GL_PIXEL_UNPACK_BUFFER, static_cast<gl::GLsizeiptr>(totalBytes), nullptr, GL_STREAM_DRAW);
+      impl_->uploadPboCapBytes[idx] = std::max(impl_->uploadPboCapBytes[idx], totalBytes);
       auto* dst = static_cast<uint8_t*>(impl_->gl.MapBufferRange(
           GL_PIXEL_UNPACK_BUFFER,
           0,
@@ -1521,6 +1589,56 @@ bool Gl45RenderDevice::readRenderTargetRgbaFloat(RenderTargetHandle rt,
 
 float Gl45RenderDevice::lastGpuFrameTimeMs() const noexcept {
   return impl_->lastGpuMs;
+}
+
+GpuDeviceInfo Gl45RenderDevice::gpuDeviceInfo() const {
+  return impl_->deviceInfo;
+}
+
+GpuMemoryStats Gl45RenderDevice::gpuMemoryStats() const {
+  GpuMemoryStats stats{};
+  for (const auto& slot : impl_->textures) {
+    if (!slot.alive) continue;
+    ++stats.trackedTextureCount;
+    const uint64_t baseBytes = static_cast<uint64_t>(std::max(0, slot.value.width)) *
+                               static_cast<uint64_t>(std::max(0, slot.value.height)) *
+                               bytesPerPixelTracked(slot.value.format);
+    stats.trackedTextureBytes += slot.value.hasMipmaps ? ((baseBytes * 4u) / 3u) : baseBytes;
+  }
+  for (const auto& slot : impl_->renderTargets) {
+    if (slot.alive) ++stats.trackedRenderTargetCount;
+  }
+  for (const auto& slot : impl_->shaders) {
+    if (slot.alive) ++stats.trackedShaderCount;
+  }
+  stats.trackedBufferBytes = impl_->staticBufferBytes +
+                             static_cast<uint64_t>(impl_->asyncPboCapBytes) * 2u +
+                             static_cast<uint64_t>(impl_->uploadPboCapBytes[0]) +
+                             static_cast<uint64_t>(impl_->uploadPboCapBytes[1]);
+
+  if (impl_->ready && impl_->hasNvxMemInfo) {
+    GLint totalKb = 0;
+    GLint availKb = 0;
+    glGetIntegerv(0x9048 /* GL_GPU_MEMORY_INFO_TOTAL_AVAILABLE_MEMORY_NVX */, &totalKb);
+    glGetIntegerv(0x9049 /* GL_GPU_MEMORY_INFO_CURRENT_AVAILABLE_VIDMEM_NVX */, &availKb);
+    if (glGetError() == GL_NO_ERROR && totalKb > 0 && availKb >= 0) {
+      stats.hasDriverVramInfo = true;
+      stats.driverVramTotalBytes = static_cast<uint64_t>(totalKb) * 1024ULL;
+      stats.driverVramAvailableBytes = static_cast<uint64_t>(availKb) * 1024ULL;
+    }
+    while (glGetError() != GL_NO_ERROR) {}
+  } else if (impl_->ready && impl_->hasAtiMemInfo) {
+    GLint freeKb[4]{};
+    glGetIntegerv(0x87FC /* GL_TEXTURE_FREE_MEMORY_ATI */, freeKb);
+    if (glGetError() == GL_NO_ERROR && freeKb[0] > 0) {
+      stats.hasDriverVramInfo = true;
+      stats.driverVramTotalBytes = 0;
+      stats.driverVramAvailableBytes = static_cast<uint64_t>(freeKb[0]) * 1024ULL;
+    }
+    while (glGetError() != GL_NO_ERROR) {}
+  }
+
+  return stats;
 }
 
 }  // namespace iota::rhi
