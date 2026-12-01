@@ -70,6 +70,10 @@ GLint toGlInternalFormat(PixelFormat fmt) noexcept {
       return GL_RGBA16F;
     case PixelFormat::R32F:
       return GL_R32F;
+    case PixelFormat::R8:
+      return GL_R8;
+    case PixelFormat::RG8:
+      return GL_RG8;
     case PixelFormat::Rgba8:
     default:
       return GL_RGBA8;
@@ -77,7 +81,24 @@ GLint toGlInternalFormat(PixelFormat fmt) noexcept {
 }
 
 GLenum toGlUploadFormat(PixelFormat fmt) noexcept {
-  return (fmt == PixelFormat::R32F) ? GL_RED : GL_RGBA;
+  switch (fmt) {
+    case PixelFormat::R32F:
+    case PixelFormat::R8:
+      return GL_RED;
+    case PixelFormat::RG8:
+      return GL_RG;
+    default:
+      return GL_RGBA;
+  }
+}
+
+size_t bytesPerPixelPlane(PixelFormat fmt) noexcept {
+  switch (fmt) {
+    case PixelFormat::R8: return 1u;
+    case PixelFormat::RG8: return 2u;
+    case PixelFormat::Rgba8: return 4u;
+    default: return 0u;
+  }
 }
 
 GLenum toGlUploadPixelType(PixelFormat fmt, bool hasPixelData) noexcept {
@@ -488,8 +509,8 @@ TextureHandle WebGl2RenderDevice::createTexture2D(const TextureDesc& desc, std::
   }
 
   const PixelFormat effectiveFormat =
-      (desc.format == PixelFormat::R32F)
-          ? PixelFormat::R32F
+      (desc.format == PixelFormat::R32F || desc.format == PixelFormat::R8 || desc.format == PixelFormat::RG8)
+          ? desc.format
           : ((desc.rgbaPixels != nullptr) ? PixelFormat::Rgba8
                                           : resolveSupportedFormat(desc.format, impl_->hasColorBufferFloat));
 
@@ -596,6 +617,56 @@ void WebGl2RenderDevice::updateTexture2DR32F(TextureHandle tex,
   }
   glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
   glTexSubImage2D(GL_TEXTURE_2D, 0, x, y, width, height, GL_RED, GL_FLOAT, data);
+  glBindTexture(GL_TEXTURE_2D, 0);
+}
+
+void WebGl2RenderDevice::updateTexture2DPlane(TextureHandle tex,
+                                              int width,
+                                              int height,
+                                              PixelFormat format,
+                                              const uint8_t* data,
+                                              int rowStrideBytes) {
+  auto* rec = Impl::findSlot(impl_->textures, tex.id);
+  const size_t bpp = bytesPerPixelPlane(format);
+  if (!impl_->ready || !rec || !data || width <= 0 || height <= 0 || bpp == 0u) {
+    return;
+  }
+  glBindTexture(GL_TEXTURE_2D, rec->glId);
+  if (impl_->cachedActiveTexUnit >= 0 && impl_->cachedActiveTexUnit < 16) {
+    impl_->cachedBoundTex[static_cast<size_t>(impl_->cachedActiveTexUnit)] = kInvalidGlId;
+  }
+  const GLenum uploadFmt = toGlUploadFormat(format);
+  if (rec->width != width || rec->height != height || rec->format != format) {
+    glTexImage2D(GL_TEXTURE_2D,
+                 0,
+                 toGlInternalFormat(format),
+                 width,
+                 height,
+                 0,
+                 uploadFmt,
+                 GL_UNSIGNED_BYTE,
+                 nullptr);
+    rec->width = width;
+    rec->height = height;
+    rec->format = format;
+  }
+  const size_t rowBytes = static_cast<size_t>(width) * bpp;
+  const size_t stride = (rowStrideBytes >= static_cast<int>(rowBytes))
+                            ? static_cast<size_t>(rowStrideBytes)
+                            : rowBytes;
+  const uint8_t* srcPtr = data;
+  std::vector<uint8_t> packed;
+  if (stride != rowBytes) {
+    packed.resize(rowBytes * static_cast<size_t>(height));
+    for (int y = 0; y < height; ++y) {
+      std::memcpy(packed.data() + static_cast<size_t>(y) * rowBytes,
+                  data + static_cast<size_t>(y) * stride,
+                  rowBytes);
+    }
+    srcPtr = packed.data();
+  }
+  glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+  glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, width, height, uploadFmt, GL_UNSIGNED_BYTE, srcPtr);
   glBindTexture(GL_TEXTURE_2D, 0);
 }
 

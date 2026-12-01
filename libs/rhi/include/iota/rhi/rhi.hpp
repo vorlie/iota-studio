@@ -76,6 +76,8 @@ enum class PixelFormat {
   Rgba16F = 1,
   R11G11B10F = 2,
   R32F = 3,
+  R8 = 4,
+  RG8 = 5,
 };
 
 enum class TextureWrap {
@@ -124,6 +126,12 @@ class IRenderDevice {
                                     int width,
                                     int height,
                                     const float* data) = 0;
+  virtual void updateTexture2DPlane(TextureHandle tex,
+                                    int width,
+                                    int height,
+                                    PixelFormat format,
+                                    const uint8_t* data,
+                                    int rowStrideBytes = 0) = 0;
   virtual void destroyTexture(TextureHandle tex) = 0;
   virtual bool textureSize(TextureHandle tex, int& outW, int& outH) const = 0;
   [[nodiscard]] virtual uint64_t nativeTextureId(TextureHandle tex) const noexcept = 0;

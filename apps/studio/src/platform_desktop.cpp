@@ -752,7 +752,7 @@ void loadPlatformImGuiFonts(ImGuiIO& io, ImFont*& outCodeFont) {
 
 std::string defaultLayoutIniPath() {
 #ifdef _WIN32
-  return "iota_studio_layout.ini";
+  return "iota_studio_layout_v2.ini";
 #else
   std::filesystem::path baseDir;
   if (const char* xdg = std::getenv("XDG_CONFIG_HOME"); xdg != nullptr && *xdg != '\0') {
@@ -764,9 +764,9 @@ std::string defaultLayoutIniPath() {
     const std::filesystem::path appDir = baseDir / "IotaStudio";
     std::error_code ec;
     std::filesystem::create_directories(appDir, ec);
-    return iota::core::pathToUtf8(appDir / "iota_studio_layout.ini");
+    return iota::core::pathToUtf8(appDir / "iota_studio_layout_v2.ini");
   }
-  return "iota_studio_layout.ini";
+  return "iota_studio_layout_v2.ini";
 #endif
 }
 

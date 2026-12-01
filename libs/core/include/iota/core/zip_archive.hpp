@@ -20,6 +20,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace iota::core {
@@ -27,6 +28,11 @@ namespace iota::core {
 struct ZipEntryData {
   std::string name;
   std::vector<uint8_t> bytes;
+};
+
+struct ZipEntryView {
+  std::string name;
+  std::span<const uint8_t> bytes;
 };
 
 bool isZipSignature(std::span<const uint8_t> data) noexcept;
@@ -40,8 +46,18 @@ std::optional<std::vector<ZipEntryData>> readZipFromFile(
     std::string* outError = nullptr);
 
 bool writeZipToMemory(
+    std::span<const ZipEntryView> entries,
+    std::vector<uint8_t>& outBytes,
+    std::string* outError = nullptr);
+
+bool writeZipToMemory(
     const std::vector<ZipEntryData>& entries,
     std::vector<uint8_t>& outBytes,
+    std::string* outError = nullptr);
+
+bool writeZipToFile(
+    const std::filesystem::path& path,
+    std::span<const ZipEntryView> entries,
     std::string* outError = nullptr);
 
 bool writeZipToFile(

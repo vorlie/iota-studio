@@ -33,6 +33,8 @@ add_executable(iota_studio
   src/inspector_panel.cpp
   src/sound_keys_panel.hpp
   src/sound_keys_panel.cpp
+  src/timeline_panel.hpp
+  src/timeline_panel.cpp
   src/shader_editor_panel.hpp
   src/shader_editor_panel.cpp
   src/asset_browser_panel.hpp
@@ -123,6 +125,15 @@ if(IOTA_DISCORD_SDK_FOUND)
   endif()
 endif()
 
+if(WIN32 AND IOTA_FFMPEG_RUNTIME_DLLS)
+  add_custom_command(TARGET iota_studio POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+      ${IOTA_FFMPEG_RUNTIME_DLLS}
+      "$<TARGET_FILE_DIR:iota_studio>"
+    COMMENT "Copying FFmpeg runtime DLLs"
+  )
+endif()
+
 iota_configure_target(iota_studio)
 
 if(EMSCRIPTEN)
@@ -154,6 +165,9 @@ if(NOT EMSCRIPTEN)
 endif()
 if(IOTA_DISCORD_SDK_FOUND AND NOT EMSCRIPTEN)
   install(FILES "$<TARGET_FILE:discord_social_sdk>" DESTINATION "${CMAKE_INSTALL_BINDIR}")
+endif()
+if(WIN32 AND IOTA_FFMPEG_RUNTIME_DLLS AND NOT EMSCRIPTEN)
+  install(FILES ${IOTA_FFMPEG_RUNTIME_DLLS} DESTINATION "${CMAKE_INSTALL_BINDIR}")
 endif()
 if(UNIX AND NOT APPLE AND NOT EMSCRIPTEN)
   install(FILES "${CMAKE_SOURCE_DIR}/assets/icon.png"

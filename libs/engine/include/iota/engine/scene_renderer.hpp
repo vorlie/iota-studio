@@ -24,7 +24,9 @@
 #include "iota/rhi/rhi.hpp"
 
 #include <array>
+#include <filesystem>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -36,6 +38,20 @@ struct AssetThumbnail {
   int width = 0;
   int height = 0;
   bool flipV = false;
+};
+
+struct VideoLayerStatus {
+  bool open = false;
+  bool offline = false;
+  int width = 0;
+  int height = 0;
+  double durationSec = 0.0;
+  double fps = 0.0;
+  bool hasAlpha = false;
+  bool hasAudio = false;
+  std::string codecName;
+  std::string resolvedPath;
+  std::string error;
 };
 
 struct FrameTiming {
@@ -104,7 +120,13 @@ class SceneRenderer {
   [[nodiscard]] iota::rhi::RenderTargetHandle finalRenderTarget() const noexcept;
   [[nodiscard]] iota::rhi::TextureHandle finalOutputTexture() const noexcept;
 
-  /// Invalidates cached `local:` image textures (call after modifying Project::localAssets).
+  /// Sets the active project file path so relative external media paths resolve reliably.
+  void setProjectBasePath(const std::filesystem::path& projectPath);
+
+  /// Queries latest status/diagnostics for a Video element by runtime `_id`.
+  [[nodiscard]] std::optional<VideoLayerStatus> queryVideoLayerStatus(int elementRuntimeId) const;
+
+  /// Invalidates cached `local:` image textures and video decoders (call after modifying Project::localAssets).
   void invalidateLocalAssets();
 
   /// Resolves a preview texture handle and native dimensions for `local:`, `internalres:`, or `composition:` URIs.

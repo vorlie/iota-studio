@@ -21,6 +21,8 @@
 #include "platform_desktop.hpp"
 
 #include "iota/core/utf8_path.hpp"
+#include "iota/engine/shader_params.hpp"
+#include "iota/engine/video_decoder.hpp"
 #include "iota/preset_io/preset_io.hpp"
 #ifdef __EMSCRIPTEN__
 #include "iota/rhi/webgl2_device.hpp"
@@ -56,6 +58,22 @@ constexpr bool kPreferMcpReleaseAsset = true;
 #else
 constexpr bool kPreferMcpReleaseAsset = false;
 #endif
+
+void convertExternalVideoPathsToPortable(iota::model::Project& proj,
+                                         const std::filesystem::path& projectPath) {
+  for (auto& comp : proj.compositions) {
+    for (auto& el : comp.elements) {
+      if (el.type != iota::model::ElementType::Video) continue;
+      if (auto* ep = el.props.find("videoPath")) {
+        if (const auto* sv = std::get_if<std::string>(&ep->value)) {
+          if (!sv->empty() && sv->rfind("local:", 0) != 0) {
+            ep->value = iota::core::makePortableMediaPath(*sv, projectPath);
+          }
+        }
+      }
+    }
+  }
+}
 
 std::vector<uint8_t> readAllBytes(const std::filesystem::path& p) {
   std::ifstream f(p, std::ios::binary | std::ios::ate);
@@ -339,9 +357,10 @@ void EditorApp::applyStudioTheme() {
   c[ImGuiCol_TitleBgActive] = ImVec4(0.11f, 0.14f, 0.19f, 1.0f);
 }
 
-void EditorApp::setupDefaultDockLayout(unsigned int dockspaceId) {
+void EditorApp::setupDefaultDockLayout(unsigned int dockspaceId, bool forceReset) {
   dockLayoutBuilt_ = true;
-  if (!layoutIniPath_.empty() && iota::core::pathExistsNoThrow(iota::core::pathFromUtf8(layoutIniPath_))) {
+  if (!forceReset && !layoutIniPath_.empty() &&
+      iota::core::pathExistsNoThrow(iota::core::pathFromUtf8(layoutIniPath_))) {
     return;
   }
 
@@ -349,11 +368,12 @@ void EditorApp::setupDefaultDockLayout(unsigned int dockspaceId) {
   ImGui::DockBuilderAddNode(dockspaceId, ImGuiDockNodeFlags_DockSpace);
   ImGui::DockBuilderSetNodeSize(dockspaceId, ImGui::GetMainViewport()->WorkSize);
 
+  // Split Right -> Bottom -> Left so Audio & Timeline spans wider across 1080p viewports (~1380x325px)
   ImGuiID dockMain = dockspaceId;
-  ImGuiID dockLeft = ImGui::DockBuilderSplitNode(dockMain, ImGuiDir_Left, 0.21f, nullptr, &dockMain);
+  ImGuiID dockRight = ImGui::DockBuilderSplitNode(dockMain, ImGuiDir_Right, 0.27f, nullptr, &dockMain);
+  ImGuiID dockBottom = ImGui::DockBuilderSplitNode(dockMain, ImGuiDir_Down, 0.31f, nullptr, &dockMain);
+  ImGuiID dockLeft = ImGui::DockBuilderSplitNode(dockMain, ImGuiDir_Left, 0.24f, nullptr, &dockMain);
   ImGuiID dockLeftBottom = ImGui::DockBuilderSplitNode(dockLeft, ImGuiDir_Down, 0.48f, nullptr, &dockLeft);
-  ImGuiID dockRight = ImGui::DockBuilderSplitNode(dockMain, ImGuiDir_Right, 0.28f, nullptr, &dockMain);
-  ImGuiID dockBottom = ImGui::DockBuilderSplitNode(dockMain, ImGuiDir_Down, 0.26f, nullptr, &dockMain);
 
   ImGui::DockBuilderDockWindow("Hierarchy", dockLeft);
   ImGui::DockBuilderDockWindow("Assets", dockLeftBottom);
@@ -514,8 +534,9 @@ void EditorApp::tickFrame() {
 
   const ImGuiID dockId = ImGui::DockSpaceOverViewport(
       0, ImGui::GetMainViewport(), ImGuiDockNodeFlags_PassthruCentralNode);
-  if (!dockLayoutBuilt_) {
-    setupDefaultDockLayout(dockId);
+  if (!dockLayoutBuilt_ || requestResetDockLayout_) {
+    setupDefaultDockLayout(dockId, requestResetDockLayout_);
+    requestResetDockLayout_ = false;
   }
 
   drawMenuBar();
@@ -746,8 +767,11 @@ bool EditorApp::hasHierarchyClipboard(bool forceRefresh) const {
 
 void EditorApp::actionUndo() {
   if (const auto* snap = undoStack_.undo()) {
+    const bool assetsChanged = !iota::model::localAssetsEqual(project_.localAssets, snap->localAssets);
     project_ = *snap;
-    renderer_.invalidateLocalAssets();
+    if (assetsChanged) {
+      renderer_.invalidateLocalAssets();
+    }
     clampSelectionToProject();
     projectDirty_ = true;
     updateWindowTitle();
@@ -757,8 +781,11 @@ void EditorApp::actionUndo() {
 
 void EditorApp::actionRedo() {
   if (const auto* snap = undoStack_.redo()) {
+    const bool assetsChanged = !iota::model::localAssetsEqual(project_.localAssets, snap->localAssets);
     project_ = *snap;
-    renderer_.invalidateLocalAssets();
+    if (assetsChanged) {
+      renderer_.invalidateLocalAssets();
+    }
     clampSelectionToProject();
     projectDirty_ = true;
     updateWindowTitle();
@@ -958,6 +985,7 @@ void EditorApp::drawMenuBar() {
     if (ImGui::MenuItem("New Starter Project")) {
       project_ = iota::model::createStarterProject();
       currentProjectPath_.clear();
+      renderer_.setProjectBasePath({});
       projectDirty_ = false;
       applyProjectMetadata(project_.metadata);
       setSingleSelection(0, 4);
@@ -1207,6 +1235,10 @@ void EditorApp::drawMenuBar() {
     ImGui::MenuItem("Sound Keys Panel", nullptr, &showSoundKeysPanel_);
     ImGui::MenuItem("Shader Editor", nullptr, &showShaderEditorPanel_);
     ImGui::MenuItem("Documentation Panel\tF1", nullptr, &showDocsPanel_);
+    ImGui::Separator();
+    if (ImGui::MenuItem("Reset Dock Layout")) {
+      requestResetDockLayout_ = true;
+    }
     ImGui::EndMenu();
   }
 
@@ -1459,12 +1491,20 @@ void EditorApp::drawInspectorPanel() {
   }
   ImGui::Separator();
 
+  const double compStartSec =
+      std::max(0.0, static_cast<double>(comp.props.getFloat("startOffsetSec", 0.0f)));
+  const double compLocalTimeSec = audio_.currentTimeSeconds() - compStartSec;
+
   InspectorActions actions;
   actions.showHiddenProperties = showHiddenProps_;
   actions.showRawPropertyKeys = showRawPropertyKeys_;
   actions.preciseNumericInputs = preciseNumericInputs_;
   actions.propertyFilter = inspectorFilterBuf_;
   actions.availableLocalAssets = &project_.localAssets;
+  actions.desktopTracks = &project_.desktopTracks;
+  actions.ownerCompIdx = selectedCompIdx_;
+  actions.ownerElemIdx = selectedElemIdx_;
+  actions.currentLocalTimeSec = (selectedElemIdx_ >= 0) ? compLocalTimeSec : audio_.currentTimeSeconds();
 
   if (selectedElemIdx_ >= 0 && selectedElemIdx_ < static_cast<int>(comp.elements.size())) {
     auto& el = comp.elements[static_cast<size_t>(selectedElemIdx_)];
@@ -2253,35 +2293,139 @@ void EditorApp::drawInspectorPanel() {
       });
     }
 
+    if (el.type == iota::model::ElementType::CustomShader) {
+      auto resolveShaderSrc = [&](const std::string& rawSrc) -> std::string {
+        std::string_view sv = rawSrc;
+        while (!sv.empty() && std::isspace(static_cast<unsigned char>(sv.front()))) sv.remove_prefix(1);
+        while (!sv.empty() && std::isspace(static_cast<unsigned char>(sv.back()))) sv.remove_suffix(1);
+        if (sv.rfind("local:", 0) == 0) {
+          const auto it = project_.localAssets.find(std::string(sv.substr(6)));
+          if (it != project_.localAssets.end()) {
+            return std::string(reinterpret_cast<const char*>(it->second.data()), it->second.size());
+          }
+          return {};
+        }
+        return std::string(sv);
+      };
+      auto mergedParams =
+          iota::engine::parseShaderParamAnnotations(resolveShaderSrc(el.props.getString("shaderFragment")));
+      for (auto& vp : iota::engine::parseShaderParamAnnotations(resolveShaderSrc(el.props.getString("shaderVertex")))) {
+        bool dup = false;
+        for (const auto& fp : mergedParams) {
+          if (fp.name == vp.name) {
+            dup = true;
+            break;
+          }
+        }
+        if (!dup) mergedParams.push_back(std::move(vp));
+      }
+      if (!mergedParams.empty()) {
+        iota::engine::syncShaderParamsToElementProps(el, mergedParams);
+      }
+    }
+
+    if (el.type == iota::model::ElementType::Video) {
+      ImGui::Spacing();
+      ImGui::TextUnformatted("Video Media");
+      const std::string curVideoPath = el.props.getString("videoPath");
+      const bool isLocalVideo = (curVideoPath.rfind("local:", 0) == 0);
+      const auto resolvedDisk =
+          (!curVideoPath.empty() && !isLocalVideo)
+              ? iota::core::resolvePortableMediaPath(curVideoPath, currentProjectPath_)
+              : std::nullopt;
+      const auto vStatus = renderer_.queryVideoLayerStatus(el.runtimeId());
+
+      if (ImGui::Button("Browse / Relink Video...")) {
+        if (window_) {
+          static constexpr platform::FileDialogFilter kVideoFilters[] = {
+              {"Videos (*.mp4;*.m4v;*.mov;*.webm;*.mkv;*.avi)", "mp4;m4v;mov;webm;mkv;avi"},
+              {"All Files (*.*)", "*"},
+          };
+          const int compIdx = selectedCompIdx_;
+          const int elemIdx = selectedElemIdx_;
+          platform::requestOpenFile(
+              window_,
+              "Select Video File",
+              kVideoFilters,
+              [this, compIdx, elemIdx](std::filesystem::path chosen) {
+                if (compIdx < 0 || compIdx >= static_cast<int>(project_.compositions.size())) return;
+                auto& elems = project_.compositions[static_cast<size_t>(compIdx)].elements;
+                if (elemIdx < 0 || elemIdx >= static_cast<int>(elems.size())) return;
+                const std::string chosenUtf8 = iota::core::pathToUtf8(chosen);
+                const std::string stored = currentProjectPath_.empty()
+                                               ? chosenUtf8
+                                               : iota::core::makePortableMediaPath(chosenUtf8, currentProjectPath_);
+                elems[static_cast<size_t>(elemIdx)].props.setString("videoPath", stored, "asset", "1_video");
+                renderer_.invalidateLocalAssets();
+                pushUndoState("Set Video Source");
+                statusBanner_ = "Linked video " + iota::core::pathFilenameUtf8(chosen);
+              });
+        }
+      }
+
+      std::error_code szEc;
+      const uintmax_t diskSize =
+          resolvedDisk ? std::filesystem::file_size(*resolvedDisk, szEc) : 0u;
+      const bool canEmbed =
+          resolvedDisk.has_value() && !szEc && diskSize > 0u && diskSize <= (12ull * 1024ull * 1024ull);
+      ImGui::SameLine();
+      ImGui::BeginDisabled(!canEmbed);
+      if (ImGui::Button("Embed Clip (<=12MB)")) {
+        auto bytes = readAllBytes(*resolvedDisk);
+        if (!bytes.empty()) {
+          const std::string fname = iota::core::pathFilenameUtf8(*resolvedDisk);
+          project_.localAssets[fname] = std::move(bytes);
+          el.props.setString("videoPath", "local:" + fname, "asset", "1_video");
+          renderer_.invalidateLocalAssets();
+          pushUndoState("Embed Video Clip");
+          statusBanner_ = "Embedded video local:" + fname;
+        }
+      }
+      ImGui::EndDisabled();
+      if (!canEmbed && resolvedDisk.has_value() && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+        ImGui::SetTooltip("External clips <= 12 MB can be embedded directly inside .iota project archives.");
+      }
+
+      const bool canUseAudio = resolvedDisk.has_value() && (!vStatus || vStatus->hasAudio);
+      ImGui::BeginDisabled(!canUseAudio);
+      if (ImGui::Button("Use Video Audio as Main Track")) {
+        std::string audioErr;
+        if (audio_.loadFile(*resolvedDisk, &audioErr)) {
+          const std::string diskUtf8 = iota::core::pathToUtf8(*resolvedDisk);
+          project_.metadata.audioPath = currentProjectPath_.empty()
+                                            ? diskUtf8
+                                            : iota::core::makePortableMediaPath(diskUtf8, currentProjectPath_);
+          playAccumTimeSec_ = 0.0;
+          audio_.pause();
+          renderer_.resetSimulation();
+          pushUndoState("Use Video Audio Track");
+          statusBanner_ = "Loaded audio from " + iota::core::pathFilenameUtf8(*resolvedDisk);
+        } else {
+          statusBanner_ = audioErr.empty() ? "No usable audio stream in video" : audioErr;
+        }
+      }
+      ImGui::EndDisabled();
+
+      if (curVideoPath.empty()) {
+        ImGui::TextDisabled("Source: (none)");
+      } else if (vStatus && vStatus->offline) {
+        ImGui::TextColored(ImVec4(1.0f, 0.35f, 0.35f, 1.0f),
+                           "MEDIA OFFLINE: %s",
+                           vStatus->error.c_str());
+      } else if (vStatus && vStatus->open) {
+        ImGui::TextDisabled("%dx%d @ %.2f fps  |  %.2fs  |  %s%s",
+                            vStatus->width,
+                            vStatus->height,
+                            vStatus->fps,
+                            vStatus->durationSec,
+                            vStatus->codecName.c_str(),
+                            vStatus->hasAlpha ? " [Alpha]" : "");
+      }
+    }
+
     ImGui::Separator();
 
     renderPropertyBagInspector(el.props, el.type, actions);
-
-    if (!actions.addKeyframeProperty.empty()) {
-      const double tSec = audio_.currentTimeSeconds();
-      bool found = false;
-      for (auto& track : project_.desktopTracks) {
-        if (track.compositionIndex == selectedCompIdx_ &&
-            track.elementIndex == selectedElemIdx_ &&
-            track.propertyPath == actions.addKeyframeProperty) {
-          track.keyframes.push_back({tSec, actions.addKeyframeValue});
-          std::sort(track.keyframes.begin(), track.keyframes.end(),
-                    [](const auto& a, const auto& b) { return a.timeSec < b.timeSec; });
-          found = true;
-          break;
-        }
-      }
-      if (!found) {
-        iota::model::KeyframeTrack tr;
-        tr.compositionIndex = selectedCompIdx_;
-        tr.elementIndex = selectedElemIdx_;
-        tr.propertyPath = actions.addKeyframeProperty;
-        tr.keyframes.push_back({tSec, actions.addKeyframeValue});
-        project_.desktopTracks.push_back(std::move(tr));
-      }
-      pushUndoState("Add Keyframe");
-      statusBanner_ = "Keyframed " + actions.addKeyframeProperty;
-    }
 
     if (actions.requestLocalAssetImport && !actions.assetTargetPropName.empty() && window_) {
       static constexpr platform::FileDialogFilter kFilters[] = {
@@ -2520,6 +2664,26 @@ void EditorApp::drawInspectorPanel() {
     renderPropertyBagInspector(comp.props, iota::model::ElementType::Composition, actions);
   }
 
+  if (!actions.addKeyframeProperty.empty()) {
+    const double tSec = actions.currentLocalTimeSec;
+    if (actions.removeKeyframeAtPlayhead) {
+      if (iota::model::removeKeyframeAtTime(
+              project_.desktopTracks, selectedCompIdx_, selectedElemIdx_, actions.addKeyframeProperty, tSec, 0.02)) {
+        pushUndoState("Remove Keyframe");
+        statusBanner_ = "Removed keyframe on " + actions.addKeyframeProperty;
+      }
+    } else {
+      iota::model::Keyframe kf;
+      kf.timeSec = std::max(0.0, tSec);
+      kf.value = actions.addKeyframeValue;
+      iota::model::upsertKeyframe(
+          project_.desktopTracks, selectedCompIdx_, selectedElemIdx_, actions.addKeyframeProperty,
+          actions.addKeyframeType, kf);
+      pushUndoState("Add Keyframe");
+      statusBanner_ = "Keyframed " + actions.addKeyframeProperty;
+    }
+  }
+
   if (actions.undoSnapshotNeeded) {
     pushUndoState(actions.editLabel.empty() ? "Modify Property" : actions.editLabel);
   }
@@ -2528,84 +2692,46 @@ void EditorApp::drawInspectorPanel() {
 }
 
 void EditorApp::drawAudioTimelinePanel() {
-  ImGui::Begin("Audio & Timeline");
+  TimelineActions tlActions;
+  renderTimelinePanel(project_, audio_, frameStats_, visOffsetMs_, hierarchyState_, timelineState_, tlActions);
 
-  if (ImGui::Button("Open Audio...")) {
+  if (tlActions.requestOpenAudio) {
     actionOpenAudio();
   }
-  ImGui::SameLine();
-  if (audio_.isPlaying()) {
-    if (ImGui::Button("Pause")) audio_.pause();
-  } else {
-    if (ImGui::Button("Play")) audio_.play();
+  if (tlActions.requestPlayPause) {
+    if (audio_.isPlaying()) {
+      audio_.pause();
+    } else {
+      audio_.play();
+    }
   }
-  ImGui::SameLine();
-  if (ImGui::Button("Stop")) {
+  if (tlActions.requestStop) {
     audio_.stop();
     playAccumTimeSec_ = 0.0;
     renderer_.resetSimulation();
   }
 #ifdef IOTA_ENABLE_VIDEO_EXPORT
-  ImGui::SameLine();
-  if (ImGui::Button("Export MP4...")) {
+  if (tlActions.requestExport) {
     openExportModal_ = true;
   }
 #endif
-
-  float pos = static_cast<float>(audio_.currentTimeSeconds());
-  const float dur = static_cast<float>(std::max(0.1, audio_.durationSeconds()));
-  ImGui::SameLine();
-  ImGui::SetNextItemWidth(260.0f);
-  if (ImGui::SliderFloat("##seek", &pos, 0.0f, dur, "%.2f s")) {
-    audio_.seekSeconds(pos);
-  }
-  ImGui::SameLine();
-  ImGui::Text(" / %.2f s  |  %s", dur, audio_.currentTitle().c_str());
-
-  float vol = audio_.volume();
-  ImGui::SetNextItemWidth(140.0f);
-  if (ImGui::SliderFloat("Volume", &vol, 0.0f, 1.2f, "%.2f")) {
-    audio_.setVolume(vol);
-  }
-  ImGui::SameLine();
-  ImGui::SetNextItemWidth(140.0f);
-  ImGui::SliderFloat("Vis Offset (ms)", &visOffsetMs_, -250.0f, 250.0f, "%.0f ms");
-  ImGui::SameLine();
-  ImGui::ProgressBar(std::clamp(frameStats_.beat, 0.0f, 1.0f), ImVec2(140.0f, 0.0f), "Beat");
-
-  if (!frameStats_.lastBars.empty()) {
-    const float peakVal = *std::max_element(frameStats_.lastBars.begin(), frameStats_.lastBars.end());
-    const float histMax = std::max(50.0f, peakVal * 1.15f);
-    ImGui::PlotHistogram("##spectrum",
-                         frameStats_.lastBars.data(),
-                         static_cast<int>(frameStats_.lastBars.size()),
-                         0,
-                         "Real-time Audio Analyzer",
-                         0.0f,
-                         histMax,
-                         ImVec2(-FLT_MIN, 75.0f));
-  }
-
-  if (!project_.desktopTracks.empty()) {
-    ImGui::Separator();
-    ImGui::Text("Keyframe Tracks (%zu):", project_.desktopTracks.size());
-    int delTrack = -1;
-    for (int i = 0; i < static_cast<int>(project_.desktopTracks.size()); ++i) {
-      const auto& tr = project_.desktopTracks[static_cast<size_t>(i)];
-      ImGui::Text("  Comp[%d].Elem[%d].%s (%zu keys)",
-                  tr.compositionIndex, tr.elementIndex, tr.propertyPath.c_str(), tr.keyframes.size());
-      ImGui::SameLine();
-      ImGui::PushID(i);
-      if (ImGui::SmallButton("Remove")) delTrack = i;
-      ImGui::PopID();
-    }
-    if (delTrack >= 0) {
-      project_.desktopTracks.erase(project_.desktopTracks.begin() + delTrack);
-      pushUndoState("Remove Keyframe Track");
+  if (tlActions.requestSeek) {
+    const double prevSec = audio_.currentTimeSeconds();
+    audio_.seekSeconds(tlActions.seekTargetSec);
+    playAccumTimeSec_ = tlActions.seekTargetSec;
+    if (tlActions.seekCommitResetSim || std::abs(tlActions.seekTargetSec - prevSec) > 0.08) {
+      renderer_.resetSimulation();
     }
   }
-
-  ImGui::End();
+  if (tlActions.selectionChanged) {
+    syncSelectionFromHierarchy();
+  }
+  if (tlActions.undoSnapshotNeeded) {
+    pushUndoState(tlActions.editLabel.empty() ? "Timeline Edit" : tlActions.editLabel);
+  }
+  if (!tlActions.statusMessage.empty()) {
+    statusBanner_ = tlActions.statusMessage;
+  }
 }
 
 void EditorApp::drawSoundKeysPanel() {
@@ -2944,6 +3070,32 @@ void EditorApp::drawAssetBrowserPanel() {
             renderer_.invalidateLocalAssets();
             pushUndoState(imported == 1 ? "Import Image Asset" : "Import Image Assets");
             statusBanner_ = "Imported " + std::to_string(imported) + " asset(s)";
+          }
+        });
+  }
+  if (actions.requestImportVideos && window_) {
+    static constexpr platform::FileDialogFilter kFilters[] = {
+        {"Videos (*.mp4;*.m4v;*.mov;*.webm;*.mkv;*.avi)", "mp4;m4v;mov;webm;mkv;avi"},
+        {"All Files (*.*)", "*"},
+    };
+    platform::requestOpenFiles(window_, "Import Video Clips into Project (Recommended <= 12 MB)", kFilters,
+        [this](std::vector<std::filesystem::path> chosen) {
+          int imported = 0;
+          for (const auto& path : chosen) {
+            auto bytes = readAllBytes(path);
+            if (!bytes.empty()) {
+              const std::string fname = iota::core::pathFilenameUtf8(path);
+              project_.localAssets[fname] = std::move(bytes);
+              assetBrowserState_.selectedKind = BrowserItemKind::LocalImage;
+              assetBrowserState_.selectedLabel = fname;
+              assetBrowserState_.selectedUri = "local:" + fname;
+              ++imported;
+            }
+          }
+          if (imported > 0) {
+            renderer_.invalidateLocalAssets();
+            pushUndoState(imported == 1 ? "Import Video Clip" : "Import Video Clips");
+            statusBanner_ = "Imported " + std::to_string(imported) + " video clip(s)";
           }
         });
   }
@@ -3334,6 +3486,7 @@ void EditorApp::applyCreatedTemplateProject(iota::model::Project proj, bool prom
 #endif
   project_ = std::move(proj);
   currentProjectPath_.clear();
+  renderer_.setProjectBasePath({});
   projectDirty_ = false;
   applyProjectMetadata(project_.metadata);
   setSingleSelection(0, project_.compositions.empty() || project_.compositions[0].elements.empty() ? -1 : 0);
@@ -3546,6 +3699,7 @@ bool EditorApp::loadProjectFromPath(const std::filesystem::path& path) {
     project_.metadata.name = iota::core::pathStemUtf8(path);
   }
   currentProjectPath_ = path;
+  renderer_.setProjectBasePath(currentProjectPath_);
   projectDirty_ = false;
   applyProjectMetadata(project_.metadata);
   setSingleSelection(0, project_.compositions.empty() || project_.compositions[0].elements.empty() ? -1 : 0);
@@ -3589,6 +3743,7 @@ bool EditorApp::saveCurrentProject() {
     project_.metadata.audioPath =
         iota::preset_io::makePortableAudioPath(project_.metadata.audioPath, currentProjectPath_);
   }
+  convertExternalVideoPathsToPortable(project_, currentProjectPath_);
 
   std::string err;
   if (!iota::preset_io::saveProjectAutoFormat(project_, currentProjectPath_, &err)) {
@@ -3645,6 +3800,7 @@ bool EditorApp::saveProjectAsDialog(const char* preferredExt) {
     project_.metadata.audioPath =
         iota::preset_io::makePortableAudioPath(project_.metadata.audioPath, *chosen);
   }
+  convertExternalVideoPathsToPortable(project_, *chosen);
   if (project_.metadata.name.empty() || project_.metadata.name == "Untitled Project") {
     project_.metadata.name = iota::core::pathStemUtf8(*chosen);
   }
@@ -3655,6 +3811,7 @@ bool EditorApp::saveProjectAsDialog(const char* preferredExt) {
     return false;
   }
   currentProjectPath_ = *chosen;
+  renderer_.setProjectBasePath(currentProjectPath_);
   projectDirty_ = false;
   recordProjectInLibrary(*chosen);
   platform::syncPersistentStorage();
@@ -3836,6 +3993,7 @@ class EditorLiveStudioTarget final : public iota::mcp::IStudioBridgeTarget {
     app_.project_ = std::move(*loaded);
     app_.mcpOriginalProjectPath_ = std::move(origPath);
     app_.currentProjectPath_ = nextPath;
+    app_.renderer_.setProjectBasePath(nextPath);
     app_.projectDirty_ = false;
     app_.applyProjectMetadata(app_.project_.metadata);
     app_.setSingleSelection(
@@ -3865,6 +4023,7 @@ class EditorLiveStudioTarget final : public iota::mcp::IStudioBridgeTarget {
                         const std::string& undoLabel) override {
     app_.project_ = std::move(project);
     app_.currentProjectPath_.clear();
+    app_.renderer_.setProjectBasePath({});
     app_.mcpOriginalProjectPath_.clear();
     app_.projectDirty_ = true;
     app_.applyProjectMetadata(app_.project_.metadata);
@@ -3906,6 +4065,7 @@ class EditorLiveStudioTarget final : public iota::mcp::IStudioBridgeTarget {
       return false;
     }
     app_.currentProjectPath_ = target;
+    app_.renderer_.setProjectBasePath(target);
     app_.projectDirty_ = false;
     app_.recordProjectInLibrary(target);
     app_.updateWindowTitle();
@@ -4101,6 +4261,7 @@ bool EditorApp::enableMcpLiveBridge() {
     }
     mcpOriginalProjectPath_ = currentProjectPath_;
     currentProjectPath_ = copyPath;
+    renderer_.setProjectBasePath(currentProjectPath_);
     projectDirty_ = false;
     recordProjectInLibrary(copyPath);
   }

@@ -26,6 +26,11 @@
 
 namespace iota::audio {
 
+struct WaveformBin {
+  float minVal = 0.0f;
+  float maxVal = 0.0f;
+};
+
 /// Thread-safe WASAPI/miniaudio playback device and PCM sample window extractor.
 class AudioEngine {
  public:
@@ -66,6 +71,13 @@ class AudioEngine {
                          int numSamples,
                          float visOffsetMs,
                          std::vector<float>& outMono) const;
+
+  /// Samples min/max waveform peaks over [startSec, endSec] into `numBins` buckets
+  /// using the precomputed 4-level mip pyramid.
+  void sampleWaveformPeaks(double startSec,
+                           double endSec,
+                           int numBins,
+                           std::vector<WaveformBin>& outBins) const;
 
  private:
   struct Impl;

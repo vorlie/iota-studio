@@ -219,6 +219,17 @@ void MVarEvaluator::reset() {
   states_.clear();
 }
 
+void MVarEvaluator::eraseElement(int elementId) {
+  const uint64_t prefix = static_cast<uint64_t>(static_cast<uint32_t>(elementId));
+  for (auto it = states_.begin(); it != states_.end();) {
+    if ((it->first >> 32) == prefix) {
+      it = states_.erase(it);
+    } else {
+      ++it;
+    }
+  }
+}
+
 iota::core::Vec2 MVarEvaluator::evaluateVec2(uint64_t propertyKey,
                                              const iota::model::MVariableFloat& var,
                                              const MVarEvalContext& ctx) {
@@ -232,13 +243,13 @@ float MVarEvaluator::evaluateScalar(uint64_t propertyKey,
 }
 
 uint64_t MVarEvaluator::makeKey(int elementId, std::string_view propName) noexcept {
-  // FNV-1a 64-bit hash combined with elementId
-  uint64_t h = 14695981039346656037ull ^ static_cast<uint64_t>(static_cast<uint32_t>(elementId));
+  // Pack elementId in upper 32 bits for fast per-element state cleanup, 32-bit FNV-1a prop hash in lower 32 bits
+  uint32_t h = 2166136261u;
   for (unsigned char c : propName) {
-    h ^= static_cast<uint64_t>(c);
-    h *= 1099511628211ull;
+    h ^= static_cast<uint32_t>(c);
+    h *= 16777619u;
   }
-  return h;
+  return (static_cast<uint64_t>(static_cast<uint32_t>(elementId)) << 32) | static_cast<uint64_t>(h);
 }
 
 }  // namespace iota::dsp

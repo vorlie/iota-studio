@@ -30,6 +30,11 @@ int nextElementId() {
 constexpr const char* kBlendChoices = "_child Alpha PreMulAlpha Screen Add AddAlpha";
 constexpr const char* kBlendChoicesWithOpaque = "_child Opaque Alpha PreMulAlpha Screen Add AddAlpha";
 constexpr const char* kAnchorChoices = "sel unset start center end";
+constexpr const char* kMaskImageChoices =
+    "img internalres:transparent internalres:white internalres:black internalres:particle_circle_blur4 internalres:particle_blur01 internalres:particle_blur_inv internalres:vignette80";
+constexpr const char* kMaskModeChoices =
+    "sel Transparency InvertedTransparency Luma InvertedLuma InvertedLumaAlpha TransparencyAndBlacks TransparencyAndWhites";
+constexpr const char* kMaskSpaceChoices = "sel LocalUV CanvasSpace";
 constexpr const char* kPosMeasureChoices =
     "_child Nothing BeatCamShakeMore BeatCamShakeLess BeatRandomShake ConstantShakeMore ConstantShake TrackPosition SoundKeys1 SoundKeys2 SoundKeys3 SoundKeysShake1 SoundKeysShake2 SoundKeysShake3";
 constexpr const char* kAllMeasureChoices =
@@ -128,6 +133,8 @@ ElementType elementTypeFromString(std::string_view name) noexcept {
   if (name == "SoundKeys") return ElementType::SoundKeys;
   if (name == "ShakeEffect") return ElementType::ShakeEffect;
   if (name == "TwitchEffect") return ElementType::TwitchEffect;
+  if (name == "Video") return ElementType::Video;
+  if (name == "Shape") return ElementType::Shape;
   return ElementType::Unknown;
 }
 
@@ -150,6 +157,8 @@ std::string_view elementTypeToString(ElementType type) noexcept {
     case ElementType::SoundKeys: return "SoundKeys";
     case ElementType::ShakeEffect: return "ShakeEffect";
     case ElementType::TwitchEffect: return "TwitchEffect";
+    case ElementType::Video: return "Video";
+    case ElementType::Shape: return "Shape";
     default: return "None";
   }
 }
@@ -159,6 +168,8 @@ const std::vector<ElementType>& addableElementTypes() noexcept {
       ElementType::AudioProvider,
       ElementType::SoundKeys,
       ElementType::Image,
+      ElementType::Video,
+      ElementType::Shape,
       ElementType::Bars,
       ElementType::Particles,
       ElementType::Text,
@@ -191,6 +202,10 @@ void addBaseElementProperties(PropertyBag& props, int id, iota::core::BlendMode 
   setLegacyChildMVar(props, "measureScale", "Nothing", 0.5f, 0.5f, kAllMeasureChoices, "0_general");
   props.setFloat("rotation", 0.0f, 0.0f, 300.0f, "0_general");
   setLegacyChildMVar(props, "measureRot", "Nothing", 0.5f, 0.5f, kAllMeasureChoices, "0_general");
+  props.setFloat("inPointSec", 0.0f, 0.0f, 3600.0f, "9_timeline");
+  props.setFloat("outPointSec", -1.0f, -1.0f, 3600.0f, "9_timeline");
+  props.setFloat("fadeInSec", 0.0f, 0.0f, 30.0f, "9_timeline");
+  props.setFloat("fadeOutSec", 0.0f, 0.0f, 30.0f, "9_timeline");
 }
 
 void seedVariantChildren(PropertyEntry& entry, std::string_view propKey, std::string_view variant) {
@@ -239,6 +254,27 @@ void seedVariantChildren(PropertyEntry& entry, std::string_view propKey, std::st
     ensureChildValue(entry, "useRandomVectorInstead", int64_t{0}, "b", "misc");
     ensureChildValue(entry, "vectorAngle", 270.0, "f 0.0 360.0", "misc");
     ensureChildValue(entry, "vectorAngleZ", 0.0, "f -1.0 1.0", "misc");
+    return;
+  }
+
+  if (eqCI(propKey, "shapeType")) {
+    if (eqCI(variant, "Rectangle")) {
+      ensureChildValue(entry, "cornerRadius", 0.12, "f 0.0 0.5", "misc");
+    } else if (eqCI(variant, "Ring")) {
+      ensureChildValue(entry, "innerRadius", 0.60, "f 0.0 0.98", "misc");
+      ensureChildValue(entry, "startAngle", 0.0, "f -360.0 360.0", "misc");
+      ensureChildValue(entry, "sweepAngle", 360.0, "f 0.0 360.0", "misc");
+    } else if (eqCI(variant, "Polygon")) {
+      ensureChildValue(entry, "sides", int64_t{6}, "i 3 24", "misc");
+      ensureChildValue(entry, "cornerRadius", 0.0, "f 0.0 0.5", "misc");
+    } else if (eqCI(variant, "Star")) {
+      ensureChildValue(entry, "points", int64_t{5}, "i 3 24", "misc");
+      ensureChildValue(entry, "innerRadius", 0.45, "f 0.05 0.95", "misc");
+      ensureChildValue(entry, "cornerRadius", 0.0, "f 0.0 0.5", "misc");
+    } else if (eqCI(variant, "Line")) {
+      ensureChildValue(entry, "lineAngle", 0.0, "f -180.0 180.0", "misc");
+      ensureChildValue(entry, "lineLength", 1.0, "f 0.0 1.0", "misc");
+    }
     return;
   }
 }
@@ -319,12 +355,9 @@ Element createDefaultElement(ElementType type) {
       el.props.setInt("blurDivider", 5, 0, 10, "blur");
       el.props.setInt("blurRadius", 7, 1, 25, "blur");
       el.props.setString("Shape", "None", "_child None Circle SidedPolygon", "1_image");
-      el.props.setString("MaskImage", "",
-                         "img internalres:transparent internalres:white internalres:black internalres:particle_circle_blur4 internalres:particle_blur01 internalres:particle_blur_inv internalres:vignette80 composition:0",
-                         "1_image");
-      el.props.setString("maskMode", "Transparency",
-                         "sel Transparency TransparencyAndBlacks TransparencyAndWhites InvertedTransparency",
-                         "1_image");
+      el.props.setString("MaskImage", "", kMaskImageChoices, "1_image");
+      el.props.setString("maskMode", "Transparency", kMaskModeChoices, "1_image");
+      el.props.setString("maskSpace", "LocalUV", kMaskSpaceChoices, "1_image");
       break;
     }
 
@@ -362,6 +395,9 @@ Element createDefaultElement(ElementType type) {
                         {0, 210, 255, 230}, {255, 80, 200, 230}, 1.0f, 0.65f, true);
       addDefaultSegment(el.props.getOrAdd("Segment2"), "None",
                         {255, 255, 255, 255}, {255, 255, 255, 255}, 1.0f, 0.5f, false);
+      el.props.setString("MaskImage", "", kMaskImageChoices, "3_mask");
+      el.props.setString("maskMode", "Transparency", kMaskModeChoices, "3_mask");
+      el.props.setString("maskSpace", "LocalUV", kMaskSpaceChoices, "3_mask");
       break;
     }
 
@@ -510,6 +546,9 @@ Element createDefaultElement(ElementType type) {
       el.props.setColorArgb("outlineColor", {0, 0, 0, 255}, "crgba", "2_typography");
       el.props.setVec2("shadowOffset", {0.0f, 0.0f}, -40.0f, 40.0f, "2_typography");
       el.props.setColorArgb("shadowColor", {0, 0, 0, 180}, "crgba", "2_typography");
+      el.props.setString("MaskImage", "", kMaskImageChoices, "3_mask");
+      el.props.setString("maskMode", "Transparency", kMaskModeChoices, "3_mask");
+      el.props.setString("maskSpace", "LocalUV", kMaskSpaceChoices, "3_mask");
       break;
     }
 
@@ -518,7 +557,9 @@ Element createDefaultElement(ElementType type) {
       el.props.setString("blendModeContent", "Add", kBlendChoices, "1_appearance");
       el.props.setColorArgb("color", {0, 0, 0, 255}, "crgba", "1_appearance");
       el.props.setInt("sourceCompositionIndex", 1, 0, 5, "1_appearance");
-      el.props.setString("MaskImage", "internalres:white", "img internalres:white internalres:vignette80 composition:0", "1_appearance");
+      el.props.setString("MaskImage", "internalres:white", kMaskImageChoices, "1_appearance");
+      el.props.setString("maskMode", "Transparency", kMaskModeChoices, "1_appearance");
+      el.props.setString("maskSpace", "LocalUV", kMaskSpaceChoices, "1_appearance");
       el.props.setString("blurType", "DualKawase", "sel DualKawase Gaussian Radial Directional", "2_blur");
       el.props.setFloat("blurRadius", 1.5f, 0.0f, 6.0f, "2_blur");
       el.props.setFloat("blurMultiplier", 4.0f, 1.0f, 6.0f, "2_blur");
@@ -733,6 +774,66 @@ Element createDefaultElement(ElementType type) {
       el.props.setString("TargetImage", "composition:1", "img composition:0", "1_appearance");
       el.props.setString("shaderVertex", "", "etxt", "shader");
       el.props.setString("shaderFragment", "", "etxt", "shader");
+      el.props.setString("MaskImage", "", kMaskImageChoices, "3_mask");
+      el.props.setString("maskMode", "Transparency", kMaskModeChoices, "3_mask");
+      el.props.setString("maskSpace", "LocalUV", kMaskSpaceChoices, "3_mask");
+      break;
+    }
+
+    case ElementType::Video: {
+      addBaseElementProperties(el.props, id, iota::core::BlendMode::Alpha);
+      el.props.setString("videoPath", "", "asset", "1_video");
+      el.props.setString("loopMode", "Loop", "sel Loop Clamp Hide PingPong", "1_video");
+      el.props.setFloat("playbackRate", 1.0f, 0.05f, 8.0f, "1_video");
+      el.props.setFloat("clipStartSec", 0.0f, 0.0f, 36000.0f, "1_video");
+      el.props.setFloat("clipEndSec", -1.0f, -1.0f, 36000.0f, "1_video");
+      el.props.setBool("freezeFrame", false, "1_video", "b");
+      el.props.setBool("keepAspectRatio", true, "2_appearance", "b");
+      el.props.setBool("keepAspectRatioAndCropToFit", false, "2_appearance", "b");
+      el.props.setColorHsla("Color", {0.0f, 0.0f, 1.0f, 1.0f}, "2_appearance");
+      el.props.setMVar("saturation", MVariableFloat::constant(1.0f), "mvarf 0.0 2.0", "2_appearance");
+      el.props.setMVar("measureHdrIntensity", MVariableFloat{{{"Nothing", 1.0f, 0.0f}}}, "mvarf 0.0 8.0", "2_appearance");
+      el.props.setString("MaskImage", "", kMaskImageChoices, "3_mask");
+      el.props.setString("maskMode", "Transparency", kMaskModeChoices, "3_mask");
+      el.props.setString("maskSpace", "LocalUV", kMaskSpaceChoices, "3_mask");
+      break;
+    }
+
+    case ElementType::Shape: {
+      addBaseElementProperties(el.props, id, iota::core::BlendMode::Alpha);
+      el.props.setVec2("scale", {0.45f, 0.45f}, 0.0f, 4.0f, "0_general");
+      auto& st = el.props.getOrAdd("shapeType");
+      st.typeTag = "_child Rectangle Ellipse Ring Polygon Star Line";
+      st.groupTag = "1_shape";
+      st.value = std::string("Rectangle");
+      seedVariantChildren(st, "shapeType", "Rectangle");
+      el.props.setBool("keepAspectRatio", true, "1_shape", "b");
+      el.props.setFloat("featherPx", 0.0f, 0.0f, 80.0f, "1_shape");
+
+      el.props.setBool("fillEnabled", true, "2_fill", "b");
+      el.props.setString("fillType", "Solid", "sel Solid LinearGradient RadialGradient", "2_fill");
+      el.props.setColorArgb("fillColor", {255, 255, 255, 255}, "crgba", "2_fill");
+      el.props.setColorArgb("fillColorTo", {80, 175, 255, 255}, "crgba", "2_fill");
+      el.props.setFloat("gradientAngle", 0.0f, -360.0f, 360.0f, "2_fill");
+      el.props.setFloat("fillOpacity", 1.0f, 0.0f, 1.0f, "2_fill");
+      el.props.setMVar("measureHdrIntensity", MVariableFloat{{{"Nothing", 1.0f, 0.0f}}}, "mvarf 0.0 8.0", "2_fill");
+
+      el.props.setBool("strokeEnabled", true, "3_stroke", "b");
+      el.props.setColorArgb("strokeColor", {255, 255, 255, 255}, "crgba", "3_stroke");
+      el.props.setFloat("strokeWidth", 4.0f, 0.0f, 120.0f, "3_stroke");
+      el.props.setFloat("strokeOpacity", 1.0f, 0.0f, 1.0f, "3_stroke");
+      el.props.setString("strokeAlign", "Center", "sel Center Inside Outside", "3_stroke");
+      el.props.setString("strokeCap", "Round", "sel Butt Round", "3_stroke");
+      el.props.setFloat("trimStart", 0.0f, 0.0f, 1.0f, "3_stroke");
+      el.props.setFloat("trimEnd", 1.0f, 0.0f, 1.0f, "3_stroke");
+      el.props.setFloat("trimOffset", 0.0f, -10.0f, 10.0f, "3_stroke");
+      el.props.setFloat("dashCount", 0.0f, 0.0f, 64.0f, "3_stroke");
+      el.props.setFloat("dashDuty", 0.5f, 0.05f, 0.95f, "3_stroke");
+      el.props.setFloat("dashOffset", 0.0f, -10.0f, 10.0f, "3_stroke");
+
+      el.props.setString("MaskImage", "", kMaskImageChoices, "3_mask");
+      el.props.setString("maskMode", "Transparency", kMaskModeChoices, "3_mask");
+      el.props.setString("maskSpace", "LocalUV", kMaskSpaceChoices, "3_mask");
       break;
     }
 
@@ -789,6 +890,8 @@ Composition createDefaultComposition(int index) {
   comp.props.setFloat("outroFadeDuration", 0.0f, 0.0f, 10.0f, "2_introOutro");
   comp.props.setColorArgb("introFadeColor", {0, 0, 0, 223}, "crgba", "2_introOutro");
   comp.props.setBool("allowRecursion", false, "0_general");
+  comp.props.setFloat("startOffsetSec", 0.0f, 0.0f, 3600.0f, "9_timeline");
+  comp.props.setFloat("durationSec", 0.0f, 0.0f, 3600.0f, "9_timeline");
   if (index == 0) {
     comp.props.setBool("hdrPipeline", true, "3_hdrPost", "b");
     comp.props.setString("tonemapMode", "None", "sel None ACES AgX PBRNeutral Reinhard", "3_hdrPost");
@@ -985,6 +1088,15 @@ bool endsWithCI(std::string_view text, std::string_view suffix) noexcept {
   return true;
 }
 
+bool isVideoAssetUri(std::string_view uriOrPath) noexcept {
+  return endsWithCI(uriOrPath, ".mp4") ||
+         endsWithCI(uriOrPath, ".m4v") ||
+         endsWithCI(uriOrPath, ".mov") ||
+         endsWithCI(uriOrPath, ".webm") ||
+         endsWithCI(uriOrPath, ".mkv") ||
+         endsWithCI(uriOrPath, ".avi");
+}
+
 bool isVertexShaderAssetUri(std::string_view uri) noexcept {
   return endsWithCI(uri, ".vert") || endsWithCI(uri, ".vsh") || endsWithCI(uri, ".vs");
 }
@@ -1010,12 +1122,23 @@ bool assignAssetToElement(Element& el, std::string_view uri, bool asMask) {
       setUriPropertyPreservingMeta(el.props, "MaskImage", uri, "img internalres:white", "1_appearance");
       return true;
     }
+    if (el.type == ElementType::Video ||
+        el.type == ElementType::Shape ||
+        el.type == ElementType::Bars ||
+        el.type == ElementType::Text ||
+        el.type == ElementType::CustomShader) {
+      setUriPropertyPreservingMeta(el.props, "MaskImage", uri, kMaskImageChoices, "3_mask");
+      return true;
+    }
     return false;
   }
 
   switch (el.type) {
     case ElementType::Image:
       setUriPropertyPreservingMeta(el.props, "customImage", uri, "img internalres:placeholderart5", "1_image");
+      return true;
+    case ElementType::Video:
+      setUriPropertyPreservingMeta(el.props, "videoPath", uri, "asset", "1_video");
       return true;
     case ElementType::Particles:
       setUriPropertyPreservingMeta(el.props, "customImage", uri, "pimg internalres:particle_blur01", "appearance");

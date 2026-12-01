@@ -601,7 +601,7 @@ std::string defaultLayoutIniPath() {
   const std::filesystem::path dir("/persist");
   std::error_code ec;
   std::filesystem::create_directories(dir, ec);
-  return "/persist/iota_studio_layout.ini";
+  return "/persist/iota_studio_layout_v2.ini";
 }
 
 struct WaylandFramePacer::Impl {};

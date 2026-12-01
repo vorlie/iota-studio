@@ -62,6 +62,11 @@ uniform float mask_l_add;
 uniform float mask_l_mul;
 uniform float tex2_y_add;
 uniform float tex2_y_mul;
+uniform float u_maskSpaceCanvas;
+uniform vec2 u_canvasSize;
+uniform float u_maskIsFbo;
+uniform float u_maskInvertFinal;
+uniform float u_maskPremulRgb;
 uniform vec4 Color2;
 uniform float saturation;
 uniform float u_hdrGain;
@@ -76,13 +81,19 @@ void main() {
   c.rgb = Color2.rgb * c.a + c.rgb;
 
   vec2 maskUv = vec2(v_uv.x, tex2_y_add + v_uv.y * tex2_y_mul);
+  if (u_maskSpaceCanvas > 0.5) {
+    vec2 screenUv = gl_FragCoord.xy / max(u_canvasSize, vec2(1.0));
+    maskUv = (u_maskIsFbo > 0.5) ? screenUv : vec2(screenUv.x, 1.0 - screenUv.y);
+  }
   vec4 m = texture(u_texture2, maskUv);
   float mAlpha = clamp(maskadd + m.a * maskmul, 0.0, 1.0);
   float mLuma = dot(m.rgb, vec3(0.2125, 0.7154, 0.0721));
   float mLight = clamp(mask_l_add + mLuma * mask_l_mul, 0.0, 1.0);
-  float maskFactor = mAlpha * mLight;
+  float rawMask = mAlpha * mLight;
+  float maskFactor = mix(rawMask, 1.0 - rawMask, u_maskInvertFinal);
+  float rgbMask = mix(1.0, maskFactor, u_maskPremulRgb);
 
-  fragColor = vec4(c.rgb * maskFactor * u_hdrGain, clamp(c.a * maskFactor, 0.0, 1.0));
+  fragColor = vec4(c.rgb * rgbMask * u_hdrGain, clamp(c.a * maskFactor, 0.0, 1.0));
 }
 )glsl";
 
@@ -429,6 +440,7 @@ uniform int u_particleShape;  // 0=Sprite, 1=Sphere, 2=GlowSphere, 3=Star, 4=Bok
 uniform float u_feather;
 uniform float u_premulRgb;
 uniform float u_hdrGain;
+uniform float u_layerFade;
 uniform float u_glowSize;
 uniform float u_glowOpacity;
 uniform float u_glowFeather;
@@ -445,7 +457,7 @@ void main() {
     float softMask = (v_softness > 0.005)
                          ? (1.0 - smoothstep(max(0.0, 1.0 - f), 1.0, r))
                          : 1.0;
-    float a = clamp(v_color.a * tex.a * softMask, 0.0, 1.0);
+    float a = clamp(v_color.a * tex.a * softMask * u_layerFade, 0.0, 1.0);
     if (a <= 0.002) {
       discard;
     }
@@ -494,7 +506,7 @@ void main() {
     shapeA = clamp(core * mask, 0.0, 1.0);
   }
 
-  float a = clamp(v_color.a * shapeA, 0.0, 1.0);
+  float a = clamp(v_color.a * shapeA * u_layerFade, 0.0, 1.0);
   if (a <= 0.002) {
     discard;
   }
@@ -1325,6 +1337,370 @@ void main() {
   v_uv = vec2(a_uvCorner.x, mix(a_uvCorner.y, 1.0 - a_uvCorner.y, u_flipV));
   v_softness = clamp(i_angCocExtra.y, 0.0, 1.0);
   gl_Position = u_projView * vec4(pos, 0.0, 1.0);
+}
+)glsl";
+
+// Planar YUV420P / YUVA420P / RGBA fallback video compositor fragment shader (GL45 & WebGL2 compatible).
+inline constexpr const char* kVideoYuvFrag = R"glsl(#version 450 core
+in vec4 v_color;
+in vec2 v_uv;
+
+uniform sampler2D u_texY;
+uniform sampler2D u_texU;
+uniform sampler2D u_texV;
+uniform sampler2D u_texA;
+uniform sampler2D u_texture2;
+
+uniform float u_isRgba;
+uniform float u_hasAlpha;
+uniform int u_colorSpace;
+uniform float u_fullRange;
+
+uniform float maskadd;
+uniform float maskmul;
+uniform float mask_l_add;
+uniform float mask_l_mul;
+uniform float tex2_y_add;
+uniform float tex2_y_mul;
+uniform float u_maskSpaceCanvas;
+uniform vec2 u_canvasSize;
+uniform float u_maskIsFbo;
+uniform float u_maskInvertFinal;
+uniform float u_maskPremulRgb;
+uniform float saturation;
+uniform float u_hdrGain;
+
+out vec4 fragColor;
+
+void main() {
+  vec4 c;
+  if (u_isRgba > 0.5) {
+    c = texture(u_texY, v_uv);
+  } else {
+    float y = texture(u_texY, v_uv).r;
+    float u = texture(u_texU, v_uv).r - 0.5;
+    float v = texture(u_texV, v_uv).r - 0.5;
+    if (u_fullRange < 0.5) {
+      y = clamp((y - 16.0 / 255.0) * (255.0 / 219.0), 0.0, 1.0);
+      u *= (255.0 / 224.0);
+      v *= (255.0 / 224.0);
+    }
+    vec3 rgb;
+    if (u_colorSpace == 1) {
+      // BT.601
+      rgb = vec3(
+          y + 1.402 * v,
+          y - 0.344136 * u - 0.714136 * v,
+          y + 1.772 * u);
+    } else if (u_colorSpace == 2) {
+      // BT.2020
+      rgb = vec3(
+          y + 1.4746 * v,
+          y - 0.164553 * u - 0.571353 * v,
+          y + 1.8814 * u);
+    } else {
+      // BT.709
+      rgb = vec3(
+          y + 1.5748 * v,
+          y - 0.187324 * u - 0.468124 * v,
+          y + 1.8556 * u);
+    }
+    float a = (u_hasAlpha > 0.5) ? texture(u_texA, v_uv).r : 1.0;
+    c = vec4(clamp(rgb, 0.0, 1.0), clamp(a, 0.0, 1.0));
+  }
+
+  float luma = dot(c.rgb, vec3(0.2125, 0.7154, 0.0721));
+  c.rgb = mix(vec3(luma), c.rgb, saturation);
+  c *= v_color;
+
+  vec2 maskUv = vec2(v_uv.x, tex2_y_add + v_uv.y * tex2_y_mul);
+  if (u_maskSpaceCanvas > 0.5) {
+    vec2 screenUv = gl_FragCoord.xy / max(u_canvasSize, vec2(1.0));
+    maskUv = (u_maskIsFbo > 0.5) ? screenUv : vec2(screenUv.x, 1.0 - screenUv.y);
+  }
+  vec4 m = texture(u_texture2, maskUv);
+  float mAlpha = clamp(maskadd + m.a * maskmul, 0.0, 1.0);
+  float mLuma = dot(m.rgb, vec3(0.2125, 0.7154, 0.0721));
+  float mLight = clamp(mask_l_add + mLuma * mask_l_mul, 0.0, 1.0);
+  float rawMask = mAlpha * mLight;
+  float maskFactor = mix(rawMask, 1.0 - rawMask, u_maskInvertFinal);
+  float rgbMask = mix(1.0, maskFactor, u_maskPremulRgb);
+
+  fragColor = vec4(c.rgb * rgbMask * u_hdrGain, clamp(c.a * maskFactor, 0.0, 1.0));
+}
+)glsl";
+
+// Analytic 2D SDF vector shape shader with Trim Paths, dashes, gradients, and masking (GL45 & WebGL2 compatible).
+inline constexpr const char* kShapeSdfFrag = R"glsl(#version 450 core
+in vec4 v_color;
+in vec2 v_uv;
+
+uniform vec4 u_shapeGeom;   // (sizePx.x, sizePx.y, shapeKind 0..5, featherPx)
+uniform vec4 u_shapeParams; // (param0, param1, param2, unused)
+uniform vec4 u_fillColor0;
+uniform vec4 u_fillColor1;
+uniform vec4 u_fillCfg;     // (fillEnabled, fillType 0=Solid 1=Linear 2=Radial, gradAngleRad, fillOpacity)
+uniform vec4 u_strokeColor;
+uniform vec4 u_strokeCfg;   // (strokeEnabled, strokeWidthPx, strokeAlign 0=Center 1=Inside 2=Outside, strokeOpacity)
+uniform vec4 u_trimCfg;     // (trimStart, trimEnd, trimOffset, strokeCap 0=Butt 1=Round)
+uniform vec4 u_dashCfg;     // (dashCount, dashDuty, dashOffset, u_hdrGain)
+
+uniform sampler2D u_texture2;
+uniform float maskadd;
+uniform float maskmul;
+uniform float mask_l_add;
+uniform float mask_l_mul;
+uniform float tex2_y_add;
+uniform float tex2_y_mul;
+uniform float u_maskSpaceCanvas;
+uniform vec2 u_canvasSize;
+uniform float u_maskIsFbo;
+uniform float u_maskInvertFinal;
+uniform float u_maskPremulRgb;
+
+out vec4 fragColor;
+
+float safeAtan(float y, float x) {
+  return atan(y, (abs(x) < 1e-6 && abs(y) < 1e-6) ? 1e-6 : x);
+}
+
+float evalTrimDistPx(float dRadPx, float dCenterAbs, float strokeHalfW, float sNorm, float winLen, float perimPx, float roundCap) {
+  if (winLen <= 1e-4) {
+    return 1e5;
+  }
+  if (winLen >= 0.9999) {
+    return dRadPx;
+  }
+  float dPastEnd = max(0.0, sNorm - winLen);
+  float dBeforeStart = max(0.0, 1.0 - sNorm);
+  float dArcPx = min(dPastEnd, dBeforeStart) * perimPx;
+  if (roundCap > 0.5) {
+    float capDist = length(vec2(dCenterAbs, dArcPx)) - strokeHalfW;
+    return max(dRadPx, capDist);
+  }
+  return max(dRadPx, dArcPx);
+}
+
+void main() {
+  vec2 sizePx = max(u_shapeGeom.xy, vec2(2.0));
+  vec2 hs = 0.5 * sizePx;
+  float minHalf = min(hs.x, hs.y);
+  vec2 p = (v_uv - 0.5) * sizePx;
+  int kind = int(u_shapeGeom.z + 0.5);
+  float featherPx = max(0.0, u_shapeGeom.w);
+
+  float dPx = 0.0;
+  float arcNorm = 0.0;
+  float perimPx = 1.0;
+
+  if (kind == 0) {
+    // 0: Rectangle (rounded)
+    float r = clamp(u_shapeParams.x * 2.0 * minHalf, 0.0, max(0.0, minHalf - 0.5));
+    vec2 b = max(hs - vec2(r), vec2(0.5));
+    vec2 q = abs(p) - b;
+    dPx = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
+
+    float sx = max(0.0, hs.x - r);
+    float sy = max(0.0, hs.y - r);
+    float arcQ = 1.5707963 * r;
+    perimPx = max(4.0, 4.0 * (sx + sy) + 4.0 * arcQ);
+    float sPx = 0.0;
+    if (p.y < 0.0 && p.x >= 0.0 && p.x <= sx) {
+      sPx = p.x;
+    } else if (p.x > sx && p.y < -sy) {
+      sPx = sx + r * safeAtan(p.x - sx, -sy - p.y);
+    } else if (p.x >= 0.0 && abs(p.y) <= sy) {
+      sPx = sx + arcQ + (p.y + sy);
+    } else if (p.x > sx && p.y > sy) {
+      sPx = sx + arcQ + 2.0 * sy + r * safeAtan(p.y - sy, p.x - sx);
+    } else if (p.y > 0.0 && abs(p.x) <= sx) {
+      sPx = sx + 2.0 * arcQ + 2.0 * sy + (sx - p.x);
+    } else if (p.x < -sx && p.y > sy) {
+      sPx = 3.0 * sx + 2.0 * arcQ + 2.0 * sy + r * safeAtan(-sx - p.x, p.y - sy);
+    } else if (p.x < 0.0 && abs(p.y) <= sy) {
+      sPx = 3.0 * sx + 3.0 * arcQ + 2.0 * sy + (sy - p.y);
+    } else if (p.x < -sx && p.y < -sy) {
+      sPx = 3.0 * sx + 3.0 * arcQ + 4.0 * sy + r * safeAtan(-sy - p.y, -sx - p.x);
+    } else {
+      sPx = 3.0 * sx + 4.0 * arcQ + 4.0 * sy + (p.x + sx);
+    }
+    arcNorm = fract(sPx / perimPx);
+  } else if (kind == 1) {
+    // 1: Ellipse
+    vec2 ab = max(hs, vec2(1.0));
+    float k0 = length(p / ab);
+    float k1 = length(p / (ab * ab));
+    dPx = (k0 < 1e-4) ? -min(ab.x, ab.y) : (k0 * (k0 - 1.0) / max(k1, 1e-6));
+    perimPx = max(4.0, 3.14159265 * (3.0 * (ab.x + ab.y) - sqrt((3.0 * ab.x + ab.y) * (ab.x + 3.0 * ab.y))));
+    arcNorm = fract(safeAtan(p.x / ab.x, -p.y / ab.y) / 6.2831853);
+  } else if (kind == 2) {
+    // 2: Ring / Arc
+    float outerR = max(minHalf, 2.0);
+    float innerR = clamp(u_shapeParams.x, 0.0, 0.98) * outerR;
+    float rm = 0.5 * (outerR + innerR);
+    float rt = max(0.5 * (outerR - innerR), 0.5);
+    float sweepDeg = clamp(u_shapeParams.z, 0.0, 360.0);
+    float startRad = radians(u_shapeParams.y);
+    float cwAng = safeAtan(p.x, -p.y);
+    if (sweepDeg >= 359.5) {
+      dPx = abs(length(p) - rm) - rt;
+      perimPx = max(4.0, 6.2831853 * rm);
+      arcNorm = fract((cwAng - startRad) / 6.2831853);
+    } else {
+      float halfSweep = radians(0.5 * max(sweepDeg, 1.0));
+      float midRad = startRad + halfSweep;
+      float cMid = cos(midRad);
+      float sMid = sin(midRad);
+      // Local frame where +Y points along arc midpoint (cwAng - midRad = 0)
+      vec2 pr = vec2(p.x * cMid + p.y * sMid, -p.x * sMid + p.y * cMid);
+      float locAng = safeAtan(pr.x, -pr.y);
+      float absAng = abs(locAng);
+      vec2 sc = vec2(sin(halfSweep), cos(halfSweep));
+      if (absAng > halfSweep) {
+        vec2 prTip = vec2(abs(pr.x), pr.y);
+        dPx = length(prTip - vec2(sc.x, -sc.y) * rm) - rt;
+      } else {
+        dPx = abs(length(pr) - rm) - rt;
+      }
+      perimPx = max(4.0, rm * 2.0 * halfSweep);
+      arcNorm = clamp((locAng + halfSweep) / (2.0 * halfSweep), 0.0, 0.9999);
+    }
+  } else if (kind == 3) {
+    // 3: Polygon
+    float n = clamp(floor(u_shapeParams.x + 0.5), 3.0, 24.0);
+    float outerR = max(minHalf, 2.0);
+    float roundPx = clamp(u_shapeParams.y, 0.0, 0.5) * 0.5 * outerR;
+    float sector = 6.2831853 / n;
+    float halfSec = 0.5 * sector;
+    float apothem = max(1.0, (outerR - roundPx) * cos(halfSec));
+    float halfEdge = apothem * tan(halfSec);
+
+    float cwAng = mod(safeAtan(p.x, -p.y) + 6.2831853, 6.2831853);
+    float fa = mod(cwAng + halfSec, sector) - halfSec;
+    float pr = length(p);
+    vec2 q = pr * vec2(cos(fa), abs(sin(fa)));
+    vec2 w = q - vec2(apothem, clamp(q.y, 0.0, halfEdge));
+    dPx = length(w) * (q.x >= apothem ? 1.0 : -1.0) - roundPx;
+    perimPx = max(4.0, 2.0 * n * halfEdge);
+    arcNorm = fract(cwAng / 6.2831853);
+  } else if (kind == 4) {
+    // 4: Star
+    float n = clamp(floor(u_shapeParams.x + 0.5), 3.0, 24.0);
+    float outerR = max(minHalf, 2.0);
+    float roundPx = clamp(u_shapeParams.z, 0.0, 0.45) * 0.4 * outerR;
+    float innerRatio = clamp(u_shapeParams.y, 0.05, 0.95);
+    float effR = max(2.0, outerR - roundPx);
+    float halfSec = 3.14159265 / n;
+
+    vec2 A = vec2(effR, 0.0);
+    vec2 B = vec2(cos(halfSec), sin(halfSec)) * (effR * innerRatio);
+    vec2 ba = B - A;
+    float cwAng = mod(safeAtan(p.x, -p.y) + 6.2831853, 6.2831853);
+    float fa = abs(mod(cwAng, 2.0 * halfSec) - halfSec);
+    vec2 q = length(p) * vec2(cos(fa), sin(fa));
+    vec2 pa = q - A;
+    float h = clamp(dot(pa, ba) / max(dot(ba, ba), 1e-6), 0.0, 1.0);
+    float crossSign = (pa.x * ba.y - pa.y * ba.x) >= 0.0 ? 1.0 : -1.0;
+    dPx = length(pa - ba * h) * crossSign - roundPx;
+    perimPx = max(4.0, 2.0 * n * length(ba));
+    arcNorm = fract(cwAng / 6.2831853);
+  } else {
+    // 5: Line (open path)
+    float theta = radians(u_shapeParams.x);
+    float L = max(2.0, min(sizePx.x, sizePx.y) * clamp(u_shapeParams.y, 0.01, 1.0));
+    vec2 dir = vec2(cos(theta), sin(theta));
+    float proj = dot(p, dir);
+    float cProj = clamp(proj, -0.5 * L, 0.5 * L);
+    dPx = length(p - dir * cProj);
+    perimPx = L;
+    arcNorm = (cProj + 0.5 * L) / L;
+  }
+
+  float fw = fwidth(dPx);
+  float aa = clamp(fw, 0.5, 2.5);
+  float soft = max(aa, featherPx + aa);
+
+  // Fill evaluation (Line primitive is stroke-only)
+  float fillCov = 0.0;
+  vec4 fillCol = u_fillColor0;
+  if (u_fillCfg.x > 0.5 && kind < 5) {
+    fillCov = smoothstep(soft, -soft, dPx) * clamp(u_fillCfg.w, 0.0, 1.0);
+    int fType = int(u_fillCfg.y + 0.5);
+    if (fType == 1) {
+      vec2 gd = vec2(cos(u_fillCfg.z), sin(u_fillCfg.z));
+      float gt = clamp(0.5 + dot(p / max(sizePx, vec2(2.0)), gd), 0.0, 1.0);
+      fillCol = mix(u_fillColor0, u_fillColor1, gt);
+    } else if (fType == 2) {
+      float gt = clamp(length(p / max(hs, vec2(1.0))), 0.0, 1.0);
+      fillCol = mix(u_fillColor0, u_fillColor1, gt);
+    }
+  }
+
+  // Stroke evaluation (Alignment + Trim Paths + Dashes)
+  float strokeCov = 0.0;
+  if (u_strokeCfg.x > 0.5 && u_strokeCfg.y > 0.05 && u_strokeCfg.w > 0.001) {
+    float sw = u_strokeCfg.y;
+    float halfW = 0.5 * sw;
+    int alignMode = (kind == 5) ? 0 : int(u_strokeCfg.z + 0.5);
+    float centerOffset = (alignMode == 1) ? -halfW : ((alignMode == 2) ? halfW : 0.0);
+    float dCenterAbs = abs(dPx - centerOffset);
+    float dStroke = dCenterAbs - halfW;
+
+    // Trim Paths
+    float tMin = min(u_trimCfg.x, u_trimCfg.y);
+    float tMax = max(u_trimCfg.x, u_trimCfg.y);
+    float trimSpan = clamp(tMax - tMin, 0.0, 1.0);
+    float sTrim = fract(arcNorm - tMin - u_trimCfg.z);
+    if (kind == 5) {
+      // Non-wrapping linear trim when TrimOffset == 0 for open Line primitives
+      float shifted = arcNorm - u_trimCfg.z;
+      float openOff = shifted - tMin;
+      if (trimSpan <= 1e-4) {
+        dStroke = 1e5;
+      } else if (openOff < 0.0 || openOff > trimSpan) {
+        float dEdge = (openOff < 0.0) ? (-openOff) : (openOff - trimSpan);
+        float dArcPx = dEdge * perimPx;
+        dStroke = (u_trimCfg.w > 0.5)
+                      ? max(dStroke, length(vec2(dCenterAbs, dArcPx)) - halfW)
+                      : max(dStroke, dArcPx);
+      }
+    } else {
+      dStroke = evalTrimDistPx(dStroke, dCenterAbs, halfW, sTrim, trimSpan, perimPx, u_trimCfg.w);
+    }
+
+    // Dashes
+    if (u_dashCfg.x >= 0.5) {
+      float dc = u_dashCfg.x;
+      float sDash = fract(arcNorm * dc - u_dashCfg.z);
+      dStroke = evalTrimDistPx(dStroke, dCenterAbs, halfW, sDash, clamp(u_dashCfg.y, 0.02, 0.98), perimPx / dc, u_trimCfg.w);
+    }
+
+    strokeCov = smoothstep(soft, -soft, dStroke) * clamp(u_strokeCfg.w, 0.0, 1.0);
+  }
+
+  float fillA = fillCol.a * fillCov;
+  float strokeA = u_strokeColor.a * strokeCov;
+  float outA = strokeA + fillA * (1.0 - strokeA);
+  vec3 outRgb = (outA > 1e-4)
+                    ? ((u_strokeColor.rgb * strokeA + fillCol.rgb * fillA * (1.0 - strokeA)) / outA)
+                    : vec3(0.0);
+
+  vec4 c = vec4(outRgb * mix(1.0, outA, u_maskPremulRgb), outA) * v_color;
+
+  vec2 maskUv = vec2(v_uv.x, tex2_y_add + v_uv.y * tex2_y_mul);
+  if (u_maskSpaceCanvas > 0.5) {
+    vec2 screenUv = gl_FragCoord.xy / max(u_canvasSize, vec2(1.0));
+    maskUv = (u_maskIsFbo > 0.5) ? screenUv : vec2(screenUv.x, 1.0 - screenUv.y);
+  }
+  vec4 m = texture(u_texture2, maskUv);
+  float mAlpha = clamp(maskadd + m.a * maskmul, 0.0, 1.0);
+  float mLuma = dot(m.rgb, vec3(0.2125, 0.7154, 0.0721));
+  float mLight = clamp(mask_l_add + mLuma * mask_l_mul, 0.0, 1.0);
+  float rawMask = mAlpha * mLight;
+  float maskFactor = mix(rawMask, 1.0 - rawMask, u_maskInvertFinal);
+  float rgbMask = mix(1.0, maskFactor, u_maskPremulRgb);
+
+  fragColor = vec4(c.rgb * rgbMask * u_dashCfg.w, clamp(c.a * maskFactor, 0.0, 1.0));
 }
 )glsl";
 

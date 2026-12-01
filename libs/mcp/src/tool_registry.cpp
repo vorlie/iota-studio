@@ -18,10 +18,12 @@
 #include "iota/audio/audio_decoder.hpp"
 #include "iota/core/types.hpp"
 #include "iota/core/utf8_path.hpp"
+#include "iota/engine/shader_params.hpp"
 #include "iota/export/video_exporter.hpp"
 #include "iota/mcp/png_encode.hpp"
 #include "iota/mcp/working_copy.hpp"
 #include "iota/model/hierarchy_ops.hpp"
+#include "iota/model/keyframes.hpp"
 #include "iota/model/measured_var.hpp"
 #include "iota/model/property_docs.hpp"
 #include "iota/preset_io/project_manager.hpp"
@@ -403,6 +405,271 @@ nlohmann::json serializePropertyEntryJson(iota::model::ElementType ownerType,
     obj["children"] = std::move(kids);
   }
   return obj;
+}
+
+bool parseValidEasingJson(const std::string& name, iota::model::KeyframeEasing& out) noexcept {
+  if (eqCI(name, "linear")) { out = iota::model::KeyframeEasing::Linear; return true; }
+  if (eqCI(name, "hold") || eqCI(name, "step")) { out = iota::model::KeyframeEasing::Hold; return true; }
+  if (eqCI(name, "easeIn") || eqCI(name, "ease_in")) { out = iota::model::KeyframeEasing::EaseIn; return true; }
+  if (eqCI(name, "easeOut") || eqCI(name, "ease_out")) { out = iota::model::KeyframeEasing::EaseOut; return true; }
+  if (eqCI(name, "easeInOut") || eqCI(name, "ease_in_out")) { out = iota::model::KeyframeEasing::EaseInOut; return true; }
+  if (eqCI(name, "bezier") || eqCI(name, "cubicBezier") || eqCI(name, "cubic_bezier")) {
+    out = iota::model::KeyframeEasing::CubicBezier;
+    return true;
+  }
+  return false;
+}
+
+bool parseKeyframeValueJson(const nlohmann::json& jv,
+                            iota::model::KeyframeValueType valType,
+                            iota::model::KeyframeValue& out,
+                            std::string& outErr) {
+  using iota::model::KeyframeValueType;
+  switch (valType) {
+    case KeyframeValueType::Float: {
+      if (!jv.is_number() || !std::isfinite(jv.get<double>())) {
+        outErr = "Float keyframe expects a finite number.";
+        return false;
+      }
+      out = static_cast<float>(jv.get<double>());
+      return true;
+    }
+    case KeyframeValueType::Int: {
+      if (!jv.is_number() || !std::isfinite(jv.get<double>())) {
+        outErr = "Int keyframe expects a finite number.";
+        return false;
+      }
+      out = jv.is_number_integer() ? jv.get<int64_t>() : std::llround(jv.get<double>());
+      return true;
+    }
+    case KeyframeValueType::Vec2: {
+      iota::core::Vec2 vec;
+      if (!parseVec2Json(jv, vec) || !std::isfinite(vec.x) || !std::isfinite(vec.y)) {
+        outErr = "Vec2 keyframe expects [x, y], {x, y}, or \"x y\" with finite numbers.";
+        return false;
+      }
+      out = vec;
+      return true;
+    }
+    case KeyframeValueType::ColorRgba: {
+      iota::core::ColorRgba col;
+      if (!parseColorRgbaJson(jv, col)) {
+        outErr = "ColorRgba keyframe expects #RRGGBB, #AARRGGBB, ARGB int, [r,g,b,a], or {r,g,b,a}.";
+        return false;
+      }
+      out = col;
+      return true;
+    }
+    case KeyframeValueType::ColorHsla: {
+      iota::core::ColorHslaNorm hsla;
+      if (!parseColorHslaJson(jv, hsla)) {
+        outErr = "ColorHsla keyframe expects HSLA string, [h,s,l,a], {h,s,l,a}, or #hex color.";
+        return false;
+      }
+      out = hsla;
+      return true;
+    }
+    case KeyframeValueType::Bool: {
+      if (jv.is_boolean()) {
+        out = jv.get<bool>();
+        return true;
+      }
+      if (jv.is_number_integer()) {
+        out = (jv.get<int64_t>() != 0);
+        return true;
+      }
+      outErr = "Bool keyframe expects a boolean or 0/1 integer.";
+      return false;
+    }
+    case KeyframeValueType::String: {
+      if (!jv.is_string()) {
+        outErr = "String keyframe expects a string value.";
+        return false;
+      }
+      out = jv.get<std::string>();
+      return true;
+    }
+  }
+  return false;
+}
+
+nlohmann::json serializeKeyframeValueJson(const iota::model::KeyframeValue& val) {
+  if (const auto* f = std::get_if<float>(&val)) return *f;
+  if (const auto* iv = std::get_if<int64_t>(&val)) return *iv;
+  if (const auto* v2 = std::get_if<iota::core::Vec2>(&val)) return nlohmann::json::array({v2->x, v2->y});
+  if (const auto* rgba = std::get_if<iota::core::ColorRgba>(&val)) return formatArgbHex(*rgba);
+  if (const auto* hsla = std::get_if<iota::core::ColorHslaNorm>(&val)) {
+    return nlohmann::json::array({hsla->h, hsla->s, hsla->l, hsla->a});
+  }
+  if (const auto* b = std::get_if<bool>(&val)) return *b;
+  if (const auto* s = std::get_if<std::string>(&val)) return *s;
+  return nullptr;
+}
+
+nlohmann::json serializeKeyframeTrackJson(const iota::model::KeyframeTrack& tr) {
+  nlohmann::json kfs = nlohmann::json::array();
+  for (const auto& kf : tr.keyframes) {
+    nlohmann::json item = {
+        {"time_sec", kf.timeSec},
+        {"value", serializeKeyframeValueJson(kf.value)},
+        {"easing", std::string(iota::model::keyframeEasingToString(kf.easing))},
+    };
+    if (kf.easing == iota::model::KeyframeEasing::CubicBezier) {
+      item["bezier"] = nlohmann::json::array({kf.cp1x, kf.cp1y, kf.cp2x, kf.cp2y});
+    }
+    kfs.push_back(std::move(item));
+  }
+  return {
+      {"property_path", tr.propertyPath},
+      {"value_type", std::string(iota::model::keyframeValueTypeToString(tr.valueType))},
+      {"keyframes", std::move(kfs)},
+  };
+}
+
+bool parseKeyframeEntryJson(const nlohmann::json& obj,
+                            iota::model::KeyframeValueType valType,
+                            iota::model::Keyframe& out,
+                            std::string& outErr) {
+  if (!obj.is_object()) {
+    outErr = "Keyframe entry must be a JSON object.";
+    return false;
+  }
+  if (!obj.contains("time_sec") || !obj["time_sec"].is_number()) {
+    outErr = "Keyframe requires numeric 'time_sec' >= 0.";
+    return false;
+  }
+  const double timeSec = obj["time_sec"].get<double>();
+  if (!std::isfinite(timeSec) || timeSec < 0.0) {
+    outErr = "Keyframe 'time_sec' must be finite and >= 0.";
+    return false;
+  }
+  if (!obj.contains("value")) {
+    outErr = "Keyframe requires 'value'.";
+    return false;
+  }
+
+  out = iota::model::Keyframe{};
+  out.timeSec = timeSec;
+  if (!parseKeyframeValueJson(obj["value"], valType, out.value, outErr)) {
+    return false;
+  }
+
+  bool hasExplicitEasing = false;
+  if (obj.contains("easing") && !obj["easing"].is_null()) {
+    if (!obj["easing"].is_string() ||
+        !parseValidEasingJson(obj["easing"].get<std::string>(), out.easing)) {
+      outErr = "Invalid easing (expected linear, hold, easeIn, easeOut, easeInOut, or bezier).";
+      return false;
+    }
+    hasExplicitEasing = true;
+  }
+
+  if (obj.contains("bezier") && !obj["bezier"].is_null()) {
+    const auto& bz = obj["bezier"];
+    if (!bz.is_array() || bz.size() != 4) {
+      outErr = "Keyframe 'bezier' must be an array of 4 numbers [cp1x, cp1y, cp2x, cp2y].";
+      return false;
+    }
+    float c[4]{};
+    for (size_t i = 0; i < 4; ++i) {
+      if (!bz[i].is_number() || !std::isfinite(bz[i].get<double>())) {
+        outErr = "Keyframe 'bezier' control points must be finite numbers.";
+        return false;
+      }
+      c[i] = static_cast<float>(bz[i].get<double>());
+    }
+    if (c[0] < 0.0f || c[0] > 1.0f || c[2] < 0.0f || c[2] > 1.0f) {
+      outErr = "Keyframe 'bezier' cp1x and cp2x must be within [0, 1].";
+      return false;
+    }
+    out.cp1x = c[0];
+    out.cp1y = c[1];
+    out.cp2x = c[2];
+    out.cp2y = c[3];
+    if (!hasExplicitEasing) {
+      out.easing = iota::model::KeyframeEasing::CubicBezier;
+    }
+  }
+  return true;
+}
+
+std::string resolveShaderSourceText(const iota::model::Project& proj, const std::string& rawSrc) {
+  std::string_view sv = rawSrc;
+  while (!sv.empty() && std::isspace(static_cast<unsigned char>(sv.front()))) sv.remove_prefix(1);
+  while (!sv.empty() && std::isspace(static_cast<unsigned char>(sv.back()))) sv.remove_suffix(1);
+  if (sv.rfind("local:", 0) == 0) {
+    const auto it = proj.localAssets.find(std::string(sv.substr(6)));
+    if (it != proj.localAssets.end()) {
+      return std::string(reinterpret_cast<const char*>(it->second.data()), it->second.size());
+    }
+    return {};
+  }
+  return std::string(sv);
+}
+
+std::vector<iota::engine::ShaderParamSpec> extractCustomShaderParams(
+    const iota::model::Project& proj,
+    const iota::model::PropertyBag& bag) {
+  auto merged = iota::engine::parseShaderParamAnnotations(
+      resolveShaderSourceText(proj, bag.getString("shaderFragment")));
+  for (auto& vp : iota::engine::parseShaderParamAnnotations(
+           resolveShaderSourceText(proj, bag.getString("shaderVertex")))) {
+    bool dup = false;
+    for (const auto& fp : merged) {
+      if (fp.name == vp.name) {
+        dup = true;
+        break;
+      }
+    }
+    if (!dup) merged.push_back(std::move(vp));
+  }
+  return merged;
+}
+
+nlohmann::json serializeShaderParamSpecJson(const iota::engine::ShaderParamSpec& sp) {
+  using iota::engine::ShaderParamType;
+  std::string typeName = "float";
+  nlohmann::json defJson = sp.defVal[0];
+  switch (sp.type) {
+    case ShaderParamType::Float:
+      typeName = "float";
+      defJson = sp.defVal[0];
+      break;
+    case ShaderParamType::Vec2:
+      typeName = "vec2";
+      defJson = nlohmann::json::array({sp.defVal[0], sp.defVal[1]});
+      break;
+    case ShaderParamType::Color:
+      typeName = "color";
+      defJson = nlohmann::json::array({sp.defVal[0], sp.defVal[1], sp.defVal[2], sp.defVal[3]});
+      break;
+    case ShaderParamType::Int:
+      typeName = "int";
+      defJson = static_cast<int>(std::llround(sp.defVal[0]));
+      break;
+    case ShaderParamType::Bool:
+      typeName = "bool";
+      defJson = (sp.defVal[0] >= 0.5f);
+      break;
+  }
+  return {
+      {"name", sp.name},
+      {"label", sp.label},
+      {"type", typeName},
+      {"default", std::move(defJson)},
+      {"has_bounds", sp.hasBounds},
+      {"min", sp.minVal},
+      {"max", sp.maxVal},
+  };
+}
+
+void syncCustomShaderBagParams(const iota::model::Project& proj, iota::model::PropertyBag& bag) {
+  const auto params = extractCustomShaderParams(proj, bag);
+  if (params.empty()) return;
+  iota::model::Element tmp;
+  tmp.props = std::move(bag);
+  iota::engine::syncShaderParamsToElementProps(tmp, params);
+  bag = std::move(tmp.props);
 }
 
 bool applyPropertyValue(iota::model::ElementType /*ownerType*/,
@@ -815,6 +1082,19 @@ nlohmann::json summarizeProject(const IStudioBridgeTarget& target) {
       {"compositions", std::move(comps)},
       {"local_assets", std::move(assets)},
       {"desktop_keyframe_tracks", static_cast<int>(proj.desktopTracks.size())},
+      {"keyframe_tracks", [&]() {
+         nlohmann::json tracksArr = nlohmann::json::array();
+         for (const auto& tr : proj.desktopTracks) {
+           tracksArr.push_back({
+               {"composition_index", tr.compositionIndex},
+               {"element_index", tr.elementIndex},
+               {"property_path", tr.propertyPath},
+               {"value_type", std::string(iota::model::keyframeValueTypeToString(tr.valueType))},
+               {"keyframe_count", static_cast<int>(tr.keyframes.size())},
+           });
+         }
+         return tracksArr;
+       }()},
   };
 }
 
@@ -975,7 +1255,7 @@ nlohmann::json listMcpToolDefinitions() {
 
   tools.push_back(makeToolDef(
       "layer_add",
-      "Add a layer/effect (AudioProvider, SoundKeys, Bars, Particles, Image, Text, StatText, BlurEffect, RgbSplitEffect, MotionBlurEffect, ShakeEffect, TwitchEffect, MirrorEffect, AppLogo, CustomShader).",
+      "Add a layer/effect (AudioProvider, SoundKeys, Bars, Particles, Image, Video, Shape, Text, StatText, BlurEffect, RgbSplitEffect, MotionBlurEffect, ShakeEffect, TwitchEffect, MirrorEffect, AppLogo, CustomShader).",
       {{"element_type", {{"type", "string"}}},
        {"composition_index", {{"type", "integer"}}},
        {"insert_index", {{"type", "integer"}}},
@@ -1056,21 +1336,26 @@ nlohmann::json listMcpToolDefinitions() {
 
   tools.push_back(makeToolDef(
       "layer_set_keyframe",
-      "Insert or update a desktop keyframe on a numeric float property.",
+      "Insert or update one or more typed/eased keyframes on any layer or composition property (use element_index=-1 for composition properties).",
       {{"composition_index", {{"type", "integer"}}},
        {"element_index", {{"type", "integer"}}},
        {"property_path", {{"type", "string"}}},
        {"time_sec", {{"type", "number"}}},
-       {"value", {{"type", "number"}}}},
-      {"composition_index", "element_index", "property_path", "time_sec", "value"}));
+       {"value", {{"description", "Typed value matching the property (number, [x,y], color hex/array, bool, or string)."}}},
+       {"easing", {{"type", "string"}}},
+       {"bezier", {{"type", "array"}, {"items", {{"type", "number"}}}}},
+       {"keyframes", {{"type", "array"}, {"items", {{"type", "object"}}}}}},
+      {"composition_index", "element_index", "property_path"}));
 
   tools.push_back(makeToolDef(
       "layer_clear_keyframes",
-      "Clear all desktop keyframes from a layer's property track.",
+      "Clear keyframe(s) on a layer or composition (element_index=-1). Pass time_sec to remove a single keyframe, or omit time_sec (and optionally property_path) to clear track(s).",
       {{"composition_index", {{"type", "integer"}}},
        {"element_index", {{"type", "integer"}}},
-       {"property_path", {{"type", "string"}}}},
-      {"composition_index", "element_index", "property_path"}));
+       {"property_path", {{"type", "string"}}},
+       {"time_sec", {{"type", "number"}}},
+       {"tolerance_sec", {{"type", "number"}}}},
+      {"composition_index", "element_index"}));
 
   tools.push_back(makeToolDef(
       "docs_list_elements",
@@ -1598,14 +1883,29 @@ nlohmann::json executeMcpTool(IStudioBridgeTarget& target,
         propsArr.push_back(std::move(pj));
       }
     }
-    return makeToolOk({
+    nlohmann::json tracksArr = nlohmann::json::array();
+    for (const auto& tr : proj.desktopTracks) {
+      if (tr.compositionIndex == compIdx && tr.elementIndex == elemIdx) {
+        tracksArr.push_back(serializeKeyframeTrackJson(tr));
+      }
+    }
+    nlohmann::json result = {
         {"composition_index", compIdx},
         {"element_index", elemIdx},
         {"type", ownerType == iota::model::ElementType::Composition ? "Composition"
                                                                    : std::string(iota::model::elementTypeToString(ownerType))},
         {"name", dispName},
         {"properties", std::move(propsArr)},
-    });
+        {"keyframe_tracks", std::move(tracksArr)},
+    };
+    if (elemIdx >= 0 && ownerType == iota::model::ElementType::CustomShader) {
+      nlohmann::json paramsArr = nlohmann::json::array();
+      for (const auto& sp : extractCustomShaderParams(proj, *bag)) {
+        paramsArr.push_back(serializeShaderParamSpecJson(sp));
+      }
+      result["shader_params"] = std::move(paramsArr);
+    }
+    return makeToolOk(result);
   }
 
   if (name == "layer_set_properties") {
@@ -1627,7 +1927,7 @@ nlohmann::json executeMcpTool(IStudioBridgeTarget& target,
       bag = &el->props;
     }
 
-    // Apply parent variant switches before deeper dotted child assignments so new variant children exist cleanly
+    // Apply parent variant switches (and shader sources on CustomShader) before child/param keys
     std::vector<std::pair<std::string, const nlohmann::json*>> orderedProps;
     orderedProps.reserve(args["properties"].size());
     for (auto it = args["properties"].begin(); it != args["properties"].end(); ++it) {
@@ -1640,7 +1940,13 @@ nlohmann::json executeMcpTool(IStudioBridgeTarget& target,
       constexpr std::string_view kSuffix = ".measureWhat";
       return key.size() >= kSuffix.size() && eqCI(key.substr(key.size() - kSuffix.size()), kSuffix);
     };
+    auto isShaderSourceKey = [](std::string_view key) -> bool {
+      return eqCI(key, "shaderFragment") || eqCI(key, "shaderVertex");
+    };
     std::stable_sort(orderedProps.begin(), orderedProps.end(), [&](const auto& a, const auto& b) {
+      const bool sa = isShaderSourceKey(a.first);
+      const bool sb = isShaderSourceKey(b.first);
+      if (sa != sb) return sa && !sb;
       const size_t da = dotDepth(a.first);
       const size_t db = dotDepth(b.first);
       if (da != db) return da < db;
@@ -1660,8 +1966,13 @@ nlohmann::json executeMcpTool(IStudioBridgeTarget& target,
       if (!applyPropertyValue(ownerType, leafKey, *entry, *propVal, err)) {
         return makeToolErr(err);
       }
+      if (ownerType == iota::model::ElementType::CustomShader &&
+          (eqCI(leafKey, "shaderFragment") || eqCI(leafKey, "shaderVertex"))) {
+        syncCustomShaderBagParams(proj, stagedBag);
+      }
       if (leafKey == "customImage" || leafKey == "TargetImage" || leafKey == "targetImage" ||
-          leafKey == "MaskImage" || leafKey == "typeFace" || leafKey == "emitterLayer") {
+          leafKey == "MaskImage" || leafKey == "typeFace" || leafKey == "emitterLayer" ||
+          leafKey == "videoPath") {
         mayInvalidateAssets = true;
       }
       updatedKeys.push_back(propKey);
@@ -1682,52 +1993,74 @@ nlohmann::json executeMcpTool(IStudioBridgeTarget& target,
     const int compIdx = args.value("composition_index", -1);
     const int elemIdx = args.value("element_index", -1);
     const std::string propPath = args.value("property_path", std::string{});
-    const double timeSec = args.value("time_sec", -1.0);
-    if (!args.contains("value") || !args["value"].is_number() || !std::isfinite(timeSec) || timeSec < 0.0 ||
-        propPath.empty()) {
-      return makeToolErr("Invalid keyframe parameters (require valid indices, property_path, time_sec >= 0, value).");
+    if (propPath.empty()) {
+      return makeToolErr("layer_set_keyframe requires a non-empty 'property_path'.");
     }
-    const float value = static_cast<float>(args["value"].get<double>());
-    if (!std::isfinite(value)) {
-      return makeToolErr("Keyframe value must be finite.");
-    }
+
     std::string err;
-    if (!getElementOrErr(proj, compIdx, elemIdx, err)) {
+    auto* comp = getCompositionOrErr(proj, compIdx, err);
+    if (!comp) return makeToolErr(err);
+
+    iota::model::ElementType ownerType = iota::model::ElementType::Composition;
+    iota::model::PropertyBag* bag = &comp->props;
+    if (elemIdx >= 0) {
+      auto* el = getElementOrErr(proj, compIdx, elemIdx, err);
+      if (!el) return makeToolErr(err);
+      ownerType = el->type;
+      bag = &el->props;
+      if (ownerType == iota::model::ElementType::CustomShader && !bag->contains(propPath)) {
+        syncCustomShaderBagParams(proj, *bag);
+      }
+    } else if (elemIdx != -1) {
+      return makeToolErr("element_index must be -1 (composition) or >= 0 (layer).");
+    }
+
+    // Resolve (or seed) the target property / parent so typos fail clearly and valueType is inferred accurately.
+    std::string validatePath = propPath;
+    if (const size_t dot = propPath.find('.'); dot != std::string::npos) {
+      const std::string suffix = propPath.substr(dot + 1);
+      if (eqCI(suffix, "x") || eqCI(suffix, "y")) {
+        validatePath = propPath.substr(0, dot);
+      }
+    }
+    iota::model::PropertyEntry* dummyEntry = nullptr;
+    std::string dummyLeaf;
+    if (!resolveOrSeedProperty(*bag, ownerType, compIdx, validatePath, dummyEntry, dummyLeaf, err)) {
       return makeToolErr(err);
     }
 
-    iota::model::KeyframeTrack* track = nullptr;
-    for (auto& t : proj.desktopTracks) {
-      if (t.compositionIndex == compIdx && t.elementIndex == elemIdx && t.propertyPath == propPath) {
-        track = &t;
-        break;
+    const auto valType = iota::model::inferKeyframeValueType(*bag, propPath);
+    std::vector<iota::model::Keyframe> stagedKeyframes;
+    if (args.contains("keyframes")) {
+      if (!args["keyframes"].is_array() || args["keyframes"].empty()) {
+        return makeToolErr("'keyframes' must be a non-empty array of {time_sec, value, easing?, bezier?} objects.");
       }
-    }
-    if (!track) {
-      proj.desktopTracks.push_back({compIdx, elemIdx, propPath, {}});
-      track = &proj.desktopTracks.back();
-    }
-    bool replaced = false;
-    for (auto& kf : track->keyframes) {
-      if (std::abs(kf.timeSec - timeSec) < 1e-4) {
-        kf.value = value;
-        replaced = true;
-        break;
+      for (const auto& item : args["keyframes"]) {
+        iota::model::Keyframe kf;
+        if (!parseKeyframeEntryJson(item, valType, kf, err)) {
+          return makeToolErr(err);
+        }
+        stagedKeyframes.push_back(std::move(kf));
       }
+    } else {
+      iota::model::Keyframe kf;
+      if (!parseKeyframeEntryJson(args, valType, kf, err)) {
+        return makeToolErr(err);
+      }
+      stagedKeyframes.push_back(std::move(kf));
     }
-    if (!replaced) {
-      track->keyframes.push_back({timeSec, value});
+
+    for (const auto& kf : stagedKeyframes) {
+      iota::model::upsertKeyframe(proj.desktopTracks, compIdx, elemIdx, propPath, valType, kf);
     }
-    std::sort(track->keyframes.begin(), track->keyframes.end(),
-              [](const iota::model::Keyframe& a, const iota::model::Keyframe& b) {
-                return a.timeSec < b.timeSec;
-              });
+    const auto* track = iota::model::findKeyframeTrack(proj.desktopTracks, compIdx, elemIdx, propPath);
     target.commitEdit("MCP Set Keyframe");
     return makeToolOk({
         {"composition_index", compIdx},
         {"element_index", elemIdx},
         {"property_path", propPath},
-        {"keyframe_count", track->keyframes.size()},
+        {"value_type", std::string(iota::model::keyframeValueTypeToString(valType))},
+        {"keyframe_count", track ? track->keyframes.size() : 0u},
     });
   }
 
@@ -1735,19 +2068,50 @@ nlohmann::json executeMcpTool(IStudioBridgeTarget& target,
     const int compIdx = args.value("composition_index", -1);
     const int elemIdx = args.value("element_index", -1);
     const std::string propPath = args.value("property_path", std::string{});
-    const size_t before = proj.desktopTracks.size();
-    proj.desktopTracks.erase(
-        std::remove_if(proj.desktopTracks.begin(), proj.desktopTracks.end(),
-                       [&](const iota::model::KeyframeTrack& t) {
-                         return t.compositionIndex == compIdx &&
-                                t.elementIndex == elemIdx &&
-                                t.propertyPath == propPath;
-                       }),
-        proj.desktopTracks.end());
-    if (proj.desktopTracks.size() != before) {
+
+    std::string err;
+    if (!getCompositionOrErr(proj, compIdx, err)) {
+      return makeToolErr(err);
+    }
+    if (elemIdx >= 0) {
+      if (!getElementOrErr(proj, compIdx, elemIdx, err)) {
+        return makeToolErr(err);
+      }
+    } else if (elemIdx != -1) {
+      return makeToolErr("element_index must be -1 (composition) or >= 0 (layer).");
+    }
+
+    size_t removedCount = 0;
+    if (args.contains("time_sec") && !args["time_sec"].is_null()) {
+      if (!args["time_sec"].is_number() || !std::isfinite(args["time_sec"].get<double>()) || propPath.empty()) {
+        return makeToolErr("Removing a single keyframe requires numeric 'time_sec' and non-empty 'property_path'.");
+      }
+      const double timeSec = args["time_sec"].get<double>();
+      const double tol = std::max(1e-4, args.value("tolerance_sec", 0.02));
+      if (iota::model::removeKeyframeAtTime(proj.desktopTracks, compIdx, elemIdx, propPath, timeSec, tol)) {
+        removedCount = 1;
+      }
+    } else {
+      const size_t before = proj.desktopTracks.size();
+      proj.desktopTracks.erase(
+          std::remove_if(proj.desktopTracks.begin(), proj.desktopTracks.end(),
+                         [&](const iota::model::KeyframeTrack& t) {
+                           if (t.compositionIndex != compIdx || t.elementIndex != elemIdx) {
+                             return false;
+                           }
+                           return propPath.empty() || eqCI(t.propertyPath, propPath);
+                         }),
+          proj.desktopTracks.end());
+      removedCount = before - proj.desktopTracks.size();
+    }
+
+    if (removedCount > 0) {
       target.commitEdit("MCP Clear Keyframes");
     }
-    return makeToolOk({{"cleared", proj.desktopTracks.size() != before}});
+    return makeToolOk({
+        {"cleared", removedCount > 0},
+        {"removed_count", removedCount},
+    });
   }
 
   if (name == "docs_list_elements") {

@@ -26,6 +26,15 @@ target_link_libraries(iota_mcp_app
     iota_mcp
 )
 
+if(WIN32 AND IOTA_FFMPEG_RUNTIME_DLLS)
+  add_custom_command(TARGET iota_mcp_app POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+      ${IOTA_FFMPEG_RUNTIME_DLLS}
+      "$<TARGET_FILE_DIR:iota_mcp_app>"
+    COMMENT "Copying FFmpeg runtime DLLs for iota_mcp"
+  )
+endif()
+
 iota_configure_target(iota_mcp_app)
 
 install(TARGETS iota_mcp_app RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")

@@ -25,6 +25,8 @@ add_executable(iota_tests
   test_property_docs.cpp
   test_engine_gl.cpp
   test_video_export.cpp
+  test_video_layer.cpp
+  test_shape_and_masks.cpp
   test_discord_presence.cpp
 )
 
@@ -66,6 +68,15 @@ if(IOTA_DISCORD_SDK_FOUND)
       INSTALL_RPATH "$ORIGIN"
     )
   endif()
+endif()
+
+if(WIN32 AND IOTA_FFMPEG_RUNTIME_DLLS)
+  add_custom_command(TARGET iota_tests POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+      ${IOTA_FFMPEG_RUNTIME_DLLS}
+      "$<TARGET_FILE_DIR:iota_tests>"
+    COMMENT "Copying FFmpeg runtime DLLs for tests"
+  )
 endif()
 
 target_compile_definitions(iota_tests PRIVATE IOTA_SOURCE_DIR="${CMAKE_SOURCE_DIR}")

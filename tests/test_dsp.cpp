@@ -1274,3 +1274,77 @@ TEST_CASE("Zero-allocation parseF2, parseHsla4f, and parseMVarString handle vali
   CHECK(mvMulti.slots[1].a == doctest::Approx(-0.5f));
   CHECK(mvMulti.slots[1].b == doctest::Approx(2.0f));
 }
+
+
+TEST_CASE("MVarEvaluator::eraseElement clears stateful slots only for target elementId") {
+  using namespace iota::dsp;
+  using namespace iota::model;
+
+  MVarEvaluator eval;
+  MVariableFloat integrator;
+  integrator.slots.push_back({"TotalTimeAndBeat", 1.0f, 0.0f});
+
+  MVarEvalContext ctx{};
+  ctx.dt = 1.0f;
+  ctx.isPlaying = true;
+  const uint64_t keyA = MVarEvaluator::makeKey(42, "MeasurePos");
+  const uint64_t keyB = MVarEvaluator::makeKey(99, "MeasurePos");
+
+  // Step both elements forward so accumulated state > 0
+  const float vA1 = eval.evaluateScalar(keyA, integrator, ctx);
+  const float vB1 = eval.evaluateScalar(keyB, integrator, ctx);
+  const float vA2 = eval.evaluateScalar(keyA, integrator, ctx);
+  const float vB2 = eval.evaluateScalar(keyB, integrator, ctx);
+  CHECK(vA2 > vA1);
+  CHECK(vB2 > vB1);
+
+  eval.eraseElement(42);
+  const float vA_reset = eval.evaluateScalar(keyA, integrator, ctx);
+  const float vB_kept = eval.evaluateScalar(keyB, integrator, ctx);
+  CHECK(vA_reset == doctest::Approx(vA1));
+  CHECK(vB_kept > vB2);
+}
+
+TEST_CASE("AudioEngine::sampleWaveformPeaks builds accurate multi-resolution peaks") {
+  using namespace iota::audio;
+
+  AudioTrackData track;
+  track.sampleRate = 44100;
+  track.channels = 2;
+  track.title = "PeakTest";
+  const size_t totalFrames = 44100u * 4u;  // 4 seconds
+  track.interleavedPcm.assign(totalFrames * 2u, 0.0f);
+  // Positive spike near 1.0s (+0.9) and negative spike near 3.0s (-0.85)
+  track.interleavedPcm[(44100u + 100u) * 2u] = 0.9f;
+  track.interleavedPcm[(44100u + 100u) * 2u + 1u] = 0.9f;
+  track.interleavedPcm[(44100u * 3u + 200u) * 2u] = -0.85f;
+  track.interleavedPcm[(44100u * 3u + 200u) * 2u + 1u] = -0.85f;
+  rebuildMonoAndDuration(track);
+
+  AudioEngine audio;
+  REQUIRE(audio.loadTrack(std::move(track)));
+
+  std::vector<WaveformBin> bins;
+  // Zoomed-out view using coarsest mip level (4 seconds in 16 bins = 11025 samples/bin)
+  audio.sampleWaveformPeaks(0.0, 4.0, 16, bins);
+  REQUIRE(bins.size() == 16);
+  float globalMax = 0.0f;
+  float globalMin = 0.0f;
+  for (const auto& b : bins) {
+    globalMax = std::max(globalMax, b.maxVal);
+    globalMin = std::min(globalMin, b.minVal);
+  }
+  CHECK(globalMax == doctest::Approx(0.9f).epsilon(0.01));
+  CHECK(globalMin == doctest::Approx(-0.85f).epsilon(0.01));
+  CHECK(bins[0].maxVal == doctest::Approx(0.0f));
+  CHECK(bins[15].minVal == doctest::Approx(0.0f));
+
+  // Tight zoomed-in view using raw PCM fallback (< 256 samples/bin)
+  audio.sampleWaveformPeaks(0.99, 1.01, 200, bins);
+  REQUIRE(bins.size() == 200);
+  float localMax = 0.0f;
+  for (const auto& b : bins) {
+    localMax = std::max(localMax, b.maxVal);
+  }
+  CHECK(localMax == doctest::Approx(0.9f).epsilon(0.01));
+}

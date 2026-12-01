@@ -17,6 +17,7 @@
 
 #include <cstddef>
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -49,5 +50,13 @@ std::string baseNameFromSlashPath(std::string_view raw);
 
 /// Checks std::filesystem::exists without throwing exceptions.
 bool pathExistsNoThrow(const std::filesystem::path& path) noexcept;
+
+/// Converts a disk media path inside the project directory into a portable relative POSIX path.
+std::string makePortableMediaPath(std::string_view mediaPath,
+                                  const std::filesystem::path& projectPath);
+
+/// Resolves an external media path stored with a project (direct, relative to project dir, or sibling filename).
+std::optional<std::filesystem::path> resolvePortableMediaPath(std::string_view storedMediaPath,
+                                                              const std::filesystem::path& projectPath);
 
 }  // namespace iota::core

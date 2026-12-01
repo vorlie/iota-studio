@@ -16,6 +16,7 @@
 #pragma once
 
 #include "iota/core/types.hpp"
+#include "iota/model/scene.hpp"
 #include "iota/rhi/rhi.hpp"
 
 #include <cstdint>
@@ -53,7 +54,7 @@ struct TextStyle {
   iota::core::ColorRgba outlineColor{0, 0, 0, 255};
   iota::core::Vec2 shadowOffsetPx{0.0f, 0.0f};
   iota::core::ColorRgba shadowColor{0, 0, 0, 180};
-  const std::map<std::string, std::vector<uint8_t>>* localAssets = nullptr;
+  const iota::model::LocalAssetMap* localAssets = nullptr;
 };
 
 struct FontAtlasStats {

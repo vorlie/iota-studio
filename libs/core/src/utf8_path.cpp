@@ -19,6 +19,8 @@
 #include <windows.h>
 #endif
 
+#include <algorithm>
+#include <cctype>
 #include <cstdint>
 #include <exception>
 #include <limits>
@@ -227,6 +229,93 @@ bool pathExistsNoThrow(const std::filesystem::path& path) noexcept {
   }
   std::error_code ec;
   return std::filesystem::exists(path, ec) && !ec;
+}
+
+std::string makePortableMediaPath(std::string_view mediaPath,
+                                  const std::filesystem::path& projectPath) {
+  if (mediaPath.empty() || projectPath.empty()) {
+    return std::string(mediaPath);
+  }
+  const std::filesystem::path projDir = projectPath.parent_path();
+  if (projDir.empty()) {
+    return std::string(mediaPath);
+  }
+
+  const std::filesystem::path rawMedia = pathFromUtf8(mediaPath);
+  std::error_code ec;
+  std::filesystem::path canonMedia = std::filesystem::weakly_canonical(rawMedia, ec);
+  if (ec || canonMedia.empty()) {
+    canonMedia = rawMedia.lexically_normal();
+  }
+  ec.clear();
+  std::filesystem::path canonProjDir = std::filesystem::weakly_canonical(projDir, ec);
+  if (ec || canonProjDir.empty()) {
+    canonProjDir = projDir.lexically_normal();
+  }
+
+  const std::filesystem::path rel = canonMedia.lexically_relative(canonProjDir);
+  if (rel.empty() || rel.is_absolute()) {
+    return std::string(mediaPath);
+  }
+  const auto firstIt = rel.begin();
+  if (firstIt == rel.end() || *firstIt == ".." || *firstIt == ".") {
+    return std::string(mediaPath);
+  }
+
+  std::string relUtf8 = pathToUtf8(rel);
+  std::replace(relUtf8.begin(), relUtf8.end(), '\\', '/');
+  if (relUtf8.empty()) {
+    return std::string(mediaPath);
+  }
+  return relUtf8;
+}
+
+std::optional<std::filesystem::path> resolvePortableMediaPath(std::string_view storedMediaPath,
+                                                              const std::filesystem::path& projectPath) {
+  if (storedMediaPath.empty()) {
+    return std::nullopt;
+  }
+  auto isExistingRegularFile = [](const std::filesystem::path& p) -> bool {
+    if (p.empty()) return false;
+    std::error_code ec;
+    return std::filesystem::is_regular_file(p, ec) && !ec;
+  };
+
+  // 1. Direct path as stored (supports native paths and current CWD-relative paths).
+  const std::filesystem::path direct = pathFromUtf8(storedMediaPath);
+  if (isExistingRegularFile(direct)) {
+    return direct;
+  }
+
+  const std::filesystem::path projDir = projectPath.parent_path();
+  if (!projDir.empty()) {
+    // 2. Normalized relative path against the project's parent directory.
+    std::string normSlash(storedMediaPath);
+    std::replace(normSlash.begin(), normSlash.end(), '\\', '/');
+    const bool looksWindowsAbs =
+        normSlash.size() >= 3 &&
+        std::isalpha(static_cast<unsigned char>(normSlash[0])) != 0 &&
+        normSlash[1] == ':' &&
+        normSlash[2] == '/';
+    const bool looksAbs = !normSlash.empty() && (normSlash[0] == '/' || looksWindowsAbs);
+    if (!looksAbs) {
+      const std::filesystem::path relCand = (projDir / pathFromUtf8(normSlash)).lexically_normal();
+      if (isExistingRegularFile(relCand)) {
+        return relCand;
+      }
+    }
+
+    // 3. Sibling fallback next to the project file (cross-OS Windows <-> Linux bundle).
+    const std::string baseName = baseNameFromSlashPath(storedMediaPath);
+    if (!baseName.empty()) {
+      const std::filesystem::path sibling = projDir / pathFromUtf8(baseName);
+      if (isExistingRegularFile(sibling)) {
+        return sibling;
+      }
+    }
+  }
+
+  return std::nullopt;
 }
 
 }  // namespace iota::core

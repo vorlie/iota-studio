@@ -2138,6 +2138,175 @@ TEST_CASE("GL45 HDR additive alpha clamp, CustomShader error persistence, and GL
     CHECK(sumCh(pxBlue, 2) > sumCh(pxBlue, 0) + 50000);
   }
 
+  SUBCASE("Timeline trim windows, fade envelopes, and sub-comp liveness culling") {
+    constexpr int kW = 128;
+    constexpr int kH = 72;
+    auto readRgba = [&]() {
+      std::vector<uint8_t> px;
+      int rw = 0, rh = 0;
+      REQUIRE(device.readRenderTargetRgba(renderer.finalRenderTarget(), rw, rh, px, true));
+      return px;
+    };
+    auto sumLuma = [](const std::vector<uint8_t>& rgba) -> int64_t {
+      int64_t s = 0;
+      for (size_t i = 0; i + 3 < rgba.size(); i += 4u) {
+        s += rgba[i + 0] + rgba[i + 1] + rgba[i + 2];
+      }
+      return s;
+    };
+
+    // 1 & 2: In/Out trim window + fade envelope + Opaque ShakeEffect fade crossfade
+    iota::model::Project proj;
+    proj.version = "10";
+    proj.compositions.push_back(iota::model::createDefaultComposition(0));
+    proj.compositions[0].props.getOrAdd("hdrPipeline").value = false;
+
+    auto imgEl = iota::model::createDefaultElement(iota::model::ElementType::Image);
+    imgEl.props.setString("customImage", "internalres:white", "img", "1_appearance");
+    imgEl.props.setString("blendMode", "Alpha", "sel Alpha", "0_general");
+    imgEl.props.setFloat("inPointSec", 1.0f, 0.0f, 3600.0f, "9_timeline");
+    imgEl.props.setFloat("outPointSec", 3.0f, -1.0f, 3600.0f, "9_timeline");
+    imgEl.props.setFloat("fadeInSec", 1.0f, 0.0f, 30.0f, "9_timeline");
+    proj.compositions[0].elements.push_back(std::move(imgEl));
+
+    auto shakeEl = iota::model::createDefaultElement(iota::model::ElementType::ShakeEffect);
+    shakeEl.props.setString("blendMode", "Opaque", "sel Opaque Alpha", "0_general");
+    shakeEl.props.setFloat("inPointSec", 1.0f, 0.0f, 3600.0f, "9_timeline");
+    shakeEl.props.setFloat("outPointSec", 3.0f, -1.0f, 3600.0f, "9_timeline");
+    shakeEl.props.setFloat("fadeInSec", 1.0f, 0.0f, 30.0f, "9_timeline");
+    shakeEl.props.setFloat("amplitude", 0.05f, 0.0f, 4.0f, "1_shake");
+    proj.compositions[0].elements.push_back(std::move(shakeEl));
+
+    renderer.resetSimulation();
+    REQUIRE(renderer.renderFrame(proj, audio, {1.0f / 60.0f, 0.5, 0.5, true, 0.0f, false, 60.0f}, kW, kH));
+    const int64_t lumaBefore = sumLuma(readRgba());
+
+    REQUIRE(renderer.renderFrame(proj, audio, {1.0f / 60.0f, 1.5, 1.5, true, 0.0f, false, 60.0f}, kW, kH));
+    const int64_t lumaMidFade = sumLuma(readRgba());
+
+    REQUIRE(renderer.renderFrame(proj, audio, {1.0f / 60.0f, 2.2, 2.2, true, 0.0f, false, 60.0f}, kW, kH));
+    const int64_t lumaFull = sumLuma(readRgba());
+
+    REQUIRE(renderer.renderFrame(proj, audio, {1.0f / 60.0f, 3.5, 3.5, true, 0.0f, false, 60.0f}, kW, kH));
+    const int64_t lumaAfter = sumLuma(readRgba());
+
+    CHECK(lumaMidFade > lumaBefore + 50000);
+    CHECK(lumaFull > lumaMidFade + 50000);
+    CHECK(lumaAfter == lumaBefore);
+
+    // 3: Reference-liveness culling for trimmed sub-composition
+    iota::model::Project subProj;
+    subProj.version = "10";
+    subProj.compositions.push_back(iota::model::createDefaultComposition(0));
+    subProj.compositions.push_back(iota::model::createDefaultComposition(1));
+
+    auto refImg = iota::model::createDefaultElement(iota::model::ElementType::Image);
+    refImg.props.setString("customImage", "composition:1", "img", "1_appearance");
+    refImg.props.setFloat("inPointSec", 2.0f, 0.0f, 3600.0f, "9_timeline");
+    refImg.props.setFloat("outPointSec", 5.0f, -1.0f, 3600.0f, "9_timeline");
+    subProj.compositions[0].elements.push_back(std::move(refImg));
+
+    auto subImg = iota::model::createDefaultElement(iota::model::ElementType::Image);
+    subImg.props.setString("customImage", "internalres:white", "img", "1_appearance");
+    subProj.compositions[1].elements.push_back(std::move(subImg));
+
+    renderer.resetSimulation();
+    iota::engine::RenderFrameStats st;
+    REQUIRE(renderer.renderFrame(subProj, audio, {1.0f / 60.0f, 1.0, 1.0, true, 0.0f, false, 60.0f}, kW, kH, {}, &st));
+    CHECK(st.compositionsRendered == 1);
+
+    REQUIRE(renderer.renderFrame(subProj, audio, {1.0f / 60.0f, 3.0, 3.0, true, 0.0f, false, 60.0f}, kW, kH, {}, &st));
+    CHECK(st.compositionsRendered == 2);
+  }
+
+  SUBCASE("Universal keyframes and CustomShader @param animation in SceneRenderer") {
+    constexpr int kW = 128;
+    constexpr int kH = 72;
+    auto readRgba = [&]() {
+      std::vector<uint8_t> px;
+      int rw = 0, rh = 0;
+      REQUIRE(device.readRenderTargetRgba(renderer.finalRenderTarget(), rw, rh, px, true));
+      return px;
+    };
+    auto sumLuma = [](const std::vector<uint8_t>& rgba) -> int64_t {
+      int64_t s = 0;
+      for (size_t i = 0; i + 3 < rgba.size(); i += 4u) {
+        s += rgba[i + 0] + rgba[i + 1] + rgba[i + 2];
+      }
+      return s;
+    };
+
+    // A: Keyframed Image ColorHsla + BlurEffect blurRadius + Composition exposureEv
+    iota::model::Project proj;
+    proj.version = "10";
+    proj.compositions.push_back(iota::model::createDefaultComposition(0));
+
+    auto imgEl = iota::model::createDefaultElement(iota::model::ElementType::Image);
+    imgEl.props.setString("customImage", "internalres:white", "img", "1_appearance");
+    imgEl.props.setString("blendMode", "Alpha", "sel Alpha", "0_general");
+    proj.compositions[0].elements.push_back(std::move(imgEl));
+
+    auto blurEl = iota::model::createDefaultElement(iota::model::ElementType::BlurEffect);
+    proj.compositions[0].elements.push_back(std::move(blurEl));
+
+    proj.desktopTracks = {
+        {0, 0, "Color",
+         {{0.0, iota::core::ColorHslaNorm{0.0f, 0.0f, 0.15f, 1.0f}, iota::model::KeyframeEasing::EaseInOut},
+          {1.0, iota::core::ColorHslaNorm{0.0f, 0.0f, 1.0f, 1.0f}, iota::model::KeyframeEasing::Linear}},
+         iota::model::KeyframeValueType::ColorHsla},
+        {0, 1, "blurRadius",
+         {{0.0, 0.0f, iota::model::KeyframeEasing::Linear},
+          {1.0, 6.0f, iota::model::KeyframeEasing::Linear}},
+         iota::model::KeyframeValueType::Float},
+        {0, -1, "exposureEv",
+         {{0.0, -2.0f, iota::model::KeyframeEasing::Linear},
+          {1.0, 1.0f, iota::model::KeyframeEasing::Linear}},
+         iota::model::KeyframeValueType::Float},
+    };
+
+    renderer.resetSimulation();
+    REQUIRE(renderer.renderFrame(proj, audio, {1.0f / 60.0f, 0.0, 0.0, true, 0.0f, false, 60.0f}, kW, kH));
+    const int64_t lumaDim = sumLuma(readRgba());
+
+    REQUIRE(renderer.renderFrame(proj, audio, {1.0f / 60.0f, 1.0, 1.0, true, 0.0f, false, 60.0f}, kW, kH));
+    const int64_t lumaBright = sumLuma(readRgba());
+    CHECK(lumaBright > lumaDim + 150000);
+
+    // B: CustomShader with // @param u_gain animated from 0.1 -> 0.9
+    iota::model::Project csProj;
+    csProj.version = "10";
+    csProj.compositions.push_back(iota::model::createDefaultComposition(0));
+    csProj.compositions[0].props.getOrAdd("hdrPipeline").value = false;
+
+    auto csEl = iota::model::createDefaultElement(iota::model::ElementType::CustomShader);
+    csEl.props.setString("TargetImage", "internalres:white", "img", "1_appearance");
+    csEl.props.setString("blendMode", "Alpha", "sel Alpha", "0_general");
+    csEl.props.setVec2("scale", {1.0f, 1.0f}, -10.0f, 10.0f, "0_general");
+    csEl.props.setString(
+        "shaderFragment",
+        "// @param u_gain float 0.0 0.0 2.0 \"Gain\"\nuniform float u_gain;\nvoid main() { gl_FragColor = vec4(u_gain, u_gain, u_gain, 1.0); }\n",
+        "code",
+        "1_shader");
+    csProj.compositions[0].elements.push_back(std::move(csEl));
+    csProj.desktopTracks = {
+        {0, 0, "u_gain",
+         {{0.0, 0.1f, iota::model::KeyframeEasing::Linear},
+          {1.0, 0.9f, iota::model::KeyframeEasing::Linear}},
+         iota::model::KeyframeValueType::Float},
+    };
+
+    renderer.resetSimulation();
+    iota::engine::RenderFrameStats stCs0, stCs1;
+    REQUIRE(renderer.renderFrame(csProj, audio, {1.0f / 60.0f, 0.0, 0.0, true, 0.0f, false, 60.0f}, kW, kH, {}, &stCs0));
+    CHECK(stCs0.lastError.empty());
+    const int64_t lumaCs0 = sumLuma(readRgba());
+
+    REQUIRE(renderer.renderFrame(csProj, audio, {1.0f / 60.0f, 1.0, 1.0, true, 0.0f, false, 60.0f}, kW, kH, {}, &stCs1));
+    CHECK(stCs1.lastError.empty());
+    const int64_t lumaCs1 = sumLuma(readRgba());
+    CHECK(lumaCs1 > lumaCs0 + 200000);
+  }
+
   renderer.shutdown();
   device.shutdown();
   glfwDestroyWindow(win);
