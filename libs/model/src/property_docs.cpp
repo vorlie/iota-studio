@@ -1044,8 +1044,8 @@ constexpr PropertyDoc kSharedPropertyDocs[] = {
      "Optional custom vertex shader stage (leave blank to use the standard rotated quad transform).",
      "Auto-upgrades legacy desktop/ES snippets to GLSL 450 core unless #version is specified.", "GLSL"},
     {"shaderFragment", "Fragment Shader (GLSL)",
-     "Custom pixel shader receiving u_texture, v_uv, v_color, u_time, u_resolution, u_beat, and u_soundKeys.",
-     "See Built-in Docs -> Custom Shaders for copyable GLSL 450 starter templates and uniform names.", "GLSL"},
+     "Custom pixel shader receiving u_texture, v_uv, v_color, u_time, u_resolution, u_beat, u_soundKeys, u_hdrGain, and u_opacity.",
+     "Declare // @param lines before matching uniforms to expose sliders, color pickers, and keyframes automatically. See Built-in Docs -> Custom Shaders.", "GLSL"},
 
     // Composition
     {"introBlendMode", "Transition Blend Mode",
@@ -1381,8 +1381,8 @@ const std::vector<ElementDoc>& buildElementDocs() {
       {ElementType::CustomShader,
        "Custom Shader (GLSL 450)",
        "Effects",
-       "Runs user-authored GLSL vertex and fragment shaders over a source texture/composition with real-time audio uniforms (u_beat, u_soundKeys, u_time, u_resolution).",
-       "Omit #version for quick fragment snippets (auto-upgraded to GLSL 450 core), or check Built-in Docs -> Custom Shaders to copy a starter template."},
+       "Runs user-authored or built-in GLSL vertex/fragment shaders over a source texture/composition with real-time uniforms (u_beat, u_soundKeys, u_time, u_resolution, u_hdrGain, u_opacity) and UI-exposed @param controls.",
+       "Browse 21 built-in UI-controllable shaders in the Asset Browser, use // @param comments for Inspector sliders and keyframes, or check Built-in Docs -> Custom Shaders."},
   };
   return kDocs;
 }

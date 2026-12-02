@@ -23,6 +23,7 @@ namespace iota::studio {
 
 enum class DocsTopic {
   QuickStart,
+  TimelineAndKeyframes,
   ElementReference,
   AudioReactivity,
   TextTokensAndUris,

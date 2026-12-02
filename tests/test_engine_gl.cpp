@@ -22,6 +22,7 @@
 #include "iota/engine/font_atlas.hpp"
 #include "iota/engine/layout.hpp"
 #include "iota/engine/scene_renderer.hpp"
+#include "iota/engine/shader_params.hpp"
 #include "iota/model/scene.hpp"
 #include "iota/preset_io/preset_io.hpp"
 #include "iota/preset_io/project_manager.hpp"
@@ -1881,7 +1882,16 @@ TEST_CASE("GL45 HDR additive alpha clamp, CustomShader error persistence, and GL
 
   SUBCASE("BuiltinShaderLibrary presets compile cleanly on OpenGL 4.5 and support canvas-below capture") {
     const auto& presets = iota::engine::listBuiltinShaderPresets();
-    CHECK(presets.size() == 15);
+    CHECK(presets.size() == 21);
+
+    for (const char* expectedId :
+         {"aurora_borealis", "s_blur_h", "s_blur_v", "s_glow_h", "s_glow_v", "water_droplets"}) {
+      CAPTURE(expectedId);
+      CHECK(iota::engine::findBuiltinShaderPreset(expectedId) != nullptr);
+    }
+    const auto* glowV = iota::engine::findBuiltinShaderPreset("s_glow_v");
+    REQUIRE(glowV != nullptr);
+    CHECK(glowV->defaultBlendMode == "Add");
 
     iota::model::Project dedupProj;
     const auto* grain = iota::engine::findBuiltinShaderPreset("film_grain");
@@ -1892,6 +1902,9 @@ TEST_CASE("GL45 HDR additive alpha clamp, CustomShader error persistence, and GL
 
     for (const auto& preset : presets) {
       INFO("Testing built-in shader preset: " << preset.id);
+      const auto params = iota::engine::parseShaderParamAnnotations(preset.fragmentSource);
+      CHECK_MESSAGE(!params.empty(), "Built-in shader missing @param UI annotations: " << preset.id);
+
       iota::model::Project proj;
       proj.compositions.push_back(iota::model::createDefaultComposition(0));
 
@@ -1905,6 +1918,7 @@ TEST_CASE("GL45 HDR additive alpha clamp, CustomShader error persistence, and GL
       auto cs = iota::model::createDefaultElement(iota::model::ElementType::CustomShader);
       cs.displayName = std::string(preset.displayName);
       REQUIRE(iota::model::assignAssetToElement(cs, "local:" + assetName, false));
+      CHECK(iota::engine::syncShaderParamsToElementProps(cs, params));
       cs.props.getOrAdd("TargetImage").value = std::string(preset.defaultTarget);
       cs.props.getOrAdd("blendMode").value = std::string(preset.defaultBlendMode);
       cs.props.setVec2("scale", {1.0f, 1.0f}, 0.0f, 2.0f, "0_general");

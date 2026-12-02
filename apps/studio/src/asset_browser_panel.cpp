@@ -18,6 +18,7 @@
 #include "iota/core/procedural_assets.hpp"
 #include "iota/core/utf8_path.hpp"
 #include "iota/engine/builtin_shader_library.hpp"
+#include "iota/engine/shader_params.hpp"
 
 #include "imgui.h"
 
@@ -209,6 +210,10 @@ void addCustomShaderLayerFromBuiltin(iota::model::Project& project,
   auto el = iota::model::createDefaultElement(iota::model::ElementType::CustomShader);
   el.displayName = std::string(preset.displayName);
   iota::model::assignAssetToElement(el, "local:" + fileName, false);
+  const auto parsedParams = iota::engine::parseShaderParamAnnotations(preset.fragmentSource);
+  if (!parsedParams.empty()) {
+    iota::engine::syncShaderParamsToElementProps(el, parsedParams);
+  }
   if (!preset.defaultTarget.empty()) {
     el.props.getOrAdd("TargetImage").value = std::string(preset.defaultTarget);
   }
