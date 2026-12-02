@@ -88,19 +88,6 @@ bool isVec2PropertySeparated(const std::vector<iota::model::KeyframeTrack>& trac
   return sepSet.count(makeSepDimKey(compIdx, elemIdx, propPath)) > 0;
 }
 
-const char* shortEasingLabel(iota::model::KeyframeEasing e) noexcept {
-  switch (e) {
-    case iota::model::KeyframeEasing::Hold: return "Hold";
-    case iota::model::KeyframeEasing::EaseIn: return "In";
-    case iota::model::KeyframeEasing::EaseOut: return "Out";
-    case iota::model::KeyframeEasing::EaseInOut: return "I/O";
-    case iota::model::KeyframeEasing::CubicBezier: return "Bez";
-    case iota::model::KeyframeEasing::Linear:
-    default:
-      return "Lin";
-  }
-}
-
 std::string formatTimecode(double sec, TimelinePanelState::TimecodeFormat fmt, int fps) {
   const double s = std::max(0.0, sec);
   const int safeFps = std::clamp(fps, 1, 240);
@@ -618,7 +605,22 @@ void renderTimelinePanel(iota::model::Project& project,
     ImGui::DragFloat("##tl_bpm", &state.bpm, 0.5f, 30.0f, 300.0f, "%.0f BPM");
   }
   ImGui::SameLine();
-  ImGui::Checkbox("Curves", &state.showCurveEditor);
+  if (state.graphEditorActive) {
+    ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.16f, 0.52f, 0.72f, 1.0f));
+    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.22f, 0.62f, 0.84f, 1.0f));
+  }
+  if (ImGui::SmallButton("Graph Editor")) {
+    state.graphEditorActive = !state.graphEditorActive;
+    if (state.graphEditorActive) {
+      state.graphEditor.fitYRequested = true;
+    }
+  }
+  if (state.graphEditorActive) {
+    ImGui::PopStyleColor(2);
+  }
+  if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) {
+    ImGui::SetTooltip("Toggle Timeline Graph Editor (Value & Speed Curves)");
+  }
   ImGui::SameLine();
   ImGui::Checkbox("Spectrum", &state.showSpectrumMeter);
 
@@ -728,8 +730,8 @@ void renderTimelinePanel(iota::model::Project& project,
   }
   const double timelineSpanSec = std::max({10.0, audioDurSec, compDurSec, maxLayerOutSec});
 
-  const float curvePanelH = state.showCurveEditor ? 122.0f : 0.0f;
-  const float availH = std::max(90.0f, ImGui::GetContentRegionAvail().y - curvePanelH);
+  const float geToolbarH = state.graphEditorActive ? 34.0f : 0.0f;
+  const float availH = std::max(90.0f, ImGui::GetContentRegionAvail().y - geToolbarH);
 
   constexpr float kRulerH = 22.0f;
   const float waveformH = audio.hasTrack() ? 32.0f : 0.0f;
@@ -856,6 +858,34 @@ void renderTimelinePanel(iota::model::Project& project,
     }
   }
 
+  std::vector<int> graphVisibleTracks;
+  auto pushUniqueGraphTrack = [&](int ti) {
+    if (ti < 0) return;
+    if (std::find(graphVisibleTracks.begin(), graphVisibleTracks.end(), ti) == graphVisibleTracks.end()) {
+      graphVisibleTracks.push_back(ti);
+    }
+  };
+  if (compRowExpanded) {
+    for (int ti : compPropTracks) pushUniqueGraphTrack(ti);
+  }
+  for (int ei = 0; ei < nElems; ++ei) {
+    for (const auto& sr : elemSubRows[static_cast<size_t>(ei)]) {
+      if (sr.trackIdx >= 0) pushUniqueGraphTrack(sr.trackIdx);
+    }
+  }
+  if (graphVisibleTracks.empty()) {
+    for (int ei = 0; ei < nElems; ++ei) {
+      if (!hierarchyState.isElementSelected(state.activeCompIdx, ei)) continue;
+      for (int ti : elemPropTracks[static_cast<size_t>(ei)]) pushUniqueGraphTrack(ti);
+    }
+  }
+  if (graphVisibleTracks.empty()) {
+    for (int ti : compPropTracks) pushUniqueGraphTrack(ti);
+    for (int ei = 0; ei < nElems; ++ei) {
+      for (int ti : elemPropTracks[static_cast<size_t>(ei)]) pushUniqueGraphTrack(ti);
+    }
+  }
+
   int ctxLayerElem = -1;
   bool openKeyPopup = false;
   bool openPropCtxPopup = false;
@@ -926,7 +956,7 @@ void renderTimelinePanel(iota::model::Project& project,
     dl->AddRectFilled(ImVec2(trackX0, winPos.y), ImVec2(trackX1, winPos.y + kRulerH), IM_COL32(28, 33, 42, 255));
     dl->AddLine(ImVec2(trackX0, winPos.y + kRulerH), ImVec2(trackX1, winPos.y + kRulerH), IM_COL32(60, 70, 88, 255));
 
-    if (state.showBeatGrid && state.bpm > 1.0f) {
+    if (!state.graphEditorActive && state.showBeatGrid && state.bpm > 1.0f) {
       const double period = 60.0 / static_cast<double>(state.bpm);
       const double firstBeat =
           static_cast<double>(state.beatOffsetSec) +
@@ -1013,18 +1043,20 @@ void renderTimelinePanel(iota::model::Project& project,
     }
 
     // Background marquee catch area on track canvas (allows overlapping foreground items)
-    ImGui::SetCursorScreenPos(ImVec2(trackX0 + 3.0f, waveY1));
-    ImGui::SetNextItemAllowOverlap();
-    ImGui::InvisibleButton("##tl_marquee_bg", ImVec2(std::max(1.0f, trackW - 3.0f), std::max(kRowH, totalRowsH + 8.0f)));
-    if (ImGui::IsItemActivated()) {
-      state.dragKind = TimelinePanelState::DragKind::MarqueeSelect;
-      state.marqueeStartX = mousePos.x;
-      state.marqueeStartY = mousePos.y;
-      state.marqueeCurX = mousePos.x;
-      state.marqueeCurY = mousePos.y;
-      state.marqueeAdditive = ImGui::GetIO().KeyShift;
-      if (!state.marqueeAdditive) {
-        state.clearKeySelection();
+    if (!state.graphEditorActive) {
+      ImGui::SetCursorScreenPos(ImVec2(trackX0 + 3.0f, waveY1));
+      ImGui::SetNextItemAllowOverlap();
+      ImGui::InvisibleButton("##tl_marquee_bg", ImVec2(std::max(1.0f, trackW - 3.0f), std::max(kRowH, totalRowsH + 8.0f)));
+      if (ImGui::IsItemActivated()) {
+        state.dragKind = TimelinePanelState::DragKind::MarqueeSelect;
+        state.marqueeStartX = mousePos.x;
+        state.marqueeStartY = mousePos.y;
+        state.marqueeCurX = mousePos.x;
+        state.marqueeCurY = mousePos.y;
+        state.marqueeAdditive = ImGui::GetIO().KeyShift;
+        if (!state.marqueeAdditive) {
+          state.clearKeySelection();
+        }
       }
     }
 
@@ -1388,65 +1420,67 @@ void renderTimelinePanel(iota::model::Project& project,
         ImGui::PopStyleVar();
 
         // 5. Keyframe icons & interaction on the right lane
-        if (ti >= 0) {
-          trPtr = &project.desktopTracks[static_cast<size_t>(ti)];
-          dl->PushClipRect(ImVec2(trackX0, sy0), ImVec2(trackX1, sy1), true);
-          dl->AddLine(ImVec2(trackX0, midY), ImVec2(trackX1, midY), IM_COL32(42, 50, 62, 160));
-          for (int ki = 0; ki < static_cast<int>(trPtr->keyframes.size()); ++ki) {
-            const auto& kf = trPtr->keyframes[static_cast<size_t>(ki)];
-            const float kx = secToX(kf.timeSec);
-            marqueeHits.push_back({ti, ki, kx, midY});
-            if (kx < trackX0 - 8.0f || kx > trackX1 + 8.0f) continue;
+        if (!state.graphEditorActive) {
+          if (ti >= 0) {
+            trPtr = &project.desktopTracks[static_cast<size_t>(ti)];
+            dl->PushClipRect(ImVec2(trackX0, sy0), ImVec2(trackX1, sy1), true);
+            dl->AddLine(ImVec2(trackX0, midY), ImVec2(trackX1, midY), IM_COL32(42, 50, 62, 160));
+            for (int ki = 0; ki < static_cast<int>(trPtr->keyframes.size()); ++ki) {
+              const auto& kf = trPtr->keyframes[static_cast<size_t>(ki)];
+              const float kx = secToX(kf.timeSec);
+              marqueeHits.push_back({ti, ki, kx, midY});
+              if (kx < trackX0 - 8.0f || kx > trackX1 + 8.0f) continue;
 
-            const bool kSel = state.isKeySelected(ti, ki);
-            const float r = kSel ? 5.6f : 4.6f;
-            drawKeyframeIcon(dl, ImVec2(kx, midY), r, kf.easing, kSel);
+              const bool kSel = state.isKeySelected(ti, ki);
+              const float r = kSel ? 5.6f : 4.6f;
+              drawKeyframeIcon(dl, ImVec2(kx, midY), r, kf.easing, kSel);
 
-            ImGui::PushID(ki);
-            ImGui::SetCursorScreenPos(ImVec2(kx - 6.0f, sy0 + 2.0f));
-            ImGui::InvisibleButton("##kf_hit", ImVec2(12.0f, kSubRowH - 4.0f));
-            if (ImGui::IsItemHovered() && !ImGui::GetIO().MouseDown[0]) {
-              ImGui::SetTooltip("%.3fs (f%d) [%s]", kf.timeSec,
-                                static_cast<int>(std::llround(kf.timeSec * static_cast<double>(safeFps))),
-                                std::string(iota::model::keyframeEasingToString(kf.easing)).c_str());
-            }
-            if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
-              state.selectSingleKey(ti, ki);
-              state.openKeyEditPopup = true;
-              state.editKeyTrackIdx = ti;
-              state.editKeyIdx = ki;
-              state.dragKind = TimelinePanelState::DragKind::None;
-            } else if (ImGui::IsItemActivated()) {
-              const ImGuiIO& io = ImGui::GetIO();
-              if (io.KeyShift || io.KeyCtrl) {
-                auto itSel = std::find(state.selectedKeys.begin(), state.selectedKeys.end(),
-                                       TimelinePanelState::SelectedKeyRef{ti, ki});
-                if (itSel != state.selectedKeys.end()) {
-                  state.selectedKeys.erase(itSel);
-                } else {
-                  state.selectedKeys.push_back({ti, ki});
+              ImGui::PushID(ki);
+              ImGui::SetCursorScreenPos(ImVec2(kx - 6.0f, sy0 + 2.0f));
+              ImGui::InvisibleButton("##kf_hit", ImVec2(12.0f, kSubRowH - 4.0f));
+              if (ImGui::IsItemHovered() && !ImGui::GetIO().MouseDown[0]) {
+                ImGui::SetTooltip("%.3fs (f%d) [%s]", kf.timeSec,
+                                  static_cast<int>(std::llround(kf.timeSec * static_cast<double>(safeFps))),
+                                  std::string(iota::model::keyframeEasingToString(kf.easing)).c_str());
+              }
+              if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
+                state.selectSingleKey(ti, ki);
+                state.openKeyEditPopup = true;
+                state.editKeyTrackIdx = ti;
+                state.editKeyIdx = ki;
+                state.dragKind = TimelinePanelState::DragKind::None;
+              } else if (ImGui::IsItemActivated()) {
+                const ImGuiIO& io = ImGui::GetIO();
+                if (io.KeyShift || io.KeyCtrl) {
+                  auto itSel = std::find(state.selectedKeys.begin(), state.selectedKeys.end(),
+                                         TimelinePanelState::SelectedKeyRef{ti, ki});
+                  if (itSel != state.selectedKeys.end()) {
+                    state.selectedKeys.erase(itSel);
+                  } else {
+                    state.selectedKeys.push_back({ti, ki});
+                  }
+                  state.syncPrimaryKeyFromSelection();
+                } else if (!kSel) {
+                  state.selectSingleKey(ti, ki);
                 }
-                state.syncPrimaryKeyFromSelection();
-              } else if (!kSel) {
-                state.selectSingleKey(ti, ki);
+                if (state.isKeySelected(ti, ki)) {
+                  startKeyDrag(ti, ki, kf.timeSec);
+                }
               }
-              if (state.isKeySelected(ti, ki)) {
-                startKeyDrag(ti, ki, kf.timeSec);
+              if (ImGui::IsItemClicked(ImGuiMouseButton_Right)) {
+                if (!kSel) {
+                  state.selectSingleKey(ti, ki);
+                }
+                openKeyPopup = true;
               }
+              ImGui::PopID();
             }
-            if (ImGui::IsItemClicked(ImGuiMouseButton_Right)) {
-              if (!kSel) {
-                state.selectSingleKey(ti, ki);
-              }
-              openKeyPopup = true;
-            }
-            ImGui::PopID();
+            dl->PopClipRect();
+          } else {
+            dl->PushClipRect(ImVec2(trackX0, sy0), ImVec2(trackX1, sy1), true);
+            dl->AddLine(ImVec2(trackX0, midY), ImVec2(trackX1, midY), IM_COL32(34, 40, 50, 120));
+            dl->PopClipRect();
           }
-          dl->PopClipRect();
-        } else {
-          dl->PushClipRect(ImVec2(trackX0, sy0), ImVec2(trackX1, sy1), true);
-          dl->AddLine(ImVec2(trackX0, midY), ImVec2(trackX1, midY), IM_COL32(34, 40, 50, 120));
-          dl->PopClipRect();
         }
         ImGui::PopID();
       }
@@ -1478,18 +1512,20 @@ void renderTimelinePanel(iota::model::Project& project,
         hierarchyState.selectComposition(state.activeCompIdx);
         actions.selectionChanged = true;
       }
-      dl->PushClipRect(ImVec2(trackX0, ry0), ImVec2(trackX1, ry1), true);
-      for (int ti : compPropTracks) {
-        const auto& tr = project.desktopTracks[static_cast<size_t>(ti)];
-        for (int ki = 0; ki < static_cast<int>(tr.keyframes.size()); ++ki) {
-          const auto& kf = tr.keyframes[static_cast<size_t>(ki)];
-          const float kx = secToX(kf.timeSec);
-          if (kx < trackX0 - 4.0f || kx > trackX1 + 4.0f) continue;
-          const float ky = 0.5f * (ry0 + ry1);
-          drawKeyframeIcon(dl, ImVec2(kx, ky), 4.0f, kf.easing, state.isKeySelected(ti, ki));
+      if (!state.graphEditorActive) {
+        dl->PushClipRect(ImVec2(trackX0, ry0), ImVec2(trackX1, ry1), true);
+        for (int ti : compPropTracks) {
+          const auto& tr = project.desktopTracks[static_cast<size_t>(ti)];
+          for (int ki = 0; ki < static_cast<int>(tr.keyframes.size()); ++ki) {
+            const auto& kf = tr.keyframes[static_cast<size_t>(ki)];
+            const float kx = secToX(kf.timeSec);
+            if (kx < trackX0 - 4.0f || kx > trackX1 + 4.0f) continue;
+            const float ky = 0.5f * (ry0 + ry1);
+            drawKeyframeIcon(dl, ImVec2(kx, ky), 4.0f, kf.easing, state.isKeySelected(ti, ki));
+          }
         }
+        dl->PopClipRect();
       }
-      dl->PopClipRect();
       ImGui::PopID();
 
       if (compRowExpanded) {
@@ -1625,241 +1661,16 @@ void renderTimelinePanel(iota::model::Project& project,
         }
       }
 
-      dl->PushClipRect(ImVec2(trackX0, rowY0), ImVec2(trackX1, rowY1), true);
-      if (!trimmable) {
-        const float bx0 = std::max(trackX0, secToX(0.0));
-        const float bx1 = std::min(trackX1, secToX(compDurSec));
-        if (bx1 > bx0 + 2.0f) {
-          dl->AddRectFilled(ImVec2(bx0, rowY0 + 4.0f), ImVec2(bx1, rowY1 - 4.0f), IM_COL32(65, 68, 76, 120), 3.0f);
-          dl->AddText(ImVec2(bx0 + 6.0f, rowY0 + 5.0f), IM_COL32(180, 185, 195, 190), "Global Audio Analysis");
-          ImGui::SetCursorScreenPos(ImVec2(bx0, rowY0 + 4.0f));
-          ImGui::InvisibleButton("##nontrim_bar", ImVec2(std::max(4.0f, bx1 - bx0), kRowH - 8.0f));
-          if (ImGui::IsItemClicked(ImGuiMouseButton_Right)) {
-            if (!selected) {
-              hierarchyState.selectSingleElement(state.activeCompIdx, ei);
-              actions.selectionChanged = true;
-            }
-            ctxLayerElem = ei;
-          }
-        }
-      } else {
-        const float inPt = std::max(0.0f, el.props.getFloat("inPointSec", 0.0f));
-        const float outPtRaw = el.props.getFloat("outPointSec", -1.0f);
-        const bool outUnbounded = (outPtRaw < 0.0f);
-        const double effOutSec = outUnbounded ? compDurSec : std::max(static_cast<double>(inPt) + 0.05, static_cast<double>(outPtRaw));
-        const float fadeIn = std::max(0.0f, el.props.getFloat("fadeInSec", 0.0f));
-        const float fadeOut = std::max(0.0f, el.props.getFloat("fadeOutSec", 0.0f));
-
-        const float rawX0 = secToX(static_cast<double>(inPt));
-        const float rawX1 = secToX(effOutSec);
-        const float visX0 = std::max(trackX0, rawX0);
-        const float visX1 = std::min(trackX1, rawX1);
-        const float barY0 = rowY0 + 3.0f;
-        const float barY1 = rowY1 - 3.0f;
-
-        if (visX1 > visX0 + 1.0f) {
-          const ImU32 barCol = colorForElementBar(el.type, selected, vis);
-          dl->AddRectFilled(ImVec2(visX0, barY0), ImVec2(visX1, barY1), barCol, 3.0f);
-          dl->AddRect(ImVec2(visX0, barY0), ImVec2(visX1, barY1),
-                      selected ? IM_COL32(130, 215, 255, 255) : IM_COL32(15, 18, 24, 180), 3.0f);
-
-          if (fadeIn > 0.01f) {
-            const float fX = std::min(visX1, secToX(static_cast<double>(inPt) + static_cast<double>(fadeIn)));
-            if (fX > rawX0 + 2.0f && rawX0 >= trackX0 - 400.0f) {
-              dl->AddTriangleFilled(ImVec2(rawX0, barY0), ImVec2(fX, barY0), ImVec2(rawX0, barY1),
-                                    IM_COL32(12, 16, 22, 130));
-            }
-          }
-          if (fadeOut > 0.01f) {
-            const float fX = std::max(visX0, secToX(effOutSec - static_cast<double>(fadeOut)));
-            if (rawX1 > fX + 2.0f && rawX1 <= trackX1 + 400.0f) {
-              dl->AddTriangleFilled(ImVec2(fX, barY0), ImVec2(rawX1, barY0), ImVec2(rawX1, barY1),
-                                    IM_COL32(12, 16, 22, 130));
-            }
-          }
-
-          if (rawX0 >= trackX0 - 2.0f && rawX0 <= trackX1) {
-            dl->AddRectFilled(ImVec2(rawX0, barY0), ImVec2(std::min(visX1, rawX0 + 5.0f), barY1),
-                              IM_COL32(230, 240, 255, 175), 2.0f);
-          }
-          if (rawX1 >= trackX0 && rawX1 <= trackX1 + 2.0f) {
-            dl->AddRectFilled(ImVec2(std::max(visX0, rawX1 - 5.0f), barY0), ImVec2(rawX1, barY1),
-                              outUnbounded ? IM_COL32(170, 190, 215, 110) : IM_COL32(230, 240, 255, 195), 2.0f);
-          }
-
-          if (visX1 - visX0 > 38.0f) {
-            dl->AddText(ImVec2(visX0 + 8.0f, barY0 + 2.0f), IM_COL32(242, 247, 255, vis ? 235 : 140),
-                        el.displayName.c_str());
-          }
-        }
-
-        // Interactive Collapsed Summary Diamonds BEFORE clip body so clicks/drags on summary diamonds win
-        if (!expanded && !trList.empty()) {
-          struct SummaryCluster {
-            double timeSec = 0.0;
-            std::vector<TimelinePanelState::SelectedKeyRef> refs;
-          };
-          std::vector<TimelinePanelState::SelectedKeyRef> allRefs;
-          for (int ti : trList) {
-            const int kc = static_cast<int>(project.desktopTracks[static_cast<size_t>(ti)].keyframes.size());
-            for (int ki = 0; ki < kc; ++ki) {
-              allRefs.push_back({ti, ki});
-            }
-          }
-          std::sort(allRefs.begin(), allRefs.end(), [&](const auto& a, const auto& b) {
-            return project.desktopTracks[static_cast<size_t>(a.trackIdx)].keyframes[static_cast<size_t>(a.keyIdx)].timeSec <
-                   project.desktopTracks[static_cast<size_t>(b.trackIdx)].keyframes[static_cast<size_t>(b.keyIdx)].timeSec;
-          });
-          std::vector<SummaryCluster> clusters;
-          for (const auto& r : allRefs) {
-            const double t = project.desktopTracks[static_cast<size_t>(r.trackIdx)].keyframes[static_cast<size_t>(r.keyIdx)].timeSec;
-            if (clusters.empty() || std::abs(t - clusters.back().timeSec) > 0.005) {
-              clusters.push_back({t, {r}});
-            } else {
-              clusters.back().refs.push_back(r);
-            }
-          }
-          const float ky = 0.5f * (barY0 + barY1);
-          for (int ci2 = 0; ci2 < static_cast<int>(clusters.size()); ++ci2) {
-            const auto& cl = clusters[static_cast<size_t>(ci2)];
-            const float kx = secToX(cl.timeSec);
-            if (kx < trackX0 - 6.0f || kx > trackX1 + 6.0f) continue;
-            bool allSel = true;
-            for (const auto& r : cl.refs) {
-              if (!state.isKeySelected(r.trackIdx, r.keyIdx)) {
-                allSel = false;
-                break;
-              }
-            }
-            const float dr = allSel ? 5.0f : 4.2f;
-            dl->AddQuadFilled(ImVec2(kx, ky - dr), ImVec2(kx + dr, ky),
-                              ImVec2(kx, ky + dr), ImVec2(kx - dr, ky),
-                              allSel ? IM_COL32(95, 220, 255, 255) : IM_COL32(250, 208, 68, 245));
-            dl->AddQuad(ImVec2(kx, ky - dr), ImVec2(kx + dr, ky),
-                        ImVec2(kx, ky + dr), ImVec2(kx - dr, ky),
-                        allSel ? IM_COL32(255, 255, 255, 255) : IM_COL32(25, 20, 10, 220));
-
-            ImGui::PushID(30000 + ci2);
-            ImGui::SetCursorScreenPos(ImVec2(kx - 5.0f, barY0));
-            ImGui::InvisibleButton("##sum_kf", ImVec2(10.0f, barY1 - barY0));
-            if (ImGui::IsItemHovered() && !ImGui::GetIO().MouseDown[0]) {
-              ImGui::SetTooltip("%zu keyframe(s) @ %.3fs (drag to move)", cl.refs.size(), cl.timeSec);
-            }
-            if (ImGui::IsItemActivated()) {
-              const ImGuiIO& io = ImGui::GetIO();
-              if (io.KeyShift || io.KeyCtrl) {
-                if (allSel) {
-                  for (const auto& r : cl.refs) {
-                    state.selectedKeys.erase(std::remove(state.selectedKeys.begin(), state.selectedKeys.end(), r),
-                                             state.selectedKeys.end());
-                  }
-                } else {
-                  for (const auto& r : cl.refs) {
-                    if (!state.isKeySelected(r.trackIdx, r.keyIdx)) state.selectedKeys.push_back(r);
-                  }
-                }
-                state.syncPrimaryKeyFromSelection();
-              } else if (!allSel) {
-                state.selectedKeys = cl.refs;
-                state.syncPrimaryKeyFromSelection();
-              }
-              if (!cl.refs.empty() && state.isKeySelected(cl.refs.front().trackIdx, cl.refs.front().keyIdx)) {
-                startKeyDrag(cl.refs.front().trackIdx, cl.refs.front().keyIdx, cl.timeSec);
-              }
-            }
-            if (ImGui::IsItemClicked(ImGuiMouseButton_Right)) {
-              if (!allSel) {
-                state.selectedKeys = cl.refs;
-                state.syncPrimaryKeyFromSelection();
-              }
-              openKeyPopup = true;
-            }
-            ImGui::PopID();
-          }
-        }
-
-        constexpr float kHandleW = 7.0f;
-        if (visX1 > visX0 + 2.0f) {
-          const float ix0 = std::max(trackX0, rawX0 - 2.0f);
-          const float ix1 = std::min(trackX1, rawX1 + 2.0f);
-          const float iw = std::max(4.0f, ix1 - ix0);
-
-          if (rawX0 >= trackX0 - 4.0f && rawX0 <= trackX1 + 4.0f) {
-            ImGui::SetCursorScreenPos(ImVec2(ix0, barY0));
-            ImGui::SetNextItemAllowOverlap();
-            ImGui::InvisibleButton("##trim_l", ImVec2(std::min(kHandleW, iw), barY1 - barY0));
-            if (ImGui::IsItemHovered() ||
-                (state.dragKind == TimelinePanelState::DragKind::TrimLeft && state.dragElemIdx == ei)) {
-              ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeEW);
-            }
-            if (ImGui::IsItemActivated()) {
-              state.dragKind = TimelinePanelState::DragKind::TrimLeft;
-              state.dragCompIdx = state.activeCompIdx;
-              state.dragElemIdx = ei;
-              state.dragStartMouseX = mousePos.x;
-              state.dragInitInSec = static_cast<double>(inPt);
-              state.dragInitOutSec = static_cast<double>(outPtRaw);
-              state.dragMutated = false;
-              hierarchyState.selectSingleElement(state.activeCompIdx, ei);
-              actions.selectionChanged = true;
-            }
-          }
-
-          if (rawX1 >= trackX0 - 4.0f && rawX1 <= trackX1 + 4.0f) {
-            const float rx0 = std::max(ix0, ix1 - std::min(kHandleW, iw));
-            ImGui::SetCursorScreenPos(ImVec2(rx0, barY0));
-            ImGui::SetNextItemAllowOverlap();
-            ImGui::InvisibleButton("##trim_r", ImVec2(std::max(4.0f, ix1 - rx0), barY1 - barY0));
-            if (ImGui::IsItemHovered() ||
-                (state.dragKind == TimelinePanelState::DragKind::TrimRight && state.dragElemIdx == ei)) {
-              ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeEW);
-            }
-            if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
-              el.props.setFloat("outPointSec", -1.0f, -1.0f, 3600.0f, "9_timeline");
-              actions.undoSnapshotNeeded = true;
-              actions.editLabel = "Reset Out-Point (Full Track)";
-              state.dragKind = TimelinePanelState::DragKind::None;
-            } else if (ImGui::IsItemActivated()) {
-              state.dragKind = TimelinePanelState::DragKind::TrimRight;
-              state.dragCompIdx = state.activeCompIdx;
-              state.dragElemIdx = ei;
-              state.dragStartMouseX = mousePos.x;
-              state.dragInitInSec = static_cast<double>(inPt);
-              state.dragInitOutSec = (outPtRaw < 0.0f) ? effOutSec : static_cast<double>(outPtRaw);
-              state.dragMutated = false;
-              hierarchyState.selectSingleElement(state.activeCompIdx, ei);
-              actions.selectionChanged = true;
-            }
-          }
-
-          const float bxStart = ix0 + ((rawX0 >= trackX0 - 4.0f) ? std::min(kHandleW, iw * 0.25f) : 0.0f);
-          const float bxEnd = ix1 - ((rawX1 <= trackX1 + 4.0f) ? std::min(kHandleW, iw * 0.25f) : 0.0f);
-          if (bxEnd > bxStart + 2.0f) {
-            ImGui::SetCursorScreenPos(ImVec2(bxStart, barY0));
-            ImGui::SetNextItemAllowOverlap();
-            ImGui::InvisibleButton("##clip_body", ImVec2(bxEnd - bxStart, barY1 - barY0));
-            if (ImGui::IsItemActivated()) {
-              state.dragKind = TimelinePanelState::DragKind::ClipBody;
-              state.dragCompIdx = state.activeCompIdx;
-              state.dragElemIdx = ei;
-              state.dragStartMouseX = mousePos.x;
-              state.dragInitInSec = static_cast<double>(inPt);
-              state.dragInitOutSec = static_cast<double>(outPtRaw);
-              state.dragAltSlip = ImGui::GetIO().KeyAlt;
-              state.dragMutated = false;
-              state.dragKeySnapshots.clear();
-              for (int ti : trList) {
-                const int kc = static_cast<int>(project.desktopTracks[static_cast<size_t>(ti)].keyframes.size());
-                for (int ki = 0; ki < kc; ++ki) {
-                  state.dragKeySnapshots.push_back(
-                      {ti, ki, project.desktopTracks[static_cast<size_t>(ti)].keyframes[static_cast<size_t>(ki)].timeSec});
-                }
-              }
-              if (!selected) {
-                hierarchyState.selectSingleElement(state.activeCompIdx, ei);
-                actions.selectionChanged = true;
-              }
-            }
+      if (!state.graphEditorActive) {
+        dl->PushClipRect(ImVec2(trackX0, rowY0), ImVec2(trackX1, rowY1), true);
+        if (!trimmable) {
+          const float bx0 = std::max(trackX0, secToX(0.0));
+          const float bx1 = std::min(trackX1, secToX(compDurSec));
+          if (bx1 > bx0 + 2.0f) {
+            dl->AddRectFilled(ImVec2(bx0, rowY0 + 4.0f), ImVec2(bx1, rowY1 - 4.0f), IM_COL32(65, 68, 76, 120), 3.0f);
+            dl->AddText(ImVec2(bx0 + 6.0f, rowY0 + 5.0f), IM_COL32(180, 185, 195, 190), "Global Audio Analysis");
+            ImGui::SetCursorScreenPos(ImVec2(bx0, rowY0 + 4.0f));
+            ImGui::InvisibleButton("##nontrim_bar", ImVec2(std::max(4.0f, bx1 - bx0), kRowH - 8.0f));
             if (ImGui::IsItemClicked(ImGuiMouseButton_Right)) {
               if (!selected) {
                 hierarchyState.selectSingleElement(state.activeCompIdx, ei);
@@ -1868,23 +1679,250 @@ void renderTimelinePanel(iota::model::Project& project,
               ctxLayerElem = ei;
             }
           }
-        }
-      }
+        } else {
+          const float inPt = std::max(0.0f, el.props.getFloat("inPointSec", 0.0f));
+          const float outPtRaw = el.props.getFloat("outPointSec", -1.0f);
+          const bool outUnbounded = (outPtRaw < 0.0f);
+          const double effOutSec = outUnbounded ? compDurSec : std::max(static_cast<double>(inPt) + 0.05, static_cast<double>(outPtRaw));
+          const float fadeIn = std::max(0.0f, el.props.getFloat("fadeInSec", 0.0f));
+          const float fadeOut = std::max(0.0f, el.props.getFloat("fadeOutSec", 0.0f));
 
-      if (!expanded && !trimmable && !trList.empty()) {
-        dl->PushClipRect(ImVec2(trackX0, rowY0), ImVec2(trackX1, rowY1), true);
-        for (int ti : trList) {
-          const auto& tr = project.desktopTracks[static_cast<size_t>(ti)];
-          for (int ki = 0; ki < static_cast<int>(tr.keyframes.size()); ++ki) {
-            const float kx = secToX(tr.keyframes[static_cast<size_t>(ki)].timeSec);
-            if (kx < trackX0 - 4.0f || kx > trackX1 + 4.0f) continue;
-            drawKeyframeIcon(dl, ImVec2(kx, 0.5f * (rowY0 + rowY1)), 4.0f,
-                             tr.keyframes[static_cast<size_t>(ki)].easing, state.isKeySelected(ti, ki));
+          const float rawX0 = secToX(static_cast<double>(inPt));
+          const float rawX1 = secToX(effOutSec);
+          const float visX0 = std::max(trackX0, rawX0);
+          const float visX1 = std::min(trackX1, rawX1);
+          const float barY0 = rowY0 + 3.0f;
+          const float barY1 = rowY1 - 3.0f;
+
+          if (visX1 > visX0 + 1.0f) {
+            const ImU32 barCol = colorForElementBar(el.type, selected, vis);
+            dl->AddRectFilled(ImVec2(visX0, barY0), ImVec2(visX1, barY1), barCol, 3.0f);
+            dl->AddRect(ImVec2(visX0, barY0), ImVec2(visX1, barY1),
+                        selected ? IM_COL32(130, 215, 255, 255) : IM_COL32(15, 18, 24, 180), 3.0f);
+
+            if (fadeIn > 0.01f) {
+              const float fX = std::min(visX1, secToX(static_cast<double>(inPt) + static_cast<double>(fadeIn)));
+              if (fX > rawX0 + 2.0f && rawX0 >= trackX0 - 400.0f) {
+                dl->AddTriangleFilled(ImVec2(rawX0, barY0), ImVec2(fX, barY0), ImVec2(rawX0, barY1),
+                                      IM_COL32(12, 16, 22, 130));
+              }
+            }
+            if (fadeOut > 0.01f) {
+              const float fX = std::max(visX0, secToX(effOutSec - static_cast<double>(fadeOut)));
+              if (rawX1 > fX + 2.0f && rawX1 <= trackX1 + 400.0f) {
+                dl->AddTriangleFilled(ImVec2(fX, barY0), ImVec2(rawX1, barY0), ImVec2(rawX1, barY1),
+                                      IM_COL32(12, 16, 22, 130));
+              }
+            }
+
+            if (rawX0 >= trackX0 - 2.0f && rawX0 <= trackX1) {
+              dl->AddRectFilled(ImVec2(rawX0, barY0), ImVec2(std::min(visX1, rawX0 + 5.0f), barY1),
+                                IM_COL32(230, 240, 255, 175), 2.0f);
+            }
+            if (rawX1 >= trackX0 && rawX1 <= trackX1 + 2.0f) {
+              dl->AddRectFilled(ImVec2(std::max(visX0, rawX1 - 5.0f), barY0), ImVec2(rawX1, barY1),
+                                outUnbounded ? IM_COL32(170, 190, 215, 110) : IM_COL32(230, 240, 255, 195), 2.0f);
+            }
+
+            if (visX1 - visX0 > 38.0f) {
+              dl->AddText(ImVec2(visX0 + 8.0f, barY0 + 2.0f), IM_COL32(242, 247, 255, vis ? 235 : 140),
+                          el.displayName.c_str());
+            }
           }
+
+          // Interactive Collapsed Summary Diamonds BEFORE clip body so clicks/drags on summary diamonds win
+          if (!expanded && !trList.empty()) {
+            struct SummaryCluster {
+              double timeSec = 0.0;
+              std::vector<TimelinePanelState::SelectedKeyRef> refs;
+            };
+            std::vector<TimelinePanelState::SelectedKeyRef> allRefs;
+            for (int ti : trList) {
+              const int kc = static_cast<int>(project.desktopTracks[static_cast<size_t>(ti)].keyframes.size());
+              for (int ki = 0; ki < kc; ++ki) {
+                allRefs.push_back({ti, ki});
+              }
+            }
+            std::sort(allRefs.begin(), allRefs.end(), [&](const auto& a, const auto& b) {
+              return project.desktopTracks[static_cast<size_t>(a.trackIdx)].keyframes[static_cast<size_t>(a.keyIdx)].timeSec <
+                     project.desktopTracks[static_cast<size_t>(b.trackIdx)].keyframes[static_cast<size_t>(b.keyIdx)].timeSec;
+            });
+            std::vector<SummaryCluster> clusters;
+            for (const auto& r : allRefs) {
+              const double t = project.desktopTracks[static_cast<size_t>(r.trackIdx)].keyframes[static_cast<size_t>(r.keyIdx)].timeSec;
+              if (clusters.empty() || std::abs(t - clusters.back().timeSec) > 0.005) {
+                clusters.push_back({t, {r}});
+              } else {
+                clusters.back().refs.push_back(r);
+              }
+            }
+            const float ky = 0.5f * (barY0 + barY1);
+            for (int ci2 = 0; ci2 < static_cast<int>(clusters.size()); ++ci2) {
+              const auto& cl = clusters[static_cast<size_t>(ci2)];
+              const float kx = secToX(cl.timeSec);
+              if (kx < trackX0 - 6.0f || kx > trackX1 + 6.0f) continue;
+              bool allSel = true;
+              for (const auto& r : cl.refs) {
+                if (!state.isKeySelected(r.trackIdx, r.keyIdx)) {
+                  allSel = false;
+                  break;
+                }
+              }
+              const float dr = allSel ? 5.0f : 4.2f;
+              dl->AddQuadFilled(ImVec2(kx, ky - dr), ImVec2(kx + dr, ky),
+                                ImVec2(kx, ky + dr), ImVec2(kx - dr, ky),
+                                allSel ? IM_COL32(95, 220, 255, 255) : IM_COL32(250, 208, 68, 245));
+              dl->AddQuad(ImVec2(kx, ky - dr), ImVec2(kx + dr, ky),
+                          ImVec2(kx, ky + dr), ImVec2(kx - dr, ky),
+                          allSel ? IM_COL32(255, 255, 255, 255) : IM_COL32(25, 20, 10, 220));
+
+              ImGui::PushID(30000 + ci2);
+              ImGui::SetCursorScreenPos(ImVec2(kx - 5.0f, barY0));
+              ImGui::InvisibleButton("##sum_kf", ImVec2(10.0f, barY1 - barY0));
+              if (ImGui::IsItemHovered() && !ImGui::GetIO().MouseDown[0]) {
+                ImGui::SetTooltip("%zu keyframe(s) @ %.3fs (drag to move)", cl.refs.size(), cl.timeSec);
+              }
+              if (ImGui::IsItemActivated()) {
+                const ImGuiIO& io = ImGui::GetIO();
+                if (io.KeyShift || io.KeyCtrl) {
+                  if (allSel) {
+                    for (const auto& r : cl.refs) {
+                      state.selectedKeys.erase(std::remove(state.selectedKeys.begin(), state.selectedKeys.end(), r),
+                                               state.selectedKeys.end());
+                    }
+                  } else {
+                    for (const auto& r : cl.refs) {
+                      if (!state.isKeySelected(r.trackIdx, r.keyIdx)) state.selectedKeys.push_back(r);
+                    }
+                  }
+                  state.syncPrimaryKeyFromSelection();
+                } else if (!allSel) {
+                  state.selectedKeys = cl.refs;
+                  state.syncPrimaryKeyFromSelection();
+                }
+                if (!cl.refs.empty() && state.isKeySelected(cl.refs.front().trackIdx, cl.refs.front().keyIdx)) {
+                  startKeyDrag(cl.refs.front().trackIdx, cl.refs.front().keyIdx, cl.timeSec);
+                }
+              }
+              if (ImGui::IsItemClicked(ImGuiMouseButton_Right)) {
+                if (!allSel) {
+                  state.selectedKeys = cl.refs;
+                  state.syncPrimaryKeyFromSelection();
+                }
+                openKeyPopup = true;
+              }
+              ImGui::PopID();
+            }
+          }
+
+          constexpr float kHandleW = 7.0f;
+          if (visX1 > visX0 + 2.0f) {
+            const float ix0 = std::max(trackX0, rawX0 - 2.0f);
+            const float ix1 = std::min(trackX1, rawX1 + 2.0f);
+            const float iw = std::max(4.0f, ix1 - ix0);
+
+            if (rawX0 >= trackX0 - 4.0f && rawX0 <= trackX1 + 4.0f) {
+              ImGui::SetCursorScreenPos(ImVec2(ix0, barY0));
+              ImGui::SetNextItemAllowOverlap();
+              ImGui::InvisibleButton("##trim_l", ImVec2(std::min(kHandleW, iw), barY1 - barY0));
+              if (ImGui::IsItemHovered() ||
+                  (state.dragKind == TimelinePanelState::DragKind::TrimLeft && state.dragElemIdx == ei)) {
+                ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeEW);
+              }
+              if (ImGui::IsItemActivated()) {
+                state.dragKind = TimelinePanelState::DragKind::TrimLeft;
+                state.dragCompIdx = state.activeCompIdx;
+                state.dragElemIdx = ei;
+                state.dragStartMouseX = mousePos.x;
+                state.dragInitInSec = static_cast<double>(inPt);
+                state.dragInitOutSec = static_cast<double>(outPtRaw);
+                state.dragMutated = false;
+                hierarchyState.selectSingleElement(state.activeCompIdx, ei);
+                actions.selectionChanged = true;
+              }
+            }
+
+            if (rawX1 >= trackX0 - 4.0f && rawX1 <= trackX1 + 4.0f) {
+              const float rx0 = std::max(ix0, ix1 - std::min(kHandleW, iw));
+              ImGui::SetCursorScreenPos(ImVec2(rx0, barY0));
+              ImGui::SetNextItemAllowOverlap();
+              ImGui::InvisibleButton("##trim_r", ImVec2(std::max(4.0f, ix1 - rx0), barY1 - barY0));
+              if (ImGui::IsItemHovered() ||
+                  (state.dragKind == TimelinePanelState::DragKind::TrimRight && state.dragElemIdx == ei)) {
+                ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeEW);
+              }
+              if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
+                el.props.setFloat("outPointSec", -1.0f, -1.0f, 3600.0f, "9_timeline");
+                actions.undoSnapshotNeeded = true;
+                actions.editLabel = "Reset Out-Point (Full Track)";
+                state.dragKind = TimelinePanelState::DragKind::None;
+              } else if (ImGui::IsItemActivated()) {
+                state.dragKind = TimelinePanelState::DragKind::TrimRight;
+                state.dragCompIdx = state.activeCompIdx;
+                state.dragElemIdx = ei;
+                state.dragStartMouseX = mousePos.x;
+                state.dragInitInSec = static_cast<double>(inPt);
+                state.dragInitOutSec = (outPtRaw < 0.0f) ? effOutSec : static_cast<double>(outPtRaw);
+                state.dragMutated = false;
+                hierarchyState.selectSingleElement(state.activeCompIdx, ei);
+                actions.selectionChanged = true;
+              }
+            }
+
+            const float bxStart = ix0 + ((rawX0 >= trackX0 - 4.0f) ? std::min(kHandleW, iw * 0.25f) : 0.0f);
+            const float bxEnd = ix1 - ((rawX1 <= trackX1 + 4.0f) ? std::min(kHandleW, iw * 0.25f) : 0.0f);
+            if (bxEnd > bxStart + 2.0f) {
+              ImGui::SetCursorScreenPos(ImVec2(bxStart, barY0));
+              ImGui::SetNextItemAllowOverlap();
+              ImGui::InvisibleButton("##clip_body", ImVec2(bxEnd - bxStart, barY1 - barY0));
+              if (ImGui::IsItemActivated()) {
+                state.dragKind = TimelinePanelState::DragKind::ClipBody;
+                state.dragCompIdx = state.activeCompIdx;
+                state.dragElemIdx = ei;
+                state.dragStartMouseX = mousePos.x;
+                state.dragInitInSec = static_cast<double>(inPt);
+                state.dragInitOutSec = static_cast<double>(outPtRaw);
+                state.dragAltSlip = ImGui::GetIO().KeyAlt;
+                state.dragMutated = false;
+                state.dragKeySnapshots.clear();
+                for (int ti : trList) {
+                  const int kc = static_cast<int>(project.desktopTracks[static_cast<size_t>(ti)].keyframes.size());
+                  for (int ki = 0; ki < kc; ++ki) {
+                    state.dragKeySnapshots.push_back(
+                        {ti, ki, project.desktopTracks[static_cast<size_t>(ti)].keyframes[static_cast<size_t>(ki)].timeSec});
+                  }
+                }
+                if (!selected) {
+                  hierarchyState.selectSingleElement(state.activeCompIdx, ei);
+                  actions.selectionChanged = true;
+                }
+              }
+              if (ImGui::IsItemClicked(ImGuiMouseButton_Right)) {
+                if (!selected) {
+                  hierarchyState.selectSingleElement(state.activeCompIdx, ei);
+                  actions.selectionChanged = true;
+                }
+                ctxLayerElem = ei;
+              }
+            }
+          }
+        }
+
+        if (!expanded && !trimmable && !trList.empty()) {
+          dl->PushClipRect(ImVec2(trackX0, rowY0), ImVec2(trackX1, rowY1), true);
+          for (int ti : trList) {
+            const auto& tr = project.desktopTracks[static_cast<size_t>(ti)];
+            for (int ki = 0; ki < static_cast<int>(tr.keyframes.size()); ++ki) {
+              const float kx = secToX(tr.keyframes[static_cast<size_t>(ki)].timeSec);
+              if (kx < trackX0 - 4.0f || kx > trackX1 + 4.0f) continue;
+              drawKeyframeIcon(dl, ImVec2(kx, 0.5f * (rowY0 + rowY1)), 4.0f,
+                               tr.keyframes[static_cast<size_t>(ki)].easing, state.isKeySelected(ti, ki));
+            }
+          }
+          dl->PopClipRect();
         }
         dl->PopClipRect();
       }
-      dl->PopClipRect();
       ImGui::PopID();
 
       if (expanded) {
@@ -2255,12 +2293,11 @@ void renderTimelinePanel(iota::model::Project& project,
         auto applyEaseToAll = [&](iota::model::KeyframeEasing e) {
           for (const auto& s : state.selectedKeys) {
             if (s.trackIdx >= 0 && s.trackIdx < static_cast<int>(project.desktopTracks.size())) {
-              auto& kfs = project.desktopTracks[static_cast<size_t>(s.trackIdx)].keyframes;
-              if (s.keyIdx >= 0 && s.keyIdx < static_cast<int>(kfs.size())) {
-                kfs[static_cast<size_t>(s.keyIdx)].easing = e;
-              }
+              iota::model::applyKeyframeEasingPreset(
+                  project.desktopTracks[static_cast<size_t>(s.trackIdx)], s.keyIdx, e);
             }
           }
+          if (state.graphEditor.autoFitY) state.graphEditor.fitYRequested = true;
           actions.undoSnapshotNeeded = true;
           actions.editLabel = "Set Keyframe Easing";
         };
@@ -2270,6 +2307,12 @@ void renderTimelinePanel(iota::model::Project& project,
              state.selKeyIdx < static_cast<int>(project.desktopTracks[static_cast<size_t>(state.selTrackIdx)].keyframes.size()))
                 ? project.desktopTracks[static_cast<size_t>(state.selTrackIdx)].keyframes[static_cast<size_t>(state.selKeyIdx)].easing
                 : iota::model::KeyframeEasing::Linear;
+        const auto primaryTanMode =
+            (state.selTrackIdx >= 0 && state.selTrackIdx < static_cast<int>(project.desktopTracks.size()) &&
+             state.selKeyIdx >= 0 &&
+             state.selKeyIdx < static_cast<int>(project.desktopTracks[static_cast<size_t>(state.selTrackIdx)].keyframes.size()))
+                ? project.desktopTracks[static_cast<size_t>(state.selTrackIdx)].keyframes[static_cast<size_t>(state.selKeyIdx)].tangentMode
+                : iota::model::KeyframeTangentMode::Continuous;
 
         if (ImGui::BeginMenu("Interpolation")) {
           if (ImGui::MenuItem("Linear", nullptr, primaryEase == iota::model::KeyframeEasing::Linear)) {
@@ -2290,7 +2333,43 @@ void renderTimelinePanel(iota::model::Project& project,
           if (ImGui::MenuItem("Cubic Bezier", nullptr, primaryEase == iota::model::KeyframeEasing::CubicBezier)) {
             applyEaseToAll(iota::model::KeyframeEasing::CubicBezier);
           }
+          ImGui::Separator();
+          auto setTanMode = [&](iota::model::KeyframeTangentMode m, const char* lbl) {
+            std::vector<int> touched;
+            for (const auto& s : state.selectedKeys) {
+              if (s.trackIdx >= 0 && s.trackIdx < static_cast<int>(project.desktopTracks.size())) {
+                auto& tr = project.desktopTracks[static_cast<size_t>(s.trackIdx)];
+                if (s.keyIdx >= 0 && s.keyIdx < static_cast<int>(tr.keyframes.size())) {
+                  auto& kf = tr.keyframes[static_cast<size_t>(s.keyIdx)];
+                  kf.hasTangents = true;
+                  kf.easing = iota::model::KeyframeEasing::CubicBezier;
+                  kf.tangentMode = m;
+                  if (m == iota::model::KeyframeTangentMode::Continuous) {
+                    kf.outSpeed = kf.inSpeed;
+                  }
+                  touched.push_back(s.trackIdx);
+                }
+              }
+            }
+            if (m == iota::model::KeyframeTangentMode::Auto) {
+              for (int ti : touched) iota::model::recomputeAutoTangents(project.desktopTracks[static_cast<size_t>(ti)]);
+            }
+            actions.undoSnapshotNeeded = true;
+            actions.editLabel = lbl;
+          };
+          if (ImGui::MenuItem("Auto-Bezier Tangents", nullptr, primaryTanMode == iota::model::KeyframeTangentMode::Auto)) {
+            setTanMode(iota::model::KeyframeTangentMode::Auto, "Set Auto-Bezier Tangents");
+          }
+          if (ImGui::MenuItem("Continuous (Linked) Handles", nullptr, primaryTanMode == iota::model::KeyframeTangentMode::Continuous)) {
+            setTanMode(iota::model::KeyframeTangentMode::Continuous, "Link Keyframe Handles");
+          }
+          if (ImGui::MenuItem("Broken (Independent) Handles", nullptr, primaryTanMode == iota::model::KeyframeTangentMode::Broken)) {
+            setTanMode(iota::model::KeyframeTangentMode::Broken, "Break Keyframe Handles");
+          }
           ImGui::EndMenu();
+        }
+        if (ImGui::MenuItem("Keyframe Velocity...\tCtrl+Shift+K")) {
+          state.graphEditor.openVelocityModal = true;
         }
         if (ImGui::MenuItem("Keyframe Assistant: Time-Reverse", nullptr, false, selCount >= 2)) {
           std::map<int, std::vector<int>> byTrack;
@@ -2320,8 +2399,9 @@ void renderTimelinePanel(iota::model::Project& project,
         if (ImGui::MenuItem("Paste Keyframes at Playhead\tCtrl+V", nullptr, false, !state.keyframeClipboard.items.empty())) {
           actions.requestPasteKeyframes = true;
         }
-        if (ImGui::MenuItem("Open Curve Editor")) {
-          state.showCurveEditor = true;
+        if (ImGui::MenuItem("Open Graph Editor")) {
+          state.graphEditorActive = true;
+          state.graphEditor.fitYRequested = true;
         }
         ImGui::Separator();
         if (ImGui::MenuItem("Delete Selected Keyframes\tDel")) {
@@ -2658,15 +2738,26 @@ void renderTimelinePanel(iota::model::Project& project,
       }
     }
 
+    if (state.graphEditorActive) {
+      const float scrollY = ImGui::GetScrollY();
+      const float childVisH = ImGui::GetWindowHeight();
+      const float graphY0 = (scrollY > 0.5f) ? std::max(waveY1, winPos.y + scrollY) : waveY1;
+      const float graphY1 = std::max(graphY0 + 120.0f, winPos.y + scrollY + childVisH - 8.0f);
+      renderTimelineGraphEditorCanvas(
+          project, activeComp, graphVisibleTracks, compStartSec, compLocalPosSec,
+          compDurSec, safeFps, trackX0, graphY0, trackX1, graphY1, state, actions);
+    }
+
     // Playhead vertical cursor across full canvas height
-    dl->PushClipRect(ImVec2(trackX0, winPos.y), ImVec2(trackX1, winPos.y + contentH), true);
+    const float phBottomY = winPos.y + std::max(contentH, ImGui::GetScrollY() + ImGui::GetWindowHeight());
+    dl->PushClipRect(ImVec2(trackX0, winPos.y), ImVec2(trackX1, phBottomY), true);
     const float phX = secToX(compLocalPosSec);
     if (phX >= trackX0 - 8.0f && phX <= trackX1 + 8.0f) {
       dl->AddTriangleFilled(ImVec2(phX - 5.0f, winPos.y + 1.0f),
                             ImVec2(phX + 5.0f, winPos.y + 1.0f),
                             ImVec2(phX, winPos.y + 9.0f),
                             IM_COL32(250, 95, 95, 255));
-      dl->AddLine(ImVec2(phX, winPos.y + 9.0f), ImVec2(phX, winPos.y + contentH), IM_COL32(250, 95, 95, 230), 1.5f);
+      dl->AddLine(ImVec2(phX, winPos.y + 9.0f), ImVec2(phX, phBottomY), IM_COL32(250, 95, 95, 230), 1.5f);
     }
     dl->PopClipRect();
 
@@ -2675,133 +2766,7 @@ void renderTimelinePanel(iota::model::Project& project,
   }
   ImGui::EndChild();
 
-  // --- Interactive Cubic Bezier Easing Curve Editor ---
-  if (state.showCurveEditor) {
-    ImGui::Separator();
-    if (ImGui::BeginChild("##curve_editor_pane", ImVec2(-FLT_MIN, curvePanelH - 6.0f), ImGuiChildFlags_Borders)) {
-      if (state.selTrackIdx >= 0 && state.selTrackIdx < static_cast<int>(project.desktopTracks.size())) {
-        auto& tr = project.desktopTracks[static_cast<size_t>(state.selTrackIdx)];
-        if (state.selKeyIdx >= 0 && state.selKeyIdx < static_cast<int>(tr.keyframes.size())) {
-          auto& kf = tr.keyframes[static_cast<size_t>(state.selKeyIdx)];
-          const ImVec2 graphPos = ImGui::GetCursorScreenPos();
-          constexpr float kGraphW = 136.0f;
-          constexpr float kGraphH = 92.0f;
-          constexpr float kPadY = 14.0f;
-
-          ImDrawList* gdl = ImGui::GetWindowDrawList();
-          const ImVec2 box0(graphPos.x, graphPos.y);
-          const ImVec2 box1(graphPos.x + kGraphW, graphPos.y + kGraphH);
-          gdl->AddRectFilled(box0, box1, IM_COL32(15, 18, 24, 255), 4.0f);
-          gdl->AddRect(box0, box1, IM_COL32(55, 68, 86, 255), 4.0f);
-
-          const float innerH = kGraphH - 2.0f * kPadY;
-          auto uvToScreen = [&](float u, float y) -> ImVec2 {
-            return ImVec2(graphPos.x + 8.0f + u * (kGraphW - 16.0f),
-                          graphPos.y + kGraphH - kPadY - y * innerH);
-          };
-          auto screenToUv = [&](ImVec2 s) -> ImVec2 {
-            return ImVec2((s.x - (graphPos.x + 8.0f)) / std::max(1.0f, kGraphW - 16.0f),
-                          ((graphPos.y + kGraphH - kPadY) - s.y) / std::max(1.0f, innerH));
-          };
-
-          gdl->AddLine(uvToScreen(0.0f, 0.0f), uvToScreen(1.0f, 0.0f), IM_COL32(45, 52, 64, 180));
-          gdl->AddLine(uvToScreen(0.0f, 1.0f), uvToScreen(1.0f, 1.0f), IM_COL32(45, 52, 64, 180));
-          gdl->AddLine(uvToScreen(0.0f, 0.0f), uvToScreen(1.0f, 1.0f), IM_COL32(50, 58, 70, 120));
-
-          ImVec2 prevPt = uvToScreen(0.0f, iota::model::evalEasingFactor(0.0f, kf.easing, kf.cp1x, kf.cp1y, kf.cp2x, kf.cp2y));
-          for (int s = 1; s <= 32; ++s) {
-            const float u = static_cast<float>(s) / 32.0f;
-            const float ev = iota::model::evalEasingFactor(u, kf.easing, kf.cp1x, kf.cp1y, kf.cp2x, kf.cp2y);
-            const ImVec2 pt = uvToScreen(u, ev);
-            gdl->AddLine(prevPt, pt, IM_COL32(85, 205, 245, 255), 2.0f);
-            prevPt = pt;
-          }
-
-          const ImVec2 p0s = uvToScreen(0.0f, 0.0f);
-          const ImVec2 p3s = uvToScreen(1.0f, 1.0f);
-          const ImVec2 p1s = uvToScreen(kf.cp1x, kf.cp1y);
-          const ImVec2 p2s = uvToScreen(kf.cp2x, kf.cp2y);
-          gdl->AddLine(p0s, p1s, IM_COL32(250, 185, 70, 190), 1.2f);
-          gdl->AddLine(p3s, p2s, IM_COL32(250, 185, 70, 190), 1.2f);
-          gdl->AddCircleFilled(p1s, 4.5f, IM_COL32(250, 195, 75, 255));
-          gdl->AddCircleFilled(p2s, 4.5f, IM_COL32(250, 195, 75, 255));
-
-          ImGui::InvisibleButton("##bezier_canvas", ImVec2(kGraphW, kGraphH));
-          const ImVec2 mp = ImGui::GetMousePos();
-          if (ImGui::IsItemActivated()) {
-            const float d1 = std::hypot(mp.x - p1s.x, mp.y - p1s.y);
-            const float d2 = std::hypot(mp.x - p2s.x, mp.y - p2s.y);
-            state.dragKind = (d1 <= d2) ? TimelinePanelState::DragKind::BezierHandle1
-                                        : TimelinePanelState::DragKind::BezierHandle2;
-            state.dragMutated = false;
-          }
-          if (state.dragKind == TimelinePanelState::DragKind::BezierHandle1 ||
-              state.dragKind == TimelinePanelState::DragKind::BezierHandle2) {
-            if (ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
-              const ImVec2 uv = screenToUv(mp);
-              kf.easing = iota::model::KeyframeEasing::CubicBezier;
-              if (state.dragKind == TimelinePanelState::DragKind::BezierHandle1) {
-                kf.cp1x = std::clamp(uv.x, 0.0f, 1.0f);
-                kf.cp1y = std::clamp(uv.y, -0.5f, 1.5f);
-              } else {
-                kf.cp2x = std::clamp(uv.x, 0.0f, 1.0f);
-                kf.cp2y = std::clamp(uv.y, -0.5f, 1.5f);
-              }
-              state.dragMutated = true;
-            } else {
-              if (state.dragMutated) {
-                actions.undoSnapshotNeeded = true;
-                actions.editLabel = "Edit Keyframe Curve";
-              }
-              state.dragKind = TimelinePanelState::DragKind::None;
-            }
-          }
-
-          ImGui::SetCursorScreenPos(ImVec2(graphPos.x + kGraphW + 12.0f, graphPos.y));
-          ImGui::BeginGroup();
-          ImGui::Text("%s  Key #%d @ %.2fs  (%s)%s",
-                      tr.propertyPath.c_str(), state.selKeyIdx, kf.timeSec,
-                      std::string(iota::model::keyframeEasingToString(kf.easing)).c_str(),
-                      state.selectedKeys.size() > 1 ? "  [Multi]" : "");
-          auto applyPreset = [&](const char* lbl, iota::model::KeyframeEasing e,
-                                 float c1x, float c1y, float c2x, float c2y) {
-            if (ImGui::SmallButton(lbl)) {
-              for (const auto& s : state.selectedKeys) {
-                if (s.trackIdx >= 0 && s.trackIdx < static_cast<int>(project.desktopTracks.size())) {
-                  auto& skfs = project.desktopTracks[static_cast<size_t>(s.trackIdx)].keyframes;
-                  if (s.keyIdx >= 0 && s.keyIdx < static_cast<int>(skfs.size())) {
-                    skfs[static_cast<size_t>(s.keyIdx)].easing = e;
-                    skfs[static_cast<size_t>(s.keyIdx)].cp1x = c1x;
-                    skfs[static_cast<size_t>(s.keyIdx)].cp1y = c1y;
-                    skfs[static_cast<size_t>(s.keyIdx)].cp2x = c2x;
-                    skfs[static_cast<size_t>(s.keyIdx)].cp2y = c2y;
-                  }
-                }
-              }
-              actions.undoSnapshotNeeded = true;
-              actions.editLabel = std::string("Preset Curve: ") + lbl;
-            }
-          };
-          applyPreset("Linear", iota::model::KeyframeEasing::Linear, 0.0f, 0.0f, 1.0f, 1.0f);
-          ImGui::SameLine();
-          applyPreset("Hold", iota::model::KeyframeEasing::Hold, 0.0f, 0.0f, 1.0f, 1.0f);
-          ImGui::SameLine();
-          applyPreset("Ease In", iota::model::KeyframeEasing::EaseIn, 0.42f, 0.0f, 1.0f, 1.0f);
-          ImGui::SameLine();
-          applyPreset("Ease Out", iota::model::KeyframeEasing::EaseOut, 0.0f, 0.0f, 0.58f, 1.0f);
-          ImGui::SameLine();
-          applyPreset("In-Out", iota::model::KeyframeEasing::EaseInOut, 0.42f, 0.0f, 0.58f, 1.0f);
-          ImGui::SameLine();
-          applyPreset("Overshoot", iota::model::KeyframeEasing::CubicBezier, 0.34f, 1.45f, 0.64f, 1.0f);
-          ImGui::TextDisabled("Bezier: P1(%.2f, %.2f)  P2(%.2f, %.2f)", kf.cp1x, kf.cp1y, kf.cp2x, kf.cp2y);
-          ImGui::EndGroup();
-        }
-      } else {
-        ImGui::TextDisabled("Select keyframe(s) in the timeline to edit easing curves (full Graph Editor coming in Phase 2).");
-      }
-    }
-    ImGui::EndChild();
-  }
+  renderGraphEditorToolbarAndModals(project, graphVisibleTracks, state, actions);
 
   ImGui::End();
 }

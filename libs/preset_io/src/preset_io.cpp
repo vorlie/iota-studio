@@ -295,6 +295,15 @@ Json serializeKeyframeTrack(const iota::model::KeyframeTrack& tr) {
     if (k.easing == KeyframeEasing::CubicBezier) {
       kj["cp"] = Json::array({k.cp1x, k.cp1y, k.cp2x, k.cp2y});
     }
+    if (k.hasTangents) {
+      kj["tan"] = {
+          {"mode", keyframeTangentModeToString(k.tangentMode)},
+          {"inInf", k.inInfluence},
+          {"inSpd", k.inSpeed},
+          {"outInf", k.outInfluence},
+          {"outSpd", k.outSpeed},
+      };
+    }
     keys.push_back(std::move(kj));
   }
   Json tj = {
@@ -343,6 +352,24 @@ iota::model::KeyframeTrack parseKeyframeTrack(const Json& tj) {
         if ((*cpIt)[1].is_number()) kf.cp1y = (*cpIt)[1].get<float>();
         if ((*cpIt)[2].is_number()) kf.cp2x = (*cpIt)[2].get<float>();
         if ((*cpIt)[3].is_number()) kf.cp2y = (*cpIt)[3].get<float>();
+      }
+      if (auto tanIt = kj.find("tan"); tanIt != kj.end() && tanIt->is_object()) {
+        kf.hasTangents = true;
+        if (tanIt->contains("mode") && (*tanIt)["mode"].is_string()) {
+          kf.tangentMode = keyframeTangentModeFromString((*tanIt)["mode"].get<std::string>());
+        }
+        if (tanIt->contains("inInf") && (*tanIt)["inInf"].is_number()) {
+          kf.inInfluence = std::clamp((*tanIt)["inInf"].get<float>(), 0.001f, 1.0f);
+        }
+        if (tanIt->contains("inSpd") && (*tanIt)["inSpd"].is_number()) {
+          kf.inSpeed = (*tanIt)["inSpd"].get<float>();
+        }
+        if (tanIt->contains("outInf") && (*tanIt)["outInf"].is_number()) {
+          kf.outInfluence = std::clamp((*tanIt)["outInf"].get<float>(), 0.001f, 1.0f);
+        }
+        if (tanIt->contains("outSpd") && (*tanIt)["outSpd"].is_number()) {
+          kf.outSpeed = (*tanIt)["outSpd"].get<float>();
+        }
       }
       tr.keyframes.push_back(std::move(kf));
     }

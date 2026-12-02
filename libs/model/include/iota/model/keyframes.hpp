@@ -46,6 +46,12 @@ enum class KeyframeEasing : uint8_t {
   CubicBezier = 5,
 };
 
+enum class KeyframeTangentMode : uint8_t {
+  Auto = 0,
+  Continuous = 1,
+  Broken = 2,
+};
+
 using KeyframeValue = std::variant<
     float,
     int64_t,
@@ -63,6 +69,26 @@ struct Keyframe {
   float cp1y = 0.1f;
   float cp2x = 0.25f;
   float cp2y = 1.0f;
+
+  // Phase 2: Explicit per-keyframe incoming & outgoing AE/Premiere tangents
+  bool hasTangents = false;
+  KeyframeTangentMode tangentMode = KeyframeTangentMode::Continuous;
+  float inInfluence = 0.333333f;   // [0.01 .. 1.0] fraction of previous segment duration
+  float inSpeed = 0.0f;            // value-units / sec (scalar slope or Vec2/Color speed magnitude)
+  float outInfluence = 0.333333f;  // [0.01 .. 1.0] fraction of next segment duration
+  float outSpeed = 0.0f;           // value-units / sec
+};
+
+struct KeyframeSegmentBezier {
+  double t0 = 0.0;
+  double t1 = 0.0;
+  float v0 = 0.0f;
+  float v1 = 0.0f;
+  float x1 = 0.333333f;  // normalized time [0..1] of P1
+  float p1v = 0.0f;      // value at P1
+  float x2 = 0.666667f;  // normalized time [0..1] of P2
+  float p2v = 0.0f;      // value at P2
+  bool isHold = false;
 };
 
 struct KeyframeTrack {
@@ -76,8 +102,13 @@ struct KeyframeTrack {
 [[nodiscard]] std::string_view keyframeEasingToString(KeyframeEasing easing) noexcept;
 [[nodiscard]] KeyframeEasing keyframeEasingFromString(std::string_view name) noexcept;
 
+[[nodiscard]] std::string_view keyframeTangentModeToString(KeyframeTangentMode mode) noexcept;
+[[nodiscard]] KeyframeTangentMode keyframeTangentModeFromString(std::string_view name) noexcept;
+
 [[nodiscard]] std::string_view keyframeValueTypeToString(KeyframeValueType type) noexcept;
 [[nodiscard]] KeyframeValueType keyframeValueTypeFromString(std::string_view name) noexcept;
+
+[[nodiscard]] float solveCubicBezierParamU(float t, float x1, float x2) noexcept;
 
 [[nodiscard]] float evalCubicBezierEasing(
     float t, float cp1x, float cp1y, float cp2x, float cp2y) noexcept;
@@ -85,8 +116,20 @@ struct KeyframeTrack {
 [[nodiscard]] float evalEasingFactor(
     float t, KeyframeEasing easing, float cp1x, float cp1y, float cp2x, float cp2y) noexcept;
 
+[[nodiscard]] bool getSegmentCubicBezier(
+    const KeyframeTrack& track,
+    int segIdx,
+    KeyframeSegmentBezier& out,
+    int componentIdx = 0) noexcept;
+
 [[nodiscard]] KeyframeValue evaluateKeyframeTrack(
     const KeyframeTrack& track, double timeSec) noexcept;
+
+[[nodiscard]] float evaluateKeyframeTrackSpeed(
+    const KeyframeTrack& track, double timeSec) noexcept;
+
+void recomputeAutoTangents(KeyframeTrack& track) noexcept;
+void applyKeyframeEasingPreset(KeyframeTrack& track, int keyIdx, KeyframeEasing preset) noexcept;
 
 [[nodiscard]] KeyframeValueType inferKeyframeValueType(
     const PropertyBag& bag, std::string_view propPath) noexcept;

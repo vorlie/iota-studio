@@ -312,6 +312,99 @@ void writeEntryFromKeyframeValue(PropertyEntry& entry, const KeyframeValue& val)
   }
 }
 
+float evalCubic1D(float u, float p0, float p1, float p2, float p3) noexcept {
+  const float inv = 1.0f - u;
+  return inv * inv * inv * p0 + 3.0f * inv * inv * u * p1 + 3.0f * inv * u * u * p2 + u * u * u * p3;
+}
+
+float evalCubic1DDeriv(float u, float p0, float p1, float p2, float p3) noexcept {
+  const float inv = 1.0f - u;
+  return 3.0f * inv * inv * (p1 - p0) + 6.0f * inv * u * (p2 - p1) + 3.0f * u * u * (p3 - p2);
+}
+
+void legacyEasingControlPoints(
+    const Keyframe& k0, float& x1, float& y1, float& x2, float& y2) noexcept {
+  switch (k0.easing) {
+    case KeyframeEasing::EaseIn:
+      x1 = 0.42f; y1 = 0.0f; x2 = 1.0f; y2 = 1.0f;
+      break;
+    case KeyframeEasing::EaseOut:
+      x1 = 0.0f; y1 = 0.0f; x2 = 0.58f; y2 = 1.0f;
+      break;
+    case KeyframeEasing::EaseInOut:
+      x1 = 0.42f; y1 = 0.0f; x2 = 0.58f; y2 = 1.0f;
+      break;
+    case KeyframeEasing::CubicBezier:
+      x1 = std::clamp(k0.cp1x, 0.0f, 1.0f);
+      y1 = k0.cp1y;
+      x2 = std::clamp(k0.cp2x, 0.0f, 1.0f);
+      y2 = k0.cp2y;
+      break;
+    case KeyframeEasing::Linear:
+    default:
+      x1 = 1.0f / 3.0f; y1 = 1.0f / 3.0f; x2 = 2.0f / 3.0f; y2 = 2.0f / 3.0f;
+      break;
+  }
+}
+
+float keyframeScalarOrComponent(const KeyframeTrack& track, int keyIdx, int componentIdx) noexcept {
+  const auto& v = track.keyframes[static_cast<size_t>(keyIdx)].value;
+  switch (track.valueType) {
+    case KeyframeValueType::Int:
+      return static_cast<float>(keyframeAsInt(v));
+    case KeyframeValueType::Vec2: {
+      const auto v2 = keyframeAsVec2(v);
+      return (componentIdx == 1) ? v2.y : v2.x;
+    }
+    case KeyframeValueType::Bool:
+      return keyframeAsBool(v) ? 1.0f : 0.0f;
+    case KeyframeValueType::Float:
+    default:
+      return keyframeAsFloat(v);
+  }
+}
+
+float colorRgbaDist(const iota::core::ColorRgba& a, const iota::core::ColorRgba& b) noexcept {
+  float fa[4]{}, fb[4]{};
+  a.toFloat4(fa);
+  b.toFloat4(fb);
+  float s = 0.0f;
+  for (int i = 0; i < 4; ++i) {
+    const float d = fb[i] - fa[i];
+    s += d * d;
+  }
+  return std::sqrt(s);
+}
+
+float colorHslaDist(const iota::core::ColorHslaNorm& a, const iota::core::ColorHslaNorm& b) noexcept {
+  const float dh = b.h - a.h;
+  const float ds = b.s - a.s;
+  const float dl = b.l - a.l;
+  const float da = b.a - a.a;
+  return std::sqrt(dh * dh + ds * ds + dl * dl + da * da);
+}
+
+float segmentDistance(const KeyframeTrack& track, int segIdx) noexcept {
+  const auto& k0 = track.keyframes[static_cast<size_t>(segIdx)];
+  const auto& k1 = track.keyframes[static_cast<size_t>(segIdx + 1)];
+  switch (track.valueType) {
+    case KeyframeValueType::Vec2: {
+      const auto a = keyframeAsVec2(k0.value);
+      const auto b = keyframeAsVec2(k1.value);
+      return std::hypot(b.x - a.x, b.y - a.y);
+    }
+    case KeyframeValueType::ColorRgba:
+      return colorRgbaDist(keyframeAsColorRgba(k0.value), keyframeAsColorRgba(k1.value));
+    case KeyframeValueType::ColorHsla:
+      return colorHslaDist(keyframeAsColorHsla(k0.value), keyframeAsColorHsla(k1.value));
+    case KeyframeValueType::Int:
+      return static_cast<float>(keyframeAsInt(k1.value) - keyframeAsInt(k0.value));
+    case KeyframeValueType::Float:
+    default:
+      return keyframeAsFloat(k1.value) - keyframeAsFloat(k0.value);
+  }
+}
+
 }  // namespace
 
 std::string_view keyframeEasingToString(KeyframeEasing easing) noexcept {
@@ -336,6 +429,22 @@ KeyframeEasing keyframeEasingFromString(std::string_view name) noexcept {
     return KeyframeEasing::CubicBezier;
   }
   return KeyframeEasing::Linear;
+}
+
+std::string_view keyframeTangentModeToString(KeyframeTangentMode mode) noexcept {
+  switch (mode) {
+    case KeyframeTangentMode::Auto: return "auto";
+    case KeyframeTangentMode::Broken: return "broken";
+    case KeyframeTangentMode::Continuous:
+    default:
+      return "continuous";
+  }
+}
+
+KeyframeTangentMode keyframeTangentModeFromString(std::string_view name) noexcept {
+  if (eqCI(name, "auto")) return KeyframeTangentMode::Auto;
+  if (eqCI(name, "broken") || eqCI(name, "free")) return KeyframeTangentMode::Broken;
+  return KeyframeTangentMode::Continuous;
 }
 
 std::string_view keyframeValueTypeToString(KeyframeValueType type) noexcept {
@@ -364,8 +473,7 @@ KeyframeValueType keyframeValueTypeFromString(std::string_view name) noexcept {
   return KeyframeValueType::Float;
 }
 
-float evalCubicBezierEasing(
-    float t, float cp1x, float cp1y, float cp2x, float cp2y) noexcept {
+float solveCubicBezierParamU(float t, float cp1x, float cp2x) noexcept {
   const float tc = std::clamp(t, 0.0f, 1.0f);
   if (tc <= 0.0f) return 0.0f;
   if (tc >= 1.0f) return 1.0f;
@@ -373,30 +481,21 @@ float evalCubicBezierEasing(
   const float x1 = std::clamp(cp1x, 0.0f, 1.0f);
   const float x2 = std::clamp(cp2x, 0.0f, 1.0f);
 
-  auto evalCoord = [](float u, float p1, float p2) noexcept -> float {
-    const float inv = 1.0f - u;
-    return 3.0f * inv * inv * u * p1 + 3.0f * inv * u * u * p2 + u * u * u;
-  };
-  auto evalDeriv = [](float u, float p1, float p2) noexcept -> float {
-    const float inv = 1.0f - u;
-    return 3.0f * inv * inv * p1 + 6.0f * inv * u * (p2 - p1) + 3.0f * u * u * (1.0f - p2);
-  };
-
   float lo = 0.0f;
   float hi = 1.0f;
   float u = tc;
   for (int iter = 0; iter < 8; ++iter) {
-    const float x = evalCoord(u, x1, x2);
+    const float x = evalCubic1D(u, 0.0f, x1, x2, 1.0f);
     const float err = x - tc;
     if (std::abs(err) < 1e-5f) {
-      return evalCoord(u, cp1y, cp2y);
+      return u;
     }
     if (err < 0.0f) {
       lo = std::max(lo, u);
     } else {
       hi = std::min(hi, u);
     }
-    const float dx = evalDeriv(u, x1, x2);
+    const float dx = evalCubic1DDeriv(u, 0.0f, x1, x2, 1.0f);
     if (std::abs(dx) > 1e-5f) {
       const float cand = u - err / dx;
       if (cand > lo && cand < hi) {
@@ -407,13 +506,22 @@ float evalCubicBezierEasing(
     u = 0.5f * (lo + hi);
   }
   for (int iter = 0; iter < 12; ++iter) {
-    const float x = evalCoord(u, x1, x2);
+    const float x = evalCubic1D(u, 0.0f, x1, x2, 1.0f);
     if (std::abs(x - tc) < 1e-5f) break;
     if (x < tc) lo = u;
     else hi = u;
     u = 0.5f * (lo + hi);
   }
-  return evalCoord(u, cp1y, cp2y);
+  return u;
+}
+
+float evalCubicBezierEasing(
+    float t, float cp1x, float cp1y, float cp2x, float cp2y) noexcept {
+  const float tc = std::clamp(t, 0.0f, 1.0f);
+  if (tc <= 0.0f) return 0.0f;
+  if (tc >= 1.0f) return 1.0f;
+  const float u = solveCubicBezierParamU(tc, cp1x, cp2x);
+  return evalCubic1D(u, 0.0f, cp1y, cp2y, 1.0f);
 }
 
 float evalEasingFactor(
@@ -434,6 +542,61 @@ float evalEasingFactor(
     default:
       return u;
   }
+}
+
+bool getSegmentCubicBezier(
+    const KeyframeTrack& track,
+    int segIdx,
+    KeyframeSegmentBezier& out,
+    int componentIdx) noexcept {
+  const int n = static_cast<int>(track.keyframes.size());
+  if (segIdx < 0 || segIdx + 1 >= n) {
+    return false;
+  }
+  const auto& k0 = track.keyframes[static_cast<size_t>(segIdx)];
+  const auto& k1 = track.keyframes[static_cast<size_t>(segIdx + 1)];
+  const double dt = k1.timeSec - k0.timeSec;
+  out.t0 = k0.timeSec;
+  out.t1 = k1.timeSec;
+
+  if (componentIdx < 0) {
+    out.v0 = 0.0f;
+    out.v1 = segmentDistance(track, segIdx);
+  } else {
+    out.v0 = keyframeScalarOrComponent(track, segIdx, componentIdx);
+    out.v1 = keyframeScalarOrComponent(track, segIdx + 1, componentIdx);
+  }
+
+  if (dt <= 1e-9 || k0.easing == KeyframeEasing::Hold) {
+    out.isHold = true;
+    out.x1 = 1.0f / 3.0f;
+    out.p1v = out.v0;
+    out.x2 = 2.0f / 3.0f;
+    out.p2v = out.v0;
+    return true;
+  }
+
+  out.isHold = false;
+  float lx1 = 0.0f, ly1 = 0.0f, lx2 = 1.0f, ly2 = 1.0f;
+  legacyEasingControlPoints(k0, lx1, ly1, lx2, ly2);
+
+  if (k0.hasTangents) {
+    out.x1 = std::clamp(k0.outInfluence, 0.01f, 1.0f);
+    out.p1v = out.v0 + k0.outSpeed * static_cast<float>(dt) * out.x1;
+  } else {
+    out.x1 = lx1;
+    out.p1v = out.v0 + (out.v1 - out.v0) * ly1;
+  }
+
+  if (k1.hasTangents) {
+    const float inInf = std::clamp(k1.inInfluence, 0.01f, 1.0f);
+    out.x2 = 1.0f - inInf;
+    out.p2v = out.v1 - k1.inSpeed * static_cast<float>(dt) * inInf;
+  } else {
+    out.x2 = lx2;
+    out.p2v = out.v0 + (out.v1 - out.v0) * ly2;
+  }
+  return true;
 }
 
 KeyframeValue evaluateKeyframeTrack(const KeyframeTrack& track, double timeSec) noexcept {
@@ -463,20 +626,53 @@ KeyframeValue evaluateKeyframeTrack(const KeyframeTrack& track, double timeSec) 
   if (it == kfs.begin()) return kfs.front().value;
   if (it == kfs.end()) return kfs.back().value;
 
-  const auto& k0 = *(it - 1);
-  const auto& k1 = *it;
+  const int segIdx = static_cast<int>(it - kfs.begin()) - 1;
+  const auto& k0 = kfs[static_cast<size_t>(segIdx)];
+  const auto& k1 = kfs[static_cast<size_t>(segIdx + 1)];
   const double dt = k1.timeSec - k0.timeSec;
-  if (dt <= 1e-9 || k0.easing == KeyframeEasing::Hold) {
+  if (dt <= 1e-9 || k0.easing == KeyframeEasing::Hold ||
+      track.valueType == KeyframeValueType::Bool || track.valueType == KeyframeValueType::String) {
     return k0.value;
   }
 
   const float rawT = static_cast<float>((timeSec - k0.timeSec) / dt);
+
+  if (k0.hasTangents || k1.hasTangents) {
+    if (track.valueType == KeyframeValueType::Float || track.valueType == KeyframeValueType::Int) {
+      KeyframeSegmentBezier seg;
+      if (getSegmentCubicBezier(track, segIdx, seg, 0)) {
+        const float u = solveCubicBezierParamU(rawT, seg.x1, seg.x2);
+        const float val = evalCubic1D(u, seg.v0, seg.p1v, seg.p2v, seg.v1);
+        if (track.valueType == KeyframeValueType::Int) {
+          return static_cast<int64_t>(std::llround(static_cast<double>(val)));
+        }
+        return val;
+      }
+    } else {
+      KeyframeSegmentBezier seg;
+      if (getSegmentCubicBezier(track, segIdx, seg, -1)) {
+        const float dist = seg.v1;
+        const float u = solveCubicBezierParamU(rawT, seg.x1, seg.x2);
+        const float s = evalCubic1D(u, seg.v0, seg.p1v, seg.p2v, seg.v1);
+        const float e = (dist > 1e-6f) ? (s / dist) : evalEasingFactor(rawT, k0.easing, k0.cp1x, k0.cp1y, k0.cp2x, k0.cp2y);
+        if (track.valueType == KeyframeValueType::Vec2) {
+          const auto v0 = keyframeAsVec2(k0.value);
+          const auto v1 = keyframeAsVec2(k1.value);
+          return iota::core::Vec2{v0.x + (v1.x - v0.x) * e, v0.y + (v1.y - v0.y) * e};
+        }
+        if (track.valueType == KeyframeValueType::ColorRgba) {
+          return iota::core::ColorRgba::lerp(keyframeAsColorRgba(k0.value), keyframeAsColorRgba(k1.value), e);
+        }
+        if (track.valueType == KeyframeValueType::ColorHsla) {
+          return iota::core::ColorHslaNorm::lerp(keyframeAsColorHsla(k0.value), keyframeAsColorHsla(k1.value), e);
+        }
+      }
+    }
+  }
+
   const float e = evalEasingFactor(rawT, k0.easing, k0.cp1x, k0.cp1y, k0.cp2x, k0.cp2y);
 
   switch (track.valueType) {
-    case KeyframeValueType::Bool:
-    case KeyframeValueType::String:
-      return k0.value;
     case KeyframeValueType::Int: {
       const double v0 = static_cast<double>(keyframeAsInt(k0.value));
       const double v1 = static_cast<double>(keyframeAsInt(k1.value));
@@ -499,6 +695,187 @@ KeyframeValue evaluateKeyframeTrack(const KeyframeTrack& track, double timeSec) 
       const float v1 = keyframeAsFloat(k1.value);
       return v0 + (v1 - v0) * e;
     }
+  }
+}
+
+float evaluateKeyframeTrackSpeed(const KeyframeTrack& track, double timeSec) noexcept {
+  const auto& kfs = track.keyframes;
+  const int n = static_cast<int>(kfs.size());
+  if (n < 2 || timeSec < kfs.front().timeSec || timeSec > kfs.back().timeSec) {
+    return 0.0f;
+  }
+  if (track.valueType == KeyframeValueType::Bool || track.valueType == KeyframeValueType::String) {
+    return 0.0f;
+  }
+
+  int segIdx = 0;
+  if (timeSec >= kfs.back().timeSec) {
+    segIdx = n - 2;
+  } else {
+    auto it = std::upper_bound(kfs.begin(), kfs.end(), timeSec,
+                               [](double t, const Keyframe& k) { return t < k.timeSec; });
+    segIdx = std::clamp(static_cast<int>(it - kfs.begin()) - 1, 0, n - 2);
+  }
+
+  const auto& k0 = kfs[static_cast<size_t>(segIdx)];
+  const auto& k1 = kfs[static_cast<size_t>(segIdx + 1)];
+  const double dt = k1.timeSec - k0.timeSec;
+  if (dt <= 1e-9 || k0.easing == KeyframeEasing::Hold) {
+    return 0.0f;
+  }
+
+  const int compIdx =
+      (track.valueType == KeyframeValueType::Float || track.valueType == KeyframeValueType::Int) ? 0 : -1;
+  KeyframeSegmentBezier seg;
+  if (!getSegmentCubicBezier(track, segIdx, seg, compIdx) || seg.isHold) {
+    return 0.0f;
+  }
+
+  const float rawT = static_cast<float>(std::clamp((timeSec - k0.timeSec) / dt, 0.0, 1.0));
+  const float u = solveCubicBezierParamU(rawT, seg.x1, seg.x2);
+  const float dx_du = evalCubic1DDeriv(u, 0.0f, seg.x1, seg.x2, 1.0f);
+  const float dv_du = evalCubic1DDeriv(u, seg.v0, seg.p1v, seg.p2v, seg.v1);
+  if (std::abs(dx_du) > 1e-4f) {
+    return dv_du / (static_cast<float>(dt) * dx_du);
+  }
+  const float epsT = 2e-4f;
+  const float tA = std::max(0.0f, rawT - epsT);
+  const float tB = std::min(1.0f, rawT + epsT);
+  const float spanT = tB - tA;
+  if (spanT <= 1e-6f) return 0.0f;
+  const float vA = evalCubic1D(solveCubicBezierParamU(tA, seg.x1, seg.x2), seg.v0, seg.p1v, seg.p2v, seg.v1);
+  const float vB = evalCubic1D(solveCubicBezierParamU(tB, seg.x1, seg.x2), seg.v0, seg.p1v, seg.p2v, seg.v1);
+  return (vB - vA) / (static_cast<float>(dt) * spanT);
+}
+
+void recomputeAutoTangents(KeyframeTrack& track) noexcept {
+  const int n = static_cast<int>(track.keyframes.size());
+  if (n == 0) return;
+  const bool is1D =
+      (track.valueType == KeyframeValueType::Float || track.valueType == KeyframeValueType::Int);
+
+  for (int i = 0; i < n; ++i) {
+    auto& kf = track.keyframes[static_cast<size_t>(i)];
+    if (!kf.hasTangents || kf.tangentMode != KeyframeTangentMode::Auto) continue;
+    kf.inInfluence = 1.0f / 3.0f;
+    kf.outInfluence = 1.0f / 3.0f;
+    if (i == 0 || i == n - 1) {
+      kf.inSpeed = 0.0f;
+      kf.outSpeed = 0.0f;
+      continue;
+    }
+
+    const double tPrev = track.keyframes[static_cast<size_t>(i - 1)].timeSec;
+    const double tCur = kf.timeSec;
+    const double tNext = track.keyframes[static_cast<size_t>(i + 1)].timeSec;
+    const double dtPrev = std::max(1e-5, tCur - tPrev);
+    const double dtNext = std::max(1e-5, tNext - tCur);
+
+    if (is1D) {
+      const float vPrev = keyframeScalarOrComponent(track, i - 1, 0);
+      const float vCur = keyframeScalarOrComponent(track, i, 0);
+      const float vNext = keyframeScalarOrComponent(track, i + 1, 0);
+      const float d1 = vCur - vPrev;
+      const float d2 = vNext - vCur;
+      if (d1 * d2 <= 0.0f) {
+        kf.inSpeed = 0.0f;
+        kf.outSpeed = 0.0f;
+      } else {
+        const float slope = (vNext - vPrev) / static_cast<float>(dtPrev + dtNext);
+        kf.inSpeed = slope;
+        kf.outSpeed = slope;
+      }
+    } else {
+      const float sPrev = segmentDistance(track, i - 1) / static_cast<float>(dtPrev);
+      const float sNext = segmentDistance(track, i) / static_cast<float>(dtNext);
+      const float avg = 0.5f * (sPrev + sNext);
+      kf.inSpeed = avg;
+      kf.outSpeed = avg;
+    }
+  }
+}
+
+void applyKeyframeEasingPreset(KeyframeTrack& track, int keyIdx, KeyframeEasing preset) noexcept {
+  const int n = static_cast<int>(track.keyframes.size());
+  if (keyIdx < 0 || keyIdx >= n) return;
+  auto& kf = track.keyframes[static_cast<size_t>(keyIdx)];
+  const bool is1D =
+      (track.valueType == KeyframeValueType::Float || track.valueType == KeyframeValueType::Int);
+
+  auto linearSpeedToPrev = [&]() noexcept -> float {
+    if (keyIdx <= 0) return 0.0f;
+    const double dt = std::max(1e-5, kf.timeSec - track.keyframes[static_cast<size_t>(keyIdx - 1)].timeSec);
+    if (is1D) {
+      return (keyframeScalarOrComponent(track, keyIdx, 0) -
+              keyframeScalarOrComponent(track, keyIdx - 1, 0)) / static_cast<float>(dt);
+    }
+    return segmentDistance(track, keyIdx - 1) / static_cast<float>(dt);
+  };
+  auto linearSpeedToNext = [&]() noexcept -> float {
+    if (keyIdx + 1 >= n) return 0.0f;
+    const double dt = std::max(1e-5, track.keyframes[static_cast<size_t>(keyIdx + 1)].timeSec - kf.timeSec);
+    if (is1D) {
+      return (keyframeScalarOrComponent(track, keyIdx + 1, 0) -
+              keyframeScalarOrComponent(track, keyIdx, 0)) / static_cast<float>(dt);
+    }
+    return segmentDistance(track, keyIdx) / static_cast<float>(dt);
+  };
+
+  kf.easing = preset;
+  switch (preset) {
+    case KeyframeEasing::Linear:
+      kf.hasTangents = false;
+      kf.tangentMode = KeyframeTangentMode::Continuous;
+      break;
+    case KeyframeEasing::Hold:
+      kf.hasTangents = false;
+      kf.tangentMode = KeyframeTangentMode::Broken;
+      break;
+    case KeyframeEasing::EaseInOut:
+      kf.hasTangents = true;
+      kf.tangentMode = KeyframeTangentMode::Continuous;
+      kf.inInfluence = 1.0f / 3.0f;
+      kf.inSpeed = 0.0f;
+      kf.outInfluence = 1.0f / 3.0f;
+      kf.outSpeed = 0.0f;
+      kf.cp1x = 0.42f; kf.cp1y = 0.0f; kf.cp2x = 0.58f; kf.cp2y = 1.0f;
+      break;
+    case KeyframeEasing::EaseIn:
+      if (!kf.hasTangents) {
+        kf.outInfluence = 1.0f / 3.0f;
+        kf.outSpeed = linearSpeedToNext();
+      }
+      kf.hasTangents = true;
+      kf.tangentMode = KeyframeTangentMode::Broken;
+      kf.inInfluence = 1.0f / 3.0f;
+      kf.inSpeed = 0.0f;
+      kf.cp1x = 0.42f; kf.cp1y = 0.0f; kf.cp2x = 1.0f; kf.cp2y = 1.0f;
+      break;
+    case KeyframeEasing::EaseOut:
+      if (!kf.hasTangents) {
+        kf.inInfluence = 1.0f / 3.0f;
+        kf.inSpeed = linearSpeedToPrev();
+      }
+      kf.hasTangents = true;
+      kf.tangentMode = KeyframeTangentMode::Broken;
+      kf.outInfluence = 1.0f / 3.0f;
+      kf.outSpeed = 0.0f;
+      kf.cp1x = 0.0f; kf.cp1y = 0.0f; kf.cp2x = 0.58f; kf.cp2y = 1.0f;
+      break;
+    case KeyframeEasing::CubicBezier:
+    default:
+      if (!kf.hasTangents) {
+        kf.inInfluence = 1.0f / 3.0f;
+        kf.outInfluence = 1.0f / 3.0f;
+        const float sAvg = 0.5f * (linearSpeedToPrev() + linearSpeedToNext());
+        kf.inSpeed = sAvg;
+        kf.outSpeed = sAvg;
+      }
+      kf.hasTangents = true;
+      if (kf.tangentMode == KeyframeTangentMode::Auto) {
+        kf.tangentMode = KeyframeTangentMode::Continuous;
+      }
+      break;
   }
 }
 
@@ -855,9 +1232,34 @@ bool reverseKeyframesInPlace(
     origSegs.push_back(se);
   }
 
+  struct KeyTanCopy {
+    bool hasTangents = false;
+    KeyframeTangentMode tangentMode = KeyframeTangentMode::Continuous;
+    float inInfluence = 0.333333f;
+    float inSpeed = 0.0f;
+    float outInfluence = 0.333333f;
+    float outSpeed = 0.0f;
+  };
+  std::vector<KeyTanCopy> origTans;
+  origTans.reserve(static_cast<size_t>(m));
   for (int k = 0; k < m; ++k) {
-    track.keyframes[static_cast<size_t>(idx[static_cast<size_t>(k)])].value =
-        origValues[static_cast<size_t>(m - 1 - k)];
+    const auto& src = track.keyframes[static_cast<size_t>(idx[static_cast<size_t>(k)])];
+    origTans.push_back({src.hasTangents, src.tangentMode, src.inInfluence, src.inSpeed, src.outInfluence, src.outSpeed});
+  }
+
+  const bool isSigned1D =
+      (track.valueType == KeyframeValueType::Float || track.valueType == KeyframeValueType::Int);
+
+  for (int k = 0; k < m; ++k) {
+    auto& dst = track.keyframes[static_cast<size_t>(idx[static_cast<size_t>(k)])];
+    dst.value = origValues[static_cast<size_t>(m - 1 - k)];
+    const auto& srcT = origTans[static_cast<size_t>(m - 1 - k)];
+    dst.hasTangents = srcT.hasTangents;
+    dst.tangentMode = srcT.tangentMode;
+    dst.inInfluence = srcT.outInfluence;
+    dst.outInfluence = srcT.inInfluence;
+    dst.inSpeed = isSigned1D ? -srcT.outSpeed : srcT.outSpeed;
+    dst.outSpeed = isSigned1D ? -srcT.inSpeed : srcT.inSpeed;
   }
 
   for (int k = 0; k < m - 1; ++k) {
@@ -930,10 +1332,14 @@ bool separateVec2TrackDimensions(
     const auto v2 = keyframeAsVec2(kf.value);
     Keyframe kx = kf;
     kx.value = v2.x;
+    kx.inSpeed = 0.0f;
+    kx.outSpeed = 0.0f;
     trackX.keyframes.push_back(std::move(kx));
 
     Keyframe ky = kf;
     ky.value = v2.y;
+    ky.inSpeed = 0.0f;
+    ky.outSpeed = 0.0f;
     trackY.keyframes.push_back(std::move(ky));
   }
 
@@ -1008,6 +1414,12 @@ bool combineVec2TrackDimensions(
       kf.cp1y = srcEase->cp1y;
       kf.cp2x = srcEase->cp2x;
       kf.cp2y = srcEase->cp2y;
+      kf.hasTangents = srcEase->hasTangents;
+      kf.tangentMode = srcEase->tangentMode;
+      kf.inInfluence = srcEase->inInfluence;
+      kf.outInfluence = srcEase->outInfluence;
+      kf.inSpeed = 0.0f;
+      kf.outSpeed = 0.0f;
     }
     combined.keyframes.push_back(std::move(kf));
   }

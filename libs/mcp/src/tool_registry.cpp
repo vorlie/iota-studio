@@ -517,6 +517,13 @@ nlohmann::json serializeKeyframeTrackJson(const iota::model::KeyframeTrack& tr) 
     if (kf.easing == iota::model::KeyframeEasing::CubicBezier) {
       item["bezier"] = nlohmann::json::array({kf.cp1x, kf.cp1y, kf.cp2x, kf.cp2y});
     }
+    if (kf.hasTangents) {
+      item["tangent_mode"] = std::string(iota::model::keyframeTangentModeToString(kf.tangentMode));
+      item["in_influence"] = kf.inInfluence;
+      item["in_speed"] = kf.inSpeed;
+      item["out_influence"] = kf.outInfluence;
+      item["out_speed"] = kf.outSpeed;
+    }
     kfs.push_back(std::move(item));
   }
   return {
@@ -586,6 +593,60 @@ bool parseKeyframeEntryJson(const nlohmann::json& obj,
     out.cp1y = c[1];
     out.cp2x = c[2];
     out.cp2y = c[3];
+    if (!hasExplicitEasing) {
+      out.easing = iota::model::KeyframeEasing::CubicBezier;
+    }
+  }
+
+  bool hasAnyTangentField = false;
+  if (obj.contains("tangent_mode") && !obj["tangent_mode"].is_null()) {
+    if (!obj["tangent_mode"].is_string()) {
+      outErr = "Keyframe 'tangent_mode' must be 'auto', 'continuous', or 'broken'.";
+      return false;
+    }
+    const std::string tm = obj["tangent_mode"].get<std::string>();
+    if (!eqCI(tm, "auto") && !eqCI(tm, "continuous") && !eqCI(tm, "broken") && !eqCI(tm, "free")) {
+      outErr = "Invalid 'tangent_mode' (expected auto, continuous, or broken).";
+      return false;
+    }
+    out.tangentMode = iota::model::keyframeTangentModeFromString(tm);
+    hasAnyTangentField = true;
+  }
+
+  auto parseInfluence = [&](const char* fieldName, float& dstInf) -> bool {
+    if (!obj.contains(fieldName) || obj[fieldName].is_null()) return true;
+    if (!obj[fieldName].is_number() || !std::isfinite(obj[fieldName].get<double>())) {
+      outErr = std::string("Keyframe '") + fieldName + "' must be a finite number in (0, 1].";
+      return false;
+    }
+    const double val = obj[fieldName].get<double>();
+    if (val <= 0.0 || val > 1.0) {
+      outErr = std::string("Keyframe '") + fieldName + "' must be in (0, 1].";
+      return false;
+    }
+    dstInf = static_cast<float>(val);
+    hasAnyTangentField = true;
+    return true;
+  };
+  auto parseSpeed = [&](const char* fieldName, float& dstSpd) -> bool {
+    if (!obj.contains(fieldName) || obj[fieldName].is_null()) return true;
+    if (!obj[fieldName].is_number() || !std::isfinite(obj[fieldName].get<double>())) {
+      outErr = std::string("Keyframe '") + fieldName + "' must be a finite number.";
+      return false;
+    }
+    dstSpd = static_cast<float>(obj[fieldName].get<double>());
+    hasAnyTangentField = true;
+    return true;
+  };
+
+  if (!parseInfluence("in_influence", out.inInfluence) ||
+      !parseInfluence("out_influence", out.outInfluence) ||
+      !parseSpeed("in_speed", out.inSpeed) ||
+      !parseSpeed("out_speed", out.outSpeed)) {
+    return false;
+  }
+  if (hasAnyTangentField) {
+    out.hasTangents = true;
     if (!hasExplicitEasing) {
       out.easing = iota::model::KeyframeEasing::CubicBezier;
     }
@@ -1344,6 +1405,11 @@ nlohmann::json listMcpToolDefinitions() {
        {"value", {{"description", "Typed value matching the property (number, [x,y], color hex/array, bool, or string)."}}},
        {"easing", {{"type", "string"}}},
        {"bezier", {{"type", "array"}, {"items", {{"type", "number"}}}}},
+       {"tangent_mode", {{"type", "string"}}},
+       {"in_influence", {{"type", "number"}}},
+       {"in_speed", {{"type", "number"}}},
+       {"out_influence", {{"type", "number"}}},
+       {"out_speed", {{"type", "number"}}},
        {"keyframes", {{"type", "array"}, {"items", {{"type", "object"}}}}}},
       {"composition_index", "element_index", "property_path"}));
 
@@ -2062,6 +2128,9 @@ nlohmann::json executeMcpTool(IStudioBridgeTarget& target,
 
     for (const auto& kf : stagedKeyframes) {
       iota::model::upsertKeyframe(proj.desktopTracks, compIdx, elemIdx, propPath, valType, kf);
+    }
+    if (auto* mutTrack = iota::model::findKeyframeTrackMut(proj.desktopTracks, compIdx, elemIdx, propPath)) {
+      iota::model::recomputeAutoTangents(*mutTrack);
     }
     const auto* track = iota::model::findKeyframeTrack(proj.desktopTracks, compIdx, elemIdx, propPath);
     target.commitEdit("MCP Set Keyframe");

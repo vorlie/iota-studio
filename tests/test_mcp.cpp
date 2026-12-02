@@ -794,3 +794,69 @@ TEST_CASE("MCP typed/eased keyframes, composition keyframes, and CustomShader @p
   CHECK(sumJson["desktop_keyframe_tracks"] == 3);
   CHECK(sumJson["keyframe_tracks"].size() == 3);
 }
+
+TEST_CASE("MCP layer_set_keyframe supports explicit tangent fields and validates bounds") {
+  using namespace iota::mcp;
+
+  HeadlessStudioSession session;
+  McpServer server(session);
+  REQUIRE(!callMcpTool(server, 1, "project_new", {{"name", "MCP Tangents"}})["result"]["isError"].get<bool>());
+  auto addImg = callMcpTool(server, 2, "layer_add", {{"element_type", "Image"}, {"name", "Logo"}});
+  REQUIRE(!addImg["result"]["isError"].get<bool>());
+  const int imgIdx = parseToolTextJson(addImg)["element_index"].get<int>();
+
+  // Invalid influence (<= 0 or > 1) must be rejected cleanly
+  auto badZero = callMcpTool(
+      server, 3, "layer_set_keyframe",
+      {{"composition_index", 0},
+       {"element_index", imgIdx},
+       {"property_path", "opacity"},
+       {"time_sec", 0.0},
+       {"value", 0.0},
+       {"in_influence", 0.0}});
+  CHECK(badZero["result"]["isError"].get<bool>());
+
+  auto badOver = callMcpTool(
+      server, 4, "layer_set_keyframe",
+      {{"composition_index", 0},
+       {"element_index", imgIdx},
+       {"property_path", "opacity"},
+       {"time_sec", 0.0},
+       {"value", 0.0},
+       {"out_influence", 1.25}});
+  CHECK(badOver["result"]["isError"].get<bool>());
+
+  // Valid tangent batch
+  auto setTan = callMcpTool(
+      server, 5, "layer_set_keyframe",
+      {{"composition_index", 0},
+       {"element_index", imgIdx},
+       {"property_path", "opacity"},
+       {"keyframes",
+        {{{"time_sec", 0.0},
+          {"value", 0.0},
+          {"tangent_mode", "broken"},
+          {"out_influence", 0.4},
+          {"out_speed", 1.5}},
+         {{"time_sec", 1.0},
+          {"value", 1.0},
+          {"tangent_mode", "continuous"},
+          {"in_influence", 0.5},
+          {"in_speed", 0.25},
+          {"out_influence", 0.35},
+          {"out_speed", 0.25}}}}});
+  REQUIRE(!setTan["result"]["isError"].get<bool>());
+
+  auto getImg = callMcpTool(server, 6, "layer_get_properties", {{"composition_index", 0}, {"element_index", imgIdx}});
+  REQUIRE(!getImg["result"]["isError"].get<bool>());
+  const auto gj = parseToolTextJson(getImg);
+  REQUIRE(gj["keyframe_tracks"].size() == 1);
+  const auto& kfs = gj["keyframe_tracks"][0]["keyframes"];
+  REQUIRE(kfs.size() == 2);
+  CHECK(kfs[0]["tangent_mode"] == "broken");
+  CHECK(kfs[0]["out_influence"].get<double>() == doctest::Approx(0.4));
+  CHECK(kfs[0]["out_speed"].get<double>() == doctest::Approx(1.5));
+  CHECK(kfs[1]["tangent_mode"] == "continuous");
+  CHECK(kfs[1]["in_influence"].get<double>() == doctest::Approx(0.5));
+  CHECK(kfs[1]["in_speed"].get<double>() == doctest::Approx(0.25));
+}

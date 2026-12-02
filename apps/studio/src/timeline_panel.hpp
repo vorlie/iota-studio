@@ -15,6 +15,7 @@
 
 #pragma once
 
+#include "graph_editor.hpp"
 #include "hierarchy_panel.hpp"
 
 #include "iota/audio/audio_engine.hpp"
@@ -86,9 +87,11 @@ struct TimelinePanelState {
   float bpm = 128.0f;
   float beatOffsetSec = 0.0f;
   bool showSpectrumMeter = false;
-  bool showCurveEditor = false;
+  bool graphEditorActive = false;
   bool windowFocused = false;
   bool windowHovered = false;
+
+  GraphEditorState graphEditor;
 
   std::unordered_map<uint64_t, LayerRevealState> layerReveal;
   std::vector<SelectedKeyRef> selectedKeys;

@@ -33,6 +33,8 @@ add_executable(iota_studio
   src/inspector_panel.cpp
   src/sound_keys_panel.hpp
   src/sound_keys_panel.cpp
+  src/graph_editor.hpp
+  src/graph_editor.cpp
   src/timeline_panel.hpp
   src/timeline_panel.cpp
   src/shader_editor_panel.hpp

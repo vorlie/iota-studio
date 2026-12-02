@@ -1023,3 +1023,125 @@ TEST_CASE("AE/Premiere keyframe helpers: FPS tolerance, easing preservation, shi
   CHECK(std::get<Vec2>(recomb->keyframes[1].value).y == doctest::Approx(0.7f));
   CHECK(recomb->keyframes[0].easing == KeyframeEasing::EaseInOut);
 }
+
+TEST_CASE("Phase 2 per-keyframe tangent model, speed evaluation, Auto-Bezier, overshoot, and .iota round-trip") {
+  using namespace iota::model;
+  using namespace iota::core;
+
+  // 1. applyKeyframeEasingPreset (F9 Easy Ease) produces 0 speed at endpoints and peak speed in center
+  KeyframeTrack easeTr;
+  easeTr.propertyPath = "opacity";
+  easeTr.valueType = KeyframeValueType::Float;
+  easeTr.keyframes = {{0.0, 0.0f}, {2.0, 1.0f}};
+  applyKeyframeEasingPreset(easeTr, 0, KeyframeEasing::EaseInOut);
+  applyKeyframeEasingPreset(easeTr, 1, KeyframeEasing::EaseInOut);
+  CHECK(easeTr.keyframes[0].hasTangents);
+  CHECK(easeTr.keyframes[1].hasTangents);
+  CHECK(evaluateKeyframeTrackSpeed(easeTr, 0.0001) == doctest::Approx(0.0f).epsilon(0.01f));
+  CHECK(evaluateKeyframeTrackSpeed(easeTr, 1.9999) == doctest::Approx(0.0f).epsilon(0.01f));
+  CHECK(std::get<float>(evaluateKeyframeTrack(easeTr, 1.0)) == doctest::Approx(0.5f).epsilon(0.01f));
+  CHECK(evaluateKeyframeTrackSpeed(easeTr, 1.0) > 0.6f);
+
+  // 2. Zero-delta overshoot (v0 == v1 == 1.0 with outSpeed=+2, inSpeed=-2) arches cleanly > 1.0
+  KeyframeTrack overTr;
+  overTr.propertyPath = "scale";
+  overTr.valueType = KeyframeValueType::Float;
+  Keyframe kA{0.0, 1.0f, KeyframeEasing::CubicBezier};
+  kA.hasTangents = true;
+  kA.outInfluence = 0.35f;
+  kA.outSpeed = 2.0f;
+  Keyframe kB{2.0, 1.0f, KeyframeEasing::CubicBezier};
+  kB.hasTangents = true;
+  kB.inInfluence = 0.35f;
+  kB.inSpeed = -2.0f;
+  overTr.keyframes = {kA, kB};
+  const float midVal = std::get<float>(evaluateKeyframeTrack(overTr, 1.0));
+  CHECK(std::isfinite(midVal));
+  CHECK(midVal > 1.3f);
+
+  // 3. recomputeAutoTangents: smooth slope on monotone key, clamped 0.0 on local peak
+  KeyframeTrack autoTr;
+  autoTr.propertyPath = "rotation";
+  autoTr.valueType = KeyframeValueType::Float;
+  autoTr.keyframes = {
+      {0.0, 0.0f, KeyframeEasing::CubicBezier},
+      {1.0, 10.0f, KeyframeEasing::CubicBezier},
+      {2.0, 30.0f, KeyframeEasing::CubicBezier},
+      {3.0, 20.0f, KeyframeEasing::CubicBezier},
+  };
+  for (auto& kf : autoTr.keyframes) {
+    kf.hasTangents = true;
+    kf.tangentMode = KeyframeTangentMode::Auto;
+  }
+  recomputeAutoTangents(autoTr);
+  CHECK(autoTr.keyframes[0].outSpeed == doctest::Approx(0.0f));
+  // Interior monotone key (t=1): (30 - 0) / (2 - 0) = 15 u/s
+  CHECK(autoTr.keyframes[1].inSpeed == doctest::Approx(15.0f));
+  CHECK(autoTr.keyframes[1].outSpeed == doctest::Approx(15.0f));
+  // Local extremum peak (t=2, v=30 between 10 and 20): clamped to 0.0
+  CHECK(autoTr.keyframes[2].inSpeed == doctest::Approx(0.0f));
+  CHECK(autoTr.keyframes[2].outSpeed == doctest::Approx(0.0f));
+
+  // 4. Vec2 speed-space evaluation with tangents
+  KeyframeTrack v2Tr;
+  v2Tr.propertyPath = "position";
+  v2Tr.valueType = KeyframeValueType::Vec2;
+  v2Tr.keyframes = {{0.0, Vec2{0.0f, 0.0f}}, {2.0, Vec2{3.0f, 4.0f}}};  // distance = 5.0
+  applyKeyframeEasingPreset(v2Tr, 0, KeyframeEasing::EaseInOut);
+  applyKeyframeEasingPreset(v2Tr, 1, KeyframeEasing::EaseInOut);
+  const auto midPos = std::get<Vec2>(evaluateKeyframeTrack(v2Tr, 1.0));
+  CHECK(midPos.x == doctest::Approx(1.5f).epsilon(0.02f));
+  CHECK(midPos.y == doctest::Approx(2.0f).epsilon(0.02f));
+  CHECK(evaluateKeyframeTrackSpeed(v2Tr, 1.0) > 3.0f);
+
+  // 5. reverseKeyframesInPlace mirrors tangent speeds and swaps influences
+  KeyframeTrack revT;
+  revT.valueType = KeyframeValueType::Float;
+  Keyframe rk0{0.0, 10.0f, KeyframeEasing::CubicBezier};
+  rk0.hasTangents = true;
+  rk0.tangentMode = KeyframeTangentMode::Broken;
+  rk0.inInfluence = 0.2f;
+  rk0.outInfluence = 0.6f;
+  rk0.inSpeed = 1.0f;
+  rk0.outSpeed = 4.0f;
+  Keyframe rk1{2.0, 50.0f, KeyframeEasing::CubicBezier};
+  rk1.hasTangents = true;
+  rk1.tangentMode = KeyframeTangentMode::Continuous;
+  rk1.inInfluence = 0.4f;
+  rk1.outInfluence = 0.5f;
+  rk1.inSpeed = -2.0f;
+  rk1.outSpeed = -2.0f;
+  revT.keyframes = {rk0, rk1};
+  REQUIRE(reverseKeyframesInPlace(revT, {0, 1}));
+  CHECK(std::get<float>(revT.keyframes[0].value) == doctest::Approx(50.0f));
+  CHECK(revT.keyframes[0].inInfluence == doctest::Approx(0.5f));
+  CHECK(revT.keyframes[0].outInfluence == doctest::Approx(0.4f));
+  CHECK(revT.keyframes[0].inSpeed == doctest::Approx(2.0f));
+  CHECK(revT.keyframes[0].outSpeed == doctest::Approx(2.0f));
+  CHECK(revT.keyframes[1].inInfluence == doctest::Approx(0.6f));
+  CHECK(revT.keyframes[1].outInfluence == doctest::Approx(0.2f));
+  CHECK(revT.keyframes[1].inSpeed == doctest::Approx(-4.0f));
+  CHECK(revT.keyframes[1].outSpeed == doctest::Approx(-1.0f));
+
+  // 6. .iota JSON round-trip preserves explicit tangents while legacy tracks remain hasTangents=false
+  Project proj = createStarterProject();
+  proj.compositions[0].elements.push_back(createDefaultElement(ElementType::Image));
+  proj.desktopTracks.push_back({0, 0, "opacity", {kA, kB}, KeyframeValueType::Float});
+  proj.desktopTracks.push_back(
+      {0, 0, "rotation", {{0.0, 0.0f, KeyframeEasing::EaseOut}, {1.0, 90.0f}}, KeyframeValueType::Float});
+
+  std::string err;
+  const std::string saved = iota::preset_io::serializeProjectToJsonString(proj);
+  auto reloaded = iota::preset_io::parseProjectJsonString(saved, &err);
+  REQUIRE(reloaded.has_value());
+  REQUIRE(reloaded->desktopTracks.size() == 2);
+  const auto& rOp = reloaded->desktopTracks[0];
+  REQUIRE(rOp.keyframes.size() == 2);
+  CHECK(rOp.keyframes[0].hasTangents == true);
+  CHECK(rOp.keyframes[0].outInfluence == doctest::Approx(0.35f));
+  CHECK(rOp.keyframes[0].outSpeed == doctest::Approx(2.0f));
+  CHECK(rOp.keyframes[1].inSpeed == doctest::Approx(-2.0f));
+  // Legacy track without "tan" stays hasTangents=false
+  CHECK(reloaded->desktopTracks[1].keyframes[0].hasTangents == false);
+  CHECK(reloaded->desktopTracks[1].keyframes[0].easing == KeyframeEasing::EaseOut);
+}

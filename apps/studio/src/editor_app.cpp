@@ -766,6 +766,10 @@ void EditorApp::handleShortcuts() {
     }
   } else if (ImGui::IsKeyPressed(ImGuiKey_F3)) {
     perfOverlay_.cycleMode();
+  } else if (io.KeyCtrl && io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_K)) {
+    if (!timelineState_.selectedKeys.empty()) {
+      timelineState_.graphEditor.openVelocityModal = true;
+    }
   } else if (ImGui::IsKeyPressed(ImGuiKey_F9)) {
     if (io.KeyCtrl && io.KeyShift) {
       actionApplyEasyEase(iota::model::KeyframeEasing::EaseOut);
@@ -1160,20 +1164,15 @@ void EditorApp::actionApplyEasyEase(iota::model::KeyframeEasing easing) {
   bool changed = false;
   for (const auto& s : timelineState_.selectedKeys) {
     if (s.trackIdx < 0 || s.trackIdx >= static_cast<int>(project_.desktopTracks.size())) continue;
-    auto& kfs = project_.desktopTracks[static_cast<size_t>(s.trackIdx)].keyframes;
-    if (s.keyIdx < 0 || s.keyIdx >= static_cast<int>(kfs.size())) continue;
-    auto& kf = kfs[static_cast<size_t>(s.keyIdx)];
-    kf.easing = easing;
-    if (easing == iota::model::KeyframeEasing::EaseIn) {
-      kf.cp1x = 0.42f; kf.cp1y = 0.0f; kf.cp2x = 1.0f; kf.cp2y = 1.0f;
-    } else if (easing == iota::model::KeyframeEasing::EaseOut) {
-      kf.cp1x = 0.0f; kf.cp1y = 0.0f; kf.cp2x = 0.58f; kf.cp2y = 1.0f;
-    } else if (easing == iota::model::KeyframeEasing::EaseInOut) {
-      kf.cp1x = 0.42f; kf.cp1y = 0.0f; kf.cp2x = 0.58f; kf.cp2y = 1.0f;
-    }
+    auto& tr = project_.desktopTracks[static_cast<size_t>(s.trackIdx)];
+    if (s.keyIdx < 0 || s.keyIdx >= static_cast<int>(tr.keyframes.size())) continue;
+    iota::model::applyKeyframeEasingPreset(tr, s.keyIdx, easing);
     changed = true;
   }
   if (changed) {
+    if (timelineState_.graphEditor.autoFitY) {
+      timelineState_.graphEditor.fitYRequested = true;
+    }
     pushUndoState("Set Easy Ease");
     statusBanner_ = std::string("Keyframe Easing: ") + std::string(iota::model::keyframeEasingToString(easing));
   }
