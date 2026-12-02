@@ -96,6 +96,10 @@ std::optional<ElementRef> deleteElements(Project& project,
 [[nodiscard]] std::vector<ElementRef> duplicateElements(Project& project,
                                                         const std::vector<ElementRef>& sources);
 
+[[nodiscard]] std::vector<ElementRef> splitElementsAtTime(Project& project,
+                                                          const std::vector<ElementRef>& sources,
+                                                          double compLocalTimeSec);
+
 bool renameElement(Project& project, ElementRef ref, std::string_view newName);
 bool setElementsVisible(Project& project, const std::vector<ElementRef>& targets, bool visible);
 [[nodiscard]] bool isElementSoloedInComposition(const Project& project, int compIdx, int elemIdx) noexcept;

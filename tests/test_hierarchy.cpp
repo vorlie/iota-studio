@@ -295,3 +295,38 @@ TEST_CASE("Hierarchy precomposeElements and soloElementsInComposition behave lik
   CHECK(proj.desktopTracks[2].compositionIndex == 0);
   CHECK(proj.desktopTracks[2].elementIndex == 2);
 }
+
+TEST_CASE("Hierarchy splitElementsAtTime splits trimmable layers, clones tracks, and ignores non-trimmable") {
+  using namespace iota::model;
+  auto proj = makeHierarchyTestProject();
+
+  // LayerA is at idx 1 with track "alpha" on (0, 1); LayerB is idx 2; AudioProvider is idx 0
+  proj.compositions[0].elements[1].props.setFloat("inPointSec", 1.0f, 0.0f, 3600.0f, "9_timeline");
+  proj.compositions[0].elements[1].props.setFloat("outPointSec", 6.0f, -1.0f, 3600.0f, "9_timeline");
+
+  // Out-of-range split & AudioProvider split should be ignored cleanly
+  CHECK(splitElementsAtTime(proj, {ElementRef{0, 0}, ElementRef{0, 1}}, 0.5).empty());
+
+  // Valid split at t = 3.0s on LayerA (1) -> inserts secondHalf at idx 2, shifts LayerB to 3, LayerC to 4
+  const auto created = splitElementsAtTime(proj, {ElementRef{0, 0}, ElementRef{0, 1}}, 3.0);
+  REQUIRE(created.size() == 1);
+  CHECK(created[0] == ElementRef{0, 2});
+  REQUIRE(proj.compositions[0].elements.size() == 5);
+
+  const auto& firstHalf = proj.compositions[0].elements[1];
+  const auto& secondHalf = proj.compositions[0].elements[2];
+  CHECK(firstHalf.props.getFloat("inPointSec", 0.0f) == doctest::Approx(1.0f));
+  CHECK(firstHalf.props.getFloat("outPointSec", -1.0f) == doctest::Approx(3.0f));
+  CHECK(secondHalf.props.getFloat("inPointSec", 0.0f) == doctest::Approx(3.0f));
+  CHECK(secondHalf.props.getFloat("outPointSec", -1.0f) == doctest::Approx(6.0f));
+  CHECK(firstHalf.props.getInt("_id", 0) != secondHalf.props.getInt("_id", 0));
+
+  CHECK(proj.compositions[0].elements[3].displayName == "LayerB");
+  CHECK(proj.compositions[0].elements[4].displayName == "LayerC");
+
+  // Original track stays on idx 1, cloned track is on idx 2, LayerB's track shifted 2->3, LayerC's 3->4
+  CHECK(findKeyframeTrack(proj.desktopTracks, 0, 1, "opacity") != nullptr);
+  CHECK(findKeyframeTrack(proj.desktopTracks, 0, 2, "opacity") != nullptr);
+  CHECK(findKeyframeTrack(proj.desktopTracks, 0, 3, "hdrIntensity") != nullptr);
+  CHECK(findKeyframeTrack(proj.desktopTracks, 0, 4, "fontSize") != nullptr);
+}

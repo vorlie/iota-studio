@@ -48,6 +48,8 @@
 #include <filesystem>
 #include <memory>
 #include <string>
+#include <string_view>
+#include <unordered_set>
 
 struct GLFWwindow;
 struct ImFont;
@@ -112,6 +114,16 @@ class EditorApp {
   void actionDeleteSelection();
   void actionPrecomposeSelection();
   void actionNudgeSelection(int delta, bool toBoundary);
+  void actionSplitSelectedLayers();
+  void actionCopyTimelineKeyframes();
+  void actionPasteTimelineKeyframes();
+  void actionDeleteTimelineKeyframes();
+  void actionApplyEasyEase(iota::model::KeyframeEasing easing);
+  void actionJumpToAdjacentKeyframe(bool next);
+  void actionStepFrames(int deltaFrames);
+  void actionRevealLayerProperty(std::string_view propName, bool additive);
+  void actionToggleRevealAnimated();
+  void actionTrimOrAlignLayer(bool isOut, bool alignInsteadOfTrim);
   void applyProjectMetadata(const iota::model::ProjectMetadata& meta);
   void loadBundledTemplateCatalog();
   void applyCreatedTemplateProject(iota::model::Project proj, bool promptSaveAsIota);
@@ -218,6 +230,7 @@ class EditorApp {
   AssetBrowserState assetBrowserState_;
   HierarchyPanelState hierarchyState_;
   TimelinePanelState timelineState_;
+  std::unordered_set<std::string> separatedVec2Props_;
   bool requestResetDockLayout_ = false;
   iota::model::HierarchyClipboard hierarchyClipboard_;
   mutable bool cachedSystemClipboardValid_ = false;

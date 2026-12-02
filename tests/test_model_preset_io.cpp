@@ -928,3 +928,98 @@ TEST_CASE("CustomShader @param annotations parse and sync to Element properties"
   CHECK_FALSE(syncShaderParamsToElementProps(cs, params));
   CHECK(cs.props.getFloat("u_gain") == doctest::Approx(3.5f));
 }
+
+TEST_CASE("AE/Premiere keyframe helpers: FPS tolerance, easing preservation, shift, reverse, separate/combine, nav") {
+  using namespace iota::model;
+  using namespace iota::core;
+
+  // 1. Tolerance at 60fps & 120fps must be strictly less than one frame
+  const double tol60 = keyframeTimeToleranceForFps(60.0);
+  const double tol120 = keyframeTimeToleranceForFps(120.0);
+  CHECK(tol60 < 1.0 / 60.0);
+  CHECK(tol120 < 1.0 / 120.0);
+
+  // 2. upsertKeyframePreservingEasing keeps easing & bezier handles when updating existing key
+  std::vector<KeyframeTrack> tracks;
+  Keyframe kf0{1.0, 0.25f, KeyframeEasing::CubicBezier, 0.12f, 0.85f, 0.44f, 0.98f};
+  upsertKeyframe(tracks, 0, 1, "opacity", KeyframeValueType::Float, kf0);
+  REQUIRE(upsertKeyframePreservingEasing(
+      tracks, 0, 1, "opacity", KeyframeValueType::Float, 1.0 + 0.25 * tol60, 0.90f, tol60));
+  const auto* tr = findKeyframeTrack(tracks, 0, 1, "opacity");
+  REQUIRE(tr != nullptr);
+  REQUIRE(tr->keyframes.size() == 1);
+  CHECK(std::get<float>(tr->keyframes[0].value) == doctest::Approx(0.90f));
+  CHECK(tr->keyframes[0].easing == KeyframeEasing::CubicBezier);
+  CHECK(tr->keyframes[0].cp1x == doctest::Approx(0.12f));
+  CHECK(tr->keyframes[0].cp2y == doctest::Approx(0.98f));
+
+  // Stepping 1 frame creates a distinct second keyframe rather than overwriting
+  REQUIRE(upsertKeyframePreservingEasing(
+      tracks, 0, 1, "opacity", KeyframeValueType::Float, 1.0 + 1.0 / 60.0, 0.50f, tol60));
+  REQUIRE(tr->keyframes.size() == 2);
+
+  // 3. Prev / Next keyframe navigation (per-property and per-comp)
+  auto prevT = findPrevKeyframeTime(tracks, 0, 1, "opacity", 1.0 + 1.0 / 60.0, tol60 * 0.5);
+  REQUIRE(prevT.has_value());
+  CHECK(*prevT == doctest::Approx(1.0));
+  auto nextT = findNextKeyframeTime(tracks, 0, -2, {}, 0.5, tol60 * 0.5);
+  REQUIRE(nextT.has_value());
+  CHECK(*nextT == doctest::Approx(1.0));
+
+  // 4. shiftLayerKeyframes moves only target layer and clamps at 0
+  upsertKeyframe(tracks, 0, 2, "rotation", KeyframeValueType::Float, {3.0, 45.0f});
+  CHECK(shiftLayerKeyframes(tracks, 0, 1, -1.5));
+  CHECK(findKeyframeTrack(tracks, 0, 1, "opacity")->keyframes[0].timeSec == doctest::Approx(0.0));
+  CHECK(findKeyframeTrack(tracks, 0, 2, "rotation")->keyframes[0].timeSec == doctest::Approx(3.0));
+
+  // 5. reverseKeyframesInPlace swaps values & mirrors segment easing
+  KeyframeTrack revTr;
+  revTr.valueType = KeyframeValueType::Float;
+  revTr.keyframes = {
+      {1.0, 10.0f, KeyframeEasing::EaseIn, 0.42f, 0.0f, 1.0f, 1.0f},
+      {2.0, 50.0f, KeyframeEasing::CubicBezier, 0.20f, 0.10f, 0.80f, 0.90f},
+      {4.0, 90.0f, KeyframeEasing::Linear, 0.25f, 0.1f, 0.25f, 1.0f},
+  };
+  REQUIRE(reverseKeyframesInPlace(revTr, {0, 1, 2}));
+  CHECK(revTr.keyframes[0].timeSec == doctest::Approx(1.0));
+  CHECK(revTr.keyframes[1].timeSec == doctest::Approx(2.0));
+  CHECK(revTr.keyframes[2].timeSec == doctest::Approx(4.0));
+  CHECK(std::get<float>(revTr.keyframes[0].value) == doctest::Approx(90.0f));
+  CHECK(std::get<float>(revTr.keyframes[1].value) == doctest::Approx(50.0f));
+  CHECK(std::get<float>(revTr.keyframes[2].value) == doctest::Approx(10.0f));
+  // Segment 0 reversed from old segment 1 (CubicBezier 0.20, 0.10, 0.80, 0.90) -> (0.20, 0.10, 0.80, 0.90)
+  CHECK(revTr.keyframes[0].easing == KeyframeEasing::CubicBezier);
+  CHECK(revTr.keyframes[0].cp1x == doctest::Approx(0.20f));
+  CHECK(revTr.keyframes[0].cp2x == doctest::Approx(0.80f));
+  // Segment 1 reversed from old segment 0 (EaseIn) -> EaseOut
+  CHECK(revTr.keyframes[1].easing == KeyframeEasing::EaseOut);
+
+  // 6. separateVec2TrackDimensions & combineVec2TrackDimensions round-trip
+  PropertyBag bag;
+  bag.setVec2("position", {0.5f, 0.5f}, -1.0f, 1.0f, "0_general");
+  upsertKeyframe(tracks, 0, 3, "position", KeyframeValueType::Vec2,
+                 {0.0, Vec2{0.1f, 0.2f}, KeyframeEasing::EaseInOut});
+  upsertKeyframe(tracks, 0, 3, "position", KeyframeValueType::Vec2,
+                 {2.0, Vec2{0.9f, 0.4f}, KeyframeEasing::Linear});
+  REQUIRE(separateVec2TrackDimensions(tracks, bag, 0, 3, "position"));
+  CHECK(findKeyframeTrack(tracks, 0, 3, "position") == nullptr);
+  const auto* trX = findKeyframeTrack(tracks, 0, 3, "position.x");
+  const auto* trY = findKeyframeTrack(tracks, 0, 3, "position.y");
+  REQUIRE(trX != nullptr);
+  REQUIRE(trY != nullptr);
+  CHECK(std::get<float>(trX->keyframes[1].value) == doctest::Approx(0.9f));
+  CHECK(std::get<float>(trY->keyframes[0].value) == doctest::Approx(0.2f));
+  CHECK(trX->keyframes[0].easing == KeyframeEasing::EaseInOut);
+
+  // Add an independent Y-only keyframe at t=1.0s then recombine
+  upsertKeyframe(tracks, 0, 3, "position.y", KeyframeValueType::Float, {1.0, 0.7f});
+  REQUIRE(combineVec2TrackDimensions(tracks, bag, 0, 3, "position"));
+  CHECK(findKeyframeTrack(tracks, 0, 3, "position.x") == nullptr);
+  CHECK(findKeyframeTrack(tracks, 0, 3, "position.y") == nullptr);
+  const auto* recomb = findKeyframeTrack(tracks, 0, 3, "position");
+  REQUIRE(recomb != nullptr);
+  REQUIRE(recomb->keyframes.size() == 3);
+  CHECK(std::get<Vec2>(recomb->keyframes[1].value).x == doctest::Approx(0.5f));  // EaseInOut(0.5)=0.5 -> (0.1+0.9)*0.5
+  CHECK(std::get<Vec2>(recomb->keyframes[1].value).y == doctest::Approx(0.7f));
+  CHECK(recomb->keyframes[0].easing == KeyframeEasing::EaseInOut);
+}

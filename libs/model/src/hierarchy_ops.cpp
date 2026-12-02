@@ -569,6 +569,72 @@ std::vector<ElementRef> duplicateElements(Project& project, const std::vector<El
   return result;
 }
 
+std::vector<ElementRef> splitElementsAtTime(Project& project,
+                                            const std::vector<ElementRef>& sources,
+                                            double compLocalTimeSec) {
+  const auto valid = normalizeValidRefs(project, sources);
+  if (valid.empty()) return {};
+
+  std::map<int, std::vector<int>> byCompDesc;
+  for (const auto& r : valid) {
+    const auto& el = project.compositions[static_cast<size_t>(r.compIdx)].elements[static_cast<size_t>(r.elemIdx)];
+    if (!elementSupportsTimelineTrim(el.type)) continue;
+    const double inPt = std::max(0.0, static_cast<double>(el.props.getFloat("inPointSec", 0.0f)));
+    const double outPt = static_cast<double>(el.props.getFloat("outPointSec", -1.0f));
+    if (compLocalTimeSec <= inPt + 0.02) continue;
+    if (outPt >= 0.0 && compLocalTimeSec >= outPt - 0.02) continue;
+    byCompDesc[r.compIdx].push_back(r.elemIdx);
+  }
+
+  std::vector<ElementRef> created;
+  for (auto& [ci, indices] : byCompDesc) {
+    std::sort(indices.rbegin(), indices.rend());
+    std::vector<int> createdIndicesInComp;
+    for (int ei : indices) {
+      auto& comp = project.compositions[static_cast<size_t>(ci)];
+      if (ei < 0 || ei >= static_cast<int>(comp.elements.size())) continue;
+
+      Element secondHalf = comp.elements[static_cast<size_t>(ei)];
+      assignFreshElementId(project, secondHalf);
+      comp.elements[static_cast<size_t>(ei)].props.setFloat(
+          "outPointSec", static_cast<float>(compLocalTimeSec), -1.0f, 3600.0f, "9_timeline");
+      secondHalf.props.setFloat(
+          "inPointSec", static_cast<float>(compLocalTimeSec), 0.0f, 3600.0f, "9_timeline");
+
+      const int insertIdx = ei + 1;
+      for (auto& tr : project.desktopTracks) {
+        if (tr.compositionIndex == ci && tr.elementIndex >= insertIdx) {
+          tr.elementIndex += 1;
+        }
+      }
+
+      std::vector<KeyframeTrack> clonedTracks;
+      for (const auto& tr : project.desktopTracks) {
+        if (tr.compositionIndex == ci && tr.elementIndex == ei) {
+          KeyframeTrack c = tr;
+          c.elementIndex = insertIdx;
+          clonedTracks.push_back(std::move(c));
+        }
+      }
+      for (auto& ct : clonedTracks) {
+        project.desktopTracks.push_back(std::move(ct));
+      }
+
+      comp.elements.insert(comp.elements.begin() + insertIdx, std::move(secondHalf));
+
+      for (int& prevIdx : createdIndicesInComp) {
+        if (prevIdx >= insertIdx) prevIdx += 1;
+      }
+      createdIndicesInComp.push_back(insertIdx);
+    }
+    for (int idx : createdIndicesInComp) {
+      created.push_back({ci, idx});
+    }
+  }
+  std::sort(created.begin(), created.end());
+  return created;
+}
+
 bool renameElement(Project& project, ElementRef ref, std::string_view newName) {
   if (!isValidRef(project, ref)) return false;
   auto& el = project.compositions[static_cast<size_t>(ref.compIdx)].elements[static_cast<size_t>(ref.elemIdx)];

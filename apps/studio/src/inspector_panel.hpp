@@ -22,6 +22,7 @@
 #include <functional>
 #include <map>
 #include <string>
+#include <unordered_set>
 #include <vector>
 
 namespace iota::studio {
@@ -30,14 +31,26 @@ struct InspectorActions {
   bool modified = false;
   bool undoSnapshotNeeded = false;
   std::string editLabel;
-  std::string addKeyframeProperty;
-  iota::model::KeyframeValue addKeyframeValue = 0.0f;
-  iota::model::KeyframeValueType addKeyframeType = iota::model::KeyframeValueType::Float;
-  bool removeKeyframeAtPlayhead = false;
+
+  // AE/Premiere stopwatch & auto-keyframe actions
+  std::string armStopwatchProp;
+  bool disarmStopwatch = false;
+  std::string toggleKeyProp;
+  bool removeKeyAtPlayhead = false;
+  std::string autoKeyProp;
+  iota::model::KeyframeValue keyframeActionValue = 0.0f;
+  iota::model::KeyframeValueType keyframeActionType = iota::model::KeyframeValueType::Float;
+  bool requestSeek = false;
+  double seekTargetLocalSec = 0.0;
+  std::string separateDimProp;
+  bool separateDimEnable = false;
+
   const std::vector<iota::model::KeyframeTrack>* desktopTracks = nullptr;
+  std::unordered_set<std::string>* separatedVec2Props = nullptr;
   int ownerCompIdx = 0;
   int ownerElemIdx = -1;
   double currentLocalTimeSec = 0.0;
+  double targetFps = 60.0;
   bool requestLocalAssetImport = false;
   bool requestLocalFontImport = false;
   bool requestLocalShaderImport = false;

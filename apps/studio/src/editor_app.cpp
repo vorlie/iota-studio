@@ -692,12 +692,27 @@ void EditorApp::handleShortcuts() {
     actionRedo();
   } else if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_Z)) {
     actionUndo();
+  } else if (io.KeyCtrl && io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_D)) {
+    actionSplitSelectedLayers();
   } else if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_C)) {
-    actionCopySelection();
+    if (timelineState_.windowFocused && !timelineState_.selectedKeys.empty()) {
+      actionCopyTimelineKeyframes();
+    } else {
+      actionCopySelection();
+    }
   } else if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_X)) {
-    actionCutSelection();
+    if (timelineState_.windowFocused && !timelineState_.selectedKeys.empty()) {
+      actionCopyTimelineKeyframes();
+      actionDeleteTimelineKeyframes();
+    } else {
+      actionCutSelection();
+    }
   } else if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_V)) {
-    actionPasteClipboard();
+    if (timelineState_.windowFocused && !timelineState_.keyframeClipboard.items.empty()) {
+      actionPasteTimelineKeyframes();
+    } else {
+      actionPasteClipboard();
+    }
   } else if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_D)) {
     actionDuplicateSelection();
   } else if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_A) && hierarchyState_.windowFocused) {
@@ -719,20 +734,74 @@ void EditorApp::handleShortcuts() {
     actionNudgeSelection(-1, false);
   } else if (io.KeyCtrl && !io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_DownArrow)) {
     actionNudgeSelection(+1, false);
-  } else if (ImGui::IsKeyPressed(ImGuiKey_Delete)) {
-    actionDeleteSelection();
+  } else if (ImGui::IsKeyPressed(ImGuiKey_Delete) ||
+             (timelineState_.windowFocused && !timelineState_.selectedKeys.empty() &&
+              ImGui::IsKeyPressed(ImGuiKey_Backspace))) {
+    if (timelineState_.windowFocused && !timelineState_.selectedKeys.empty()) {
+      actionDeleteTimelineKeyframes();
+    } else {
+      actionDeleteSelection();
+    }
   } else if (ImGui::IsKeyPressed(ImGuiKey_F1)) {
     showDocsPanel_ = !showDocsPanel_;
     if (showDocsPanel_) {
       docsPanelState_.focusRequested = true;
     }
   } else if (ImGui::IsKeyPressed(ImGuiKey_F2)) {
-    hierarchyState_.beginRenameCurrent(project_);
+    if (timelineState_.windowFocused &&
+        timelineState_.activeCompIdx == selectedCompIdx_ &&
+        selectedElemIdx_ >= 0 &&
+        selectedCompIdx_ >= 0 &&
+        selectedCompIdx_ < static_cast<int>(project_.compositions.size()) &&
+        selectedElemIdx_ < static_cast<int>(project_.compositions[static_cast<size_t>(selectedCompIdx_)].elements.size())) {
+      timelineState_.renamingLayer = true;
+      timelineState_.renameElemIdx = selectedElemIdx_;
+      timelineState_.renameFocusPending = true;
+      std::snprintf(timelineState_.renameBuf, sizeof(timelineState_.renameBuf), "%s",
+                    project_.compositions[static_cast<size_t>(selectedCompIdx_)]
+                        .elements[static_cast<size_t>(selectedElemIdx_)]
+                        .displayName.c_str());
+    } else {
+      hierarchyState_.beginRenameCurrent(project_);
+    }
   } else if (ImGui::IsKeyPressed(ImGuiKey_F3)) {
     perfOverlay_.cycleMode();
+  } else if (ImGui::IsKeyPressed(ImGuiKey_F9)) {
+    if (io.KeyCtrl && io.KeyShift) {
+      actionApplyEasyEase(iota::model::KeyframeEasing::EaseOut);
+    } else if (io.KeyShift) {
+      actionApplyEasyEase(iota::model::KeyframeEasing::EaseIn);
+    } else if (!io.KeyCtrl && !io.KeyAlt) {
+      actionApplyEasyEase(iota::model::KeyframeEasing::EaseInOut);
+    }
   } else if (ImGui::IsKeyPressed(ImGuiKey_Space)) {
     if (audio_.isPlaying()) audio_.pause();
     else audio_.play();
+  } else if (!io.KeyCtrl && !io.KeySuper) {
+    const int step = io.KeyShift ? 10 : 1;
+    if (ImGui::IsKeyPressed(ImGuiKey_LeftArrow) || ImGui::IsKeyPressed(ImGuiKey_PageUp)) {
+      actionStepFrames(-step);
+    } else if (ImGui::IsKeyPressed(ImGuiKey_RightArrow) || ImGui::IsKeyPressed(ImGuiKey_PageDown)) {
+      actionStepFrames(+step);
+    } else if (!io.KeyAlt && ImGui::IsKeyPressed(ImGuiKey_J)) {
+      actionJumpToAdjacentKeyframe(false);
+    } else if (!io.KeyAlt && ImGui::IsKeyPressed(ImGuiKey_K)) {
+      actionJumpToAdjacentKeyframe(true);
+    } else if (!io.KeyAlt && ImGui::IsKeyPressed(ImGuiKey_P)) {
+      actionRevealLayerProperty("position", io.KeyShift);
+    } else if (!io.KeyAlt && ImGui::IsKeyPressed(ImGuiKey_S)) {
+      actionRevealLayerProperty("scale", io.KeyShift);
+    } else if (!io.KeyAlt && ImGui::IsKeyPressed(ImGuiKey_R)) {
+      actionRevealLayerProperty("rotation", io.KeyShift);
+    } else if (!io.KeyAlt && ImGui::IsKeyPressed(ImGuiKey_T)) {
+      actionRevealLayerProperty("opacity", io.KeyShift);
+    } else if (!io.KeyAlt && ImGui::IsKeyPressed(ImGuiKey_U)) {
+      actionToggleRevealAnimated();
+    } else if (ImGui::IsKeyPressed(ImGuiKey_LeftBracket)) {
+      actionTrimOrAlignLayer(false, !io.KeyAlt);
+    } else if (ImGui::IsKeyPressed(ImGuiKey_RightBracket)) {
+      actionTrimOrAlignLayer(true, !io.KeyAlt);
+    }
   }
 }
 
@@ -946,6 +1015,336 @@ void EditorApp::actionNudgeSelection(int delta, bool toBoundary) {
     syncSelectionFromHierarchy();
     pushUndoState(toBoundary ? (delta < 0 ? "Move Layer to Top" : "Move Layer to Bottom")
                              : (delta < 0 ? "Move Layer Up" : "Move Layer Down"));
+  }
+}
+
+void EditorApp::actionSplitSelectedLayers() {
+  if (project_.compositions.empty()) return;
+  const int ci = std::clamp(timelineState_.activeCompIdx, 0,
+                            static_cast<int>(project_.compositions.size()) - 1);
+  const double compStartSec = std::max(
+      0.0, static_cast<double>(project_.compositions[static_cast<size_t>(ci)].props.getFloat("startOffsetSec", 0.0f)));
+  const double compLocalPosSec = std::max(0.0, audio_.currentTimeSeconds() - compStartSec);
+
+  std::vector<iota::model::ElementRef> sources = hierarchyState_.selectedElements;
+  if (sources.empty() && selectedElemIdx_ >= 0) {
+    sources.push_back({selectedCompIdx_, selectedElemIdx_});
+  }
+  const auto created = iota::model::splitElementsAtTime(project_, sources, compLocalPosSec);
+  if (!created.empty()) {
+    hierarchyState_.setSelection(created, created.front().compIdx);
+    syncSelectionFromHierarchy();
+    pushUndoState(created.size() == 1 ? "Split Layer" : "Split Layers");
+    statusBanner_ = "Split " + std::to_string(created.size()) + " layer(s)";
+  } else {
+    statusBanner_ = "Move playhead inside a trimmable layer to split";
+  }
+}
+
+void EditorApp::actionCopyTimelineKeyframes() {
+  if (timelineState_.selectedKeys.empty()) return;
+  double minT = 1e12;
+  std::vector<TimelinePanelState::CopiedKeyframeItem> items;
+  for (const auto& s : timelineState_.selectedKeys) {
+    if (s.trackIdx < 0 || s.trackIdx >= static_cast<int>(project_.desktopTracks.size())) continue;
+    const auto& tr = project_.desktopTracks[static_cast<size_t>(s.trackIdx)];
+    if (s.keyIdx < 0 || s.keyIdx >= static_cast<int>(tr.keyframes.size())) continue;
+    const auto& kf = tr.keyframes[static_cast<size_t>(s.keyIdx)];
+    minT = std::min(minT, kf.timeSec);
+    items.push_back({tr.propertyPath, tr.valueType, kf.timeSec, kf});
+  }
+  if (items.empty()) return;
+  for (auto& item : items) {
+    item.relTimeSec = std::max(0.0, item.relTimeSec - minT);
+  }
+  std::sort(items.begin(), items.end(), [](const auto& a, const auto& b) {
+    return a.relTimeSec < b.relTimeSec;
+  });
+  timelineState_.keyframeClipboard.items = std::move(items);
+  statusBanner_ = "Copied " + std::to_string(timelineState_.keyframeClipboard.items.size()) + " keyframe(s)";
+}
+
+void EditorApp::actionPasteTimelineKeyframes() {
+  if (timelineState_.keyframeClipboard.items.empty() || project_.compositions.empty()) return;
+  const int dstCompIdx = std::clamp(timelineState_.activeCompIdx, 0,
+                                    static_cast<int>(project_.compositions.size()) - 1);
+  const auto& comp = project_.compositions[static_cast<size_t>(dstCompIdx)];
+  const int dstElemIdx = (selectedCompIdx_ == dstCompIdx && selectedElemIdx_ >= 0 &&
+                          selectedElemIdx_ < static_cast<int>(comp.elements.size()))
+                             ? selectedElemIdx_
+                             : -1;
+  const double compStartSec = std::max(
+      0.0, static_cast<double>(comp.props.getFloat("startOffsetSec", 0.0f)));
+  const double playLocal = std::max(0.0, audio_.currentTimeSeconds() - compStartSec);
+  const double tol = iota::model::keyframeTimeToleranceForFps(static_cast<double>(currentTargetFps()));
+
+  struct PastedRef {
+    std::string propPath;
+    double timeSec = 0.0;
+  };
+  std::vector<PastedRef> pastedRefs;
+  pastedRefs.reserve(timelineState_.keyframeClipboard.items.size());
+
+  for (const auto& item : timelineState_.keyframeClipboard.items) {
+    iota::model::Keyframe kf = item.keyframe;
+    kf.timeSec = std::max(0.0, playLocal + item.relTimeSec);
+    if (auto* existingTr = iota::model::findKeyframeTrackMut(
+            project_.desktopTracks, dstCompIdx, dstElemIdx, item.propertyPath)) {
+      const int hit = iota::model::findKeyframeIndexAtTime(*existingTr, kf.timeSec, tol);
+      if (hit >= 0) {
+        kf.timeSec = existingTr->keyframes[static_cast<size_t>(hit)].timeSec;
+        existingTr->keyframes[static_cast<size_t>(hit)] = kf;
+      } else {
+        iota::model::upsertKeyframe(
+            project_.desktopTracks, dstCompIdx, dstElemIdx, item.propertyPath, item.valueType, kf);
+      }
+    } else {
+      iota::model::upsertKeyframe(
+          project_.desktopTracks, dstCompIdx, dstElemIdx, item.propertyPath, item.valueType, kf);
+    }
+    pastedRefs.push_back({item.propertyPath, kf.timeSec});
+  }
+
+  auto& rev = timelineState_.layerReveal[makeTimelineOwnerKey(dstCompIdx, dstElemIdx)];
+  rev.expanded = true;
+
+  timelineState_.selectedKeys.clear();
+  for (const auto& pr : pastedRefs) {
+    if (const auto* tr = iota::model::findKeyframeTrack(
+            project_.desktopTracks, dstCompIdx, dstElemIdx, pr.propPath)) {
+      const int ti = static_cast<int>(tr - project_.desktopTracks.data());
+      const int ki = iota::model::findKeyframeIndexAtTime(*tr, pr.timeSec, 1e-4);
+      if (ki >= 0 && !timelineState_.isKeySelected(ti, ki)) {
+        timelineState_.selectedKeys.push_back({ti, ki});
+      }
+    }
+  }
+  timelineState_.syncPrimaryKeyFromSelection();
+  pushUndoState("Paste Keyframes");
+  statusBanner_ = "Pasted " + std::to_string(pastedRefs.size()) + " keyframe(s)";
+}
+
+void EditorApp::actionDeleteTimelineKeyframes() {
+  if (timelineState_.selectedKeys.empty()) return;
+  std::map<int, std::vector<int>> byTrackDesc;
+  for (const auto& s : timelineState_.selectedKeys) {
+    if (s.trackIdx >= 0 && s.trackIdx < static_cast<int>(project_.desktopTracks.size())) {
+      byTrackDesc[s.trackIdx].push_back(s.keyIdx);
+    }
+  }
+  size_t deletedCount = 0;
+  for (auto& [ti, kis] : byTrackDesc) {
+    auto& kfs = project_.desktopTracks[static_cast<size_t>(ti)].keyframes;
+    std::sort(kis.rbegin(), kis.rend());
+    kis.erase(std::unique(kis.begin(), kis.end()), kis.end());
+    for (int ki : kis) {
+      if (ki >= 0 && ki < static_cast<int>(kfs.size())) {
+        kfs.erase(kfs.begin() + ki);
+        ++deletedCount;
+      }
+    }
+  }
+  project_.desktopTracks.erase(
+      std::remove_if(project_.desktopTracks.begin(), project_.desktopTracks.end(),
+                     [](const iota::model::KeyframeTrack& tr) { return tr.keyframes.empty(); }),
+      project_.desktopTracks.end());
+  timelineState_.clearKeySelection();
+  if (deletedCount > 0) {
+    pushUndoState(deletedCount == 1 ? "Delete Keyframe" : "Delete Keyframes");
+    statusBanner_ = "Deleted " + std::to_string(deletedCount) + " keyframe(s)";
+  }
+}
+
+void EditorApp::actionApplyEasyEase(iota::model::KeyframeEasing easing) {
+  if (timelineState_.selectedKeys.empty()) return;
+  bool changed = false;
+  for (const auto& s : timelineState_.selectedKeys) {
+    if (s.trackIdx < 0 || s.trackIdx >= static_cast<int>(project_.desktopTracks.size())) continue;
+    auto& kfs = project_.desktopTracks[static_cast<size_t>(s.trackIdx)].keyframes;
+    if (s.keyIdx < 0 || s.keyIdx >= static_cast<int>(kfs.size())) continue;
+    auto& kf = kfs[static_cast<size_t>(s.keyIdx)];
+    kf.easing = easing;
+    if (easing == iota::model::KeyframeEasing::EaseIn) {
+      kf.cp1x = 0.42f; kf.cp1y = 0.0f; kf.cp2x = 1.0f; kf.cp2y = 1.0f;
+    } else if (easing == iota::model::KeyframeEasing::EaseOut) {
+      kf.cp1x = 0.0f; kf.cp1y = 0.0f; kf.cp2x = 0.58f; kf.cp2y = 1.0f;
+    } else if (easing == iota::model::KeyframeEasing::EaseInOut) {
+      kf.cp1x = 0.42f; kf.cp1y = 0.0f; kf.cp2x = 0.58f; kf.cp2y = 1.0f;
+    }
+    changed = true;
+  }
+  if (changed) {
+    pushUndoState("Set Easy Ease");
+    statusBanner_ = std::string("Keyframe Easing: ") + std::string(iota::model::keyframeEasingToString(easing));
+  }
+}
+
+void EditorApp::actionJumpToAdjacentKeyframe(bool next) {
+  if (project_.compositions.empty()) return;
+  const int ci = std::clamp(timelineState_.activeCompIdx, 0,
+                            static_cast<int>(project_.compositions.size()) - 1);
+  const auto& comp = project_.compositions[static_cast<size_t>(ci)];
+  const double compStartSec = std::max(
+      0.0, static_cast<double>(comp.props.getFloat("startOffsetSec", 0.0f)));
+  const double playLocal = std::max(0.0, audio_.currentTimeSeconds() - compStartSec);
+  const double eps = iota::model::keyframeTimeToleranceForFps(static_cast<double>(currentTargetFps())) * 0.5;
+
+  int filterElem = (selectedCompIdx_ == ci && selectedElemIdx_ >= 0) ? selectedElemIdx_ : -2;
+  auto found = next
+                   ? iota::model::findNextKeyframeTime(project_.desktopTracks, ci, filterElem, {}, playLocal, eps)
+                   : iota::model::findPrevKeyframeTime(project_.desktopTracks, ci, filterElem, {}, playLocal, eps);
+  if (!found.has_value() && filterElem != -2) {
+    found = next
+                ? iota::model::findNextKeyframeTime(project_.desktopTracks, ci, -2, {}, playLocal, eps)
+                : iota::model::findPrevKeyframeTime(project_.desktopTracks, ci, -2, {}, playLocal, eps);
+  }
+  if (found.has_value()) {
+    const double gTarget = std::max(0.0, *found + compStartSec);
+    audio_.seekSeconds(gTarget);
+    playAccumTimeSec_ = gTarget;
+    renderer_.resetSimulation();
+  }
+}
+
+void EditorApp::actionStepFrames(int deltaFrames) {
+  const int fps = std::max(1, currentTargetFps());
+  const double dur = audio_.durationSeconds();
+  double target = std::max(0.0, audio_.currentTimeSeconds() + static_cast<double>(deltaFrames) / static_cast<double>(fps));
+  if (dur > 0.0) {
+    target = std::min(target, dur);
+  }
+  audio_.seekSeconds(target);
+  playAccumTimeSec_ = target;
+  renderer_.resetSimulation();
+}
+
+void EditorApp::actionRevealLayerProperty(std::string_view propName, bool additive) {
+  if (project_.compositions.empty()) return;
+  const int ci = std::clamp(timelineState_.activeCompIdx, 0,
+                            static_cast<int>(project_.compositions.size()) - 1);
+  std::vector<int> targets;
+  for (const auto& r : hierarchyState_.selectedElements) {
+    if (r.compIdx == ci && r.elemIdx >= 0) targets.push_back(r.elemIdx);
+  }
+  if (targets.empty() && selectedCompIdx_ == ci && selectedElemIdx_ >= 0) {
+    targets.push_back(selectedElemIdx_);
+  }
+  for (int ei : targets) {
+    const uint64_t oKey = makeTimelineOwnerKey(ci, ei);
+    auto& rev = timelineState_.layerReveal[oKey];
+    const bool alreadySingleTarget =
+        (!additive && rev.expanded && !rev.onlyAnimated && !rev.showTransform &&
+         rev.pinnedProps.size() == 1 && rev.pinnedProps.count(std::string(propName)) > 0);
+    if (alreadySingleTarget) {
+      rev.expanded = false;
+      rev.pinnedProps.clear();
+    } else {
+      rev.expanded = true;
+      rev.onlyAnimated = false;
+      rev.showTransform = false;
+      if (!additive) rev.pinnedProps.clear();
+      rev.pinnedProps.insert(std::string(propName));
+    }
+  }
+}
+
+void EditorApp::actionToggleRevealAnimated() {
+  if (project_.compositions.empty()) return;
+  const int ci = std::clamp(timelineState_.activeCompIdx, 0,
+                            static_cast<int>(project_.compositions.size()) - 1);
+  const int nElems = static_cast<int>(project_.compositions[static_cast<size_t>(ci)].elements.size());
+  std::vector<int> targets;
+  for (const auto& r : hierarchyState_.selectedElements) {
+    if (r.compIdx == ci && r.elemIdx >= 0 && r.elemIdx < nElems) targets.push_back(r.elemIdx);
+  }
+  if (targets.empty()) {
+    for (int ei = 0; ei < nElems; ++ei) targets.push_back(ei);
+  }
+
+  bool anyOpenAnim = false;
+  for (int ei : targets) {
+    const auto it = timelineState_.layerReveal.find(makeTimelineOwnerKey(ci, ei));
+    if (it != timelineState_.layerReveal.end() && it->second.expanded && it->second.onlyAnimated) {
+      anyOpenAnim = true;
+      break;
+    }
+  }
+
+  for (int ei : targets) {
+    bool hasTracks = false;
+    for (const auto& tr : project_.desktopTracks) {
+      if (tr.compositionIndex == ci && tr.elementIndex == ei && !tr.keyframes.empty()) {
+        hasTracks = true;
+        break;
+      }
+    }
+    auto& rev = timelineState_.layerReveal[makeTimelineOwnerKey(ci, ei)];
+    if (anyOpenAnim) {
+      rev.expanded = false;
+    } else if (hasTracks) {
+      rev.expanded = true;
+      rev.onlyAnimated = true;
+    }
+  }
+}
+
+void EditorApp::actionTrimOrAlignLayer(bool isOut, bool alignInsteadOfTrim) {
+  if (project_.compositions.empty()) return;
+  const int ci = std::clamp(timelineState_.activeCompIdx, 0,
+                            static_cast<int>(project_.compositions.size()) - 1);
+  auto& comp = project_.compositions[static_cast<size_t>(ci)];
+  const int nElems = static_cast<int>(comp.elements.size());
+  const double compStartSec = std::max(0.0, static_cast<double>(comp.props.getFloat("startOffsetSec", 0.0f)));
+  const double playLocal = std::max(0.0, audio_.currentTimeSeconds() - compStartSec);
+  const float playF = static_cast<float>(playLocal);
+
+  std::vector<int> targets;
+  for (const auto& r : hierarchyState_.selectedElements) {
+    if (r.compIdx == ci && r.elemIdx >= 0 && r.elemIdx < nElems) targets.push_back(r.elemIdx);
+  }
+  if (targets.empty() && selectedCompIdx_ == ci && selectedElemIdx_ >= 0 && selectedElemIdx_ < nElems) {
+    targets.push_back(selectedElemIdx_);
+  }
+
+  bool changed = false;
+  for (int ei : targets) {
+    auto& el = comp.elements[static_cast<size_t>(ei)];
+    if (!iota::model::elementSupportsTimelineTrim(el.type)) continue;
+    const float curIn = std::max(0.0f, el.props.getFloat("inPointSec", 0.0f));
+    const float curOut = el.props.getFloat("outPointSec", -1.0f);
+    if (!alignInsteadOfTrim) {
+      if (!isOut) {
+        const float newIn = (curOut >= 0.0f) ? std::min(playF, std::max(0.0f, curOut - 0.05f)) : playF;
+        el.props.setFloat("inPointSec", newIn, 0.0f, 3600.0f, "9_timeline");
+        changed = true;
+      } else {
+        const float newOut = std::max(curIn + 0.05f, playF);
+        el.props.setFloat("outPointSec", newOut, -1.0f, 3600.0f, "9_timeline");
+        changed = true;
+      }
+    } else {
+      if (!isOut) {
+        const double shift = playLocal - static_cast<double>(curIn);
+        el.props.setFloat("inPointSec", playF, 0.0f, 3600.0f, "9_timeline");
+        if (curOut >= 0.0f) {
+          el.props.setFloat("outPointSec", std::max(playF + 0.05f, curOut + static_cast<float>(shift)),
+                            -1.0f, 3600.0f, "9_timeline");
+        }
+        iota::model::shiftLayerKeyframes(project_.desktopTracks, ci, ei, shift);
+        changed = true;
+      } else if (curOut >= 0.0f) {
+        const double shift = playLocal - static_cast<double>(curOut);
+        const float nextIn = std::max(0.0f, curIn + static_cast<float>(shift));
+        el.props.setFloat("inPointSec", nextIn, 0.0f, 3600.0f, "9_timeline");
+        el.props.setFloat("outPointSec", std::max(nextIn + 0.05f, playF), -1.0f, 3600.0f, "9_timeline");
+        iota::model::shiftLayerKeyframes(project_.desktopTracks, ci, ei, shift);
+        changed = true;
+      }
+    }
+  }
+  if (changed) {
+    pushUndoState(alignInsteadOfTrim ? (isOut ? "Align Layer Out-Point" : "Align Layer In-Point")
+                                     : (isOut ? "Trim Layer Out-Point" : "Trim Layer In-Point"));
   }
 }
 
@@ -1561,9 +1960,11 @@ void EditorApp::drawInspectorPanel() {
   actions.propertyFilter = inspectorFilterBuf_;
   actions.availableLocalAssets = &project_.localAssets;
   actions.desktopTracks = &project_.desktopTracks;
+  actions.separatedVec2Props = &separatedVec2Props_;
   actions.ownerCompIdx = selectedCompIdx_;
   actions.ownerElemIdx = selectedElemIdx_;
-  actions.currentLocalTimeSec = (selectedElemIdx_ >= 0) ? compLocalTimeSec : audio_.currentTimeSeconds();
+  actions.currentLocalTimeSec = std::max(0.0, compLocalTimeSec);
+  actions.targetFps = static_cast<double>(currentTargetFps());
 
   if (selectedElemIdx_ >= 0 && selectedElemIdx_ < static_cast<int>(comp.elements.size())) {
     auto& el = comp.elements[static_cast<size_t>(selectedElemIdx_)];
@@ -2724,24 +3125,81 @@ void EditorApp::drawInspectorPanel() {
     renderPropertyBagInspector(comp.props, iota::model::ElementType::Composition, actions);
   }
 
-  if (!actions.addKeyframeProperty.empty()) {
-    const double tSec = actions.currentLocalTimeSec;
-    if (actions.removeKeyframeAtPlayhead) {
+  const double kfTol = iota::model::keyframeTimeToleranceForFps(actions.targetFps);
+  const double tSec = std::max(0.0, actions.currentLocalTimeSec);
+  auto& targetBag =
+      (selectedElemIdx_ >= 0 && selectedElemIdx_ < static_cast<int>(comp.elements.size()))
+          ? comp.elements[static_cast<size_t>(selectedElemIdx_)].props
+          : comp.props;
+
+  if (!actions.autoKeyProp.empty()) {
+    iota::model::upsertKeyframePreservingEasing(
+        project_.desktopTracks, selectedCompIdx_, selectedElemIdx_, actions.autoKeyProp,
+        actions.keyframeActionType, tSec, actions.keyframeActionValue, kfTol);
+  }
+
+  if (!actions.armStopwatchProp.empty()) {
+    if (actions.disarmStopwatch) {
+      if (const auto* tr = iota::model::findKeyframeTrack(
+              project_.desktopTracks, selectedCompIdx_, selectedElemIdx_, actions.armStopwatchProp);
+          tr != nullptr && !tr->keyframes.empty()) {
+        const auto baked = iota::model::evaluateKeyframeTrack(*tr, tSec);
+        iota::model::applyKeyframeValueToPropertyBag(targetBag, actions.armStopwatchProp, baked);
+      }
+      iota::model::removeKeyframeTrack(
+          project_.desktopTracks, selectedCompIdx_, selectedElemIdx_, actions.armStopwatchProp);
+      pushUndoState("Clear Keyframes on " + actions.armStopwatchProp);
+      statusBanner_ = "Cleared keyframes on " + actions.armStopwatchProp;
+    } else {
+      iota::model::upsertKeyframePreservingEasing(
+          project_.desktopTracks, selectedCompIdx_, selectedElemIdx_, actions.armStopwatchProp,
+          actions.keyframeActionType, tSec, actions.keyframeActionValue, kfTol);
+      pushUndoState("Animate " + actions.armStopwatchProp);
+      statusBanner_ = "Animated " + actions.armStopwatchProp;
+    }
+  }
+
+  if (!actions.toggleKeyProp.empty()) {
+    if (actions.removeKeyAtPlayhead) {
       if (iota::model::removeKeyframeAtTime(
-              project_.desktopTracks, selectedCompIdx_, selectedElemIdx_, actions.addKeyframeProperty, tSec, 0.02)) {
+              project_.desktopTracks, selectedCompIdx_, selectedElemIdx_, actions.toggleKeyProp, tSec, kfTol)) {
         pushUndoState("Remove Keyframe");
-        statusBanner_ = "Removed keyframe on " + actions.addKeyframeProperty;
+        statusBanner_ = "Removed keyframe on " + actions.toggleKeyProp;
       }
     } else {
-      iota::model::Keyframe kf;
-      kf.timeSec = std::max(0.0, tSec);
-      kf.value = actions.addKeyframeValue;
-      iota::model::upsertKeyframe(
-          project_.desktopTracks, selectedCompIdx_, selectedElemIdx_, actions.addKeyframeProperty,
-          actions.addKeyframeType, kf);
+      iota::model::upsertKeyframePreservingEasing(
+          project_.desktopTracks, selectedCompIdx_, selectedElemIdx_, actions.toggleKeyProp,
+          actions.keyframeActionType, tSec, actions.keyframeActionValue, kfTol);
       pushUndoState("Add Keyframe");
-      statusBanner_ = "Keyframed " + actions.addKeyframeProperty;
+      statusBanner_ = "Keyframed " + actions.toggleKeyProp;
     }
+  }
+
+  if (!actions.separateDimProp.empty()) {
+    std::string sepKey = std::to_string(selectedCompIdx_) + ":" + std::to_string(selectedElemIdx_) + ":";
+    for (char c : actions.separateDimProp) {
+      sepKey.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(c))));
+    }
+    if (actions.separateDimEnable) {
+      separatedVec2Props_.insert(sepKey);
+      (void)iota::model::separateVec2TrackDimensions(
+          project_.desktopTracks, targetBag, selectedCompIdx_, selectedElemIdx_, actions.separateDimProp);
+      pushUndoState("Separate Dimensions");
+      statusBanner_ = "Separated dimensions for " + actions.separateDimProp;
+    } else {
+      separatedVec2Props_.erase(sepKey);
+      (void)iota::model::combineVec2TrackDimensions(
+          project_.desktopTracks, targetBag, selectedCompIdx_, selectedElemIdx_, actions.separateDimProp);
+      pushUndoState("Combine Dimensions");
+      statusBanner_ = "Combined dimensions for " + actions.separateDimProp;
+    }
+  }
+
+  if (actions.requestSeek) {
+    const double gTarget = std::max(0.0, actions.seekTargetLocalSec + compStartSec);
+    audio_.seekSeconds(gTarget);
+    playAccumTimeSec_ = gTarget;
+    renderer_.resetSimulation();
   }
 
   if (actions.undoSnapshotNeeded) {
@@ -2753,7 +3211,16 @@ void EditorApp::drawInspectorPanel() {
 
 void EditorApp::drawAudioTimelinePanel() {
   TimelineActions tlActions;
-  renderTimelinePanel(project_, audio_, frameStats_, visOffsetMs_, hierarchyState_, timelineState_, tlActions);
+  renderTimelinePanel(project_,
+                      audio_,
+                      frameStats_,
+                      visOffsetMs_,
+                      hierarchyState_,
+                      timelineState_,
+                      tlActions,
+                      hasHierarchyClipboard(),
+                      currentTargetFps(),
+                      separatedVec2Props_);
 
   if (tlActions.requestOpenAudio) {
     actionOpenAudio();
@@ -2792,6 +3259,17 @@ void EditorApp::drawAudioTimelinePanel() {
   if (!tlActions.statusMessage.empty()) {
     statusBanner_ = tlActions.statusMessage;
   }
+
+  if (tlActions.requestCopy) actionCopySelection();
+  if (tlActions.requestCut) actionCutSelection();
+  if (tlActions.requestPaste) actionPasteClipboard();
+  if (tlActions.requestDuplicate) actionDuplicateSelection();
+  if (tlActions.requestDelete) actionDeleteSelection();
+  if (tlActions.requestPrecompose) actionPrecomposeSelection();
+  if (tlActions.requestSplitLayer) actionSplitSelectedLayers();
+  if (tlActions.requestCopyKeyframes) actionCopyTimelineKeyframes();
+  if (tlActions.requestPasteKeyframes) actionPasteTimelineKeyframes();
+  if (tlActions.requestDeleteKeyframes) actionDeleteTimelineKeyframes();
 }
 
 void EditorApp::drawSoundKeysPanel() {

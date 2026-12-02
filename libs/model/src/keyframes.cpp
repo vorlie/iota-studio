@@ -695,4 +695,376 @@ const KeyframeTrack* findKeyframeTrack(
   return nullptr;
 }
 
+KeyframeTrack* findKeyframeTrackMut(
+    std::vector<KeyframeTrack>& tracks,
+    int compIdx,
+    int elemIdx,
+    std::string_view propPath) noexcept {
+  for (auto& t : tracks) {
+    if (t.compositionIndex == compIdx && t.elementIndex == elemIdx && eqCI(t.propertyPath, propPath)) {
+      return &t;
+    }
+  }
+  return nullptr;
+}
+
+double keyframeTimeToleranceForFps(double fps) noexcept {
+  return std::min(0.008, 0.4 / std::max(1.0, fps));
+}
+
+int findKeyframeIndexAtTime(
+    const KeyframeTrack& track,
+    double timeSec,
+    double toleranceSec) noexcept {
+  int bestIdx = -1;
+  double bestDist = std::max(0.0, toleranceSec);
+  for (int i = 0; i < static_cast<int>(track.keyframes.size()); ++i) {
+    const double d = std::abs(track.keyframes[static_cast<size_t>(i)].timeSec - timeSec);
+    if (d <= bestDist) {
+      bestDist = d;
+      bestIdx = i;
+    }
+  }
+  return bestIdx;
+}
+
+bool upsertKeyframePreservingEasing(
+    std::vector<KeyframeTrack>& tracks,
+    int compIdx,
+    int elemIdx,
+    std::string_view propPath,
+    KeyframeValueType valueType,
+    double timeSec,
+    const KeyframeValue& value,
+    double toleranceSec) {
+  const double clampedTime = std::max(0.0, timeSec);
+  KeyframeTrack* track = findKeyframeTrackMut(tracks, compIdx, elemIdx, propPath);
+  if (!track) {
+    KeyframeTrack created;
+    created.compositionIndex = compIdx;
+    created.elementIndex = elemIdx;
+    created.propertyPath = std::string(propPath);
+    created.valueType = valueType;
+    Keyframe kf;
+    kf.timeSec = clampedTime;
+    kf.value = value;
+    kf.easing = KeyframeEasing::Linear;
+    created.keyframes.push_back(std::move(kf));
+    tracks.push_back(std::move(created));
+    return true;
+  }
+
+  track->valueType = valueType;
+  const int existingIdx = findKeyframeIndexAtTime(*track, clampedTime, toleranceSec);
+  if (existingIdx >= 0) {
+    auto& existing = track->keyframes[static_cast<size_t>(existingIdx)];
+    existing.value = value;
+    return true;
+  }
+
+  Keyframe kf;
+  kf.timeSec = clampedTime;
+  kf.value = value;
+  kf.easing = KeyframeEasing::Linear;
+  track->keyframes.push_back(std::move(kf));
+  std::sort(track->keyframes.begin(), track->keyframes.end(),
+            [](const Keyframe& a, const Keyframe& b) { return a.timeSec < b.timeSec; });
+  return true;
+}
+
+bool removeKeyframeTrack(
+    std::vector<KeyframeTrack>& tracks,
+    int compIdx,
+    int elemIdx,
+    std::string_view propPath) {
+  const size_t before = tracks.size();
+  tracks.erase(
+      std::remove_if(tracks.begin(), tracks.end(),
+                     [&](const KeyframeTrack& t) {
+                       return t.compositionIndex == compIdx && t.elementIndex == elemIdx &&
+                              eqCI(t.propertyPath, propPath);
+                     }),
+      tracks.end());
+  return tracks.size() != before;
+}
+
+bool shiftLayerKeyframes(
+    std::vector<KeyframeTrack>& tracks,
+    int compIdx,
+    int elemIdx,
+    double deltaSec) {
+  if (std::abs(deltaSec) <= 1e-9) return false;
+  bool moved = false;
+  for (auto& tr : tracks) {
+    if (tr.compositionIndex != compIdx || tr.elementIndex != elemIdx) continue;
+    if (tr.keyframes.empty()) continue;
+    for (auto& kf : tr.keyframes) {
+      const double nextTime = std::max(0.0, kf.timeSec + deltaSec);
+      if (std::abs(nextTime - kf.timeSec) > 1e-9) {
+        kf.timeSec = nextTime;
+        moved = true;
+      }
+    }
+    std::sort(tr.keyframes.begin(), tr.keyframes.end(),
+              [](const Keyframe& a, const Keyframe& b) { return a.timeSec < b.timeSec; });
+  }
+  return moved;
+}
+
+bool reverseKeyframesInPlace(
+    KeyframeTrack& track,
+    const std::vector<int>& keyIndices) {
+  const int nTotal = static_cast<int>(track.keyframes.size());
+  std::vector<int> idx;
+  idx.reserve(keyIndices.size());
+  for (int i : keyIndices) {
+    if (i >= 0 && i < nTotal) {
+      idx.push_back(i);
+    }
+  }
+  std::sort(idx.begin(), idx.end());
+  idx.erase(std::unique(idx.begin(), idx.end()), idx.end());
+  const int m = static_cast<int>(idx.size());
+  if (m < 2) {
+    return false;
+  }
+
+  std::vector<KeyframeValue> origValues;
+  origValues.reserve(static_cast<size_t>(m));
+  for (int k = 0; k < m; ++k) {
+    origValues.push_back(track.keyframes[static_cast<size_t>(idx[static_cast<size_t>(k)])].value);
+  }
+
+  struct SegmentEase {
+    KeyframeEasing easing = KeyframeEasing::Linear;
+    float cp1x = 0.25f;
+    float cp1y = 0.1f;
+    float cp2x = 0.25f;
+    float cp2y = 1.0f;
+  };
+  std::vector<SegmentEase> origSegs;
+  origSegs.reserve(static_cast<size_t>(m - 1));
+  for (int k = 0; k < m - 1; ++k) {
+    const auto& src = track.keyframes[static_cast<size_t>(idx[static_cast<size_t>(k)])];
+    SegmentEase se;
+    se.easing = src.easing;
+    se.cp1x = src.cp1x;
+    se.cp1y = src.cp1y;
+    se.cp2x = src.cp2x;
+    se.cp2y = src.cp2y;
+    origSegs.push_back(se);
+  }
+
+  for (int k = 0; k < m; ++k) {
+    track.keyframes[static_cast<size_t>(idx[static_cast<size_t>(k)])].value =
+        origValues[static_cast<size_t>(m - 1 - k)];
+  }
+
+  for (int k = 0; k < m - 1; ++k) {
+    const auto& srcEase = origSegs[static_cast<size_t>(m - 2 - k)];
+    auto& dst = track.keyframes[static_cast<size_t>(idx[static_cast<size_t>(k)])];
+    switch (srcEase.easing) {
+      case KeyframeEasing::EaseIn:
+        dst.easing = KeyframeEasing::EaseOut;
+        dst.cp1x = 0.0f;
+        dst.cp1y = 0.0f;
+        dst.cp2x = 0.58f;
+        dst.cp2y = 1.0f;
+        break;
+      case KeyframeEasing::EaseOut:
+        dst.easing = KeyframeEasing::EaseIn;
+        dst.cp1x = 0.42f;
+        dst.cp1y = 0.0f;
+        dst.cp2x = 1.0f;
+        dst.cp2y = 1.0f;
+        break;
+      case KeyframeEasing::CubicBezier:
+        dst.easing = KeyframeEasing::CubicBezier;
+        dst.cp1x = std::clamp(1.0f - srcEase.cp2x, 0.0f, 1.0f);
+        dst.cp1y = 1.0f - srcEase.cp2y;
+        dst.cp2x = std::clamp(1.0f - srcEase.cp1x, 0.0f, 1.0f);
+        dst.cp2y = 1.0f - srcEase.cp1y;
+        break;
+      case KeyframeEasing::Hold:
+      case KeyframeEasing::EaseInOut:
+      case KeyframeEasing::Linear:
+      default:
+        dst.easing = srcEase.easing;
+        dst.cp1x = srcEase.cp1x;
+        dst.cp1y = srcEase.cp1y;
+        dst.cp2x = srcEase.cp2x;
+        dst.cp2y = srcEase.cp2y;
+        break;
+    }
+  }
+  return true;
+}
+
+bool separateVec2TrackDimensions(
+    std::vector<KeyframeTrack>& tracks,
+    const PropertyBag& bag,
+    int compIdx,
+    int elemIdx,
+    std::string_view propPath) {
+  const auto* combined = findKeyframeTrack(tracks, compIdx, elemIdx, propPath);
+  if (!combined || combined->keyframes.empty()) {
+    return false;
+  }
+
+  const auto fallbackV2 = keyframeAsVec2(readPropertyAsKeyframeValue(bag, propPath));
+  (void)fallbackV2;
+
+  KeyframeTrack trackX;
+  trackX.compositionIndex = compIdx;
+  trackX.elementIndex = elemIdx;
+  trackX.propertyPath = std::string(propPath) + ".x";
+  trackX.valueType = KeyframeValueType::Float;
+
+  KeyframeTrack trackY;
+  trackY.compositionIndex = compIdx;
+  trackY.elementIndex = elemIdx;
+  trackY.propertyPath = std::string(propPath) + ".y";
+  trackY.valueType = KeyframeValueType::Float;
+
+  for (const auto& kf : combined->keyframes) {
+    const auto v2 = keyframeAsVec2(kf.value);
+    Keyframe kx = kf;
+    kx.value = v2.x;
+    trackX.keyframes.push_back(std::move(kx));
+
+    Keyframe ky = kf;
+    ky.value = v2.y;
+    trackY.keyframes.push_back(std::move(ky));
+  }
+
+  removeKeyframeTrack(tracks, compIdx, elemIdx, trackX.propertyPath);
+  removeKeyframeTrack(tracks, compIdx, elemIdx, trackY.propertyPath);
+  removeKeyframeTrack(tracks, compIdx, elemIdx, propPath);
+  tracks.push_back(std::move(trackX));
+  tracks.push_back(std::move(trackY));
+  return true;
+}
+
+bool combineVec2TrackDimensions(
+    std::vector<KeyframeTrack>& tracks,
+    const PropertyBag& bag,
+    int compIdx,
+    int elemIdx,
+    std::string_view propPath) {
+  const std::string pathX = std::string(propPath) + ".x";
+  const std::string pathY = std::string(propPath) + ".y";
+  const auto* trX = findKeyframeTrack(tracks, compIdx, elemIdx, pathX);
+  const auto* trY = findKeyframeTrack(tracks, compIdx, elemIdx, pathY);
+  if ((!trX || trX->keyframes.empty()) && (!trY || trY->keyframes.empty())) {
+    return false;
+  }
+
+  std::vector<double> times;
+  if (trX) {
+    for (const auto& kf : trX->keyframes) times.push_back(kf.timeSec);
+  }
+  if (trY) {
+    for (const auto& kf : trY->keyframes) times.push_back(kf.timeSec);
+  }
+  std::sort(times.begin(), times.end());
+  std::vector<double> uniqueTimes;
+  for (double t : times) {
+    if (uniqueTimes.empty() || std::abs(t - uniqueTimes.back()) > 1e-4) {
+      uniqueTimes.push_back(t);
+    }
+  }
+
+  const auto staticV2 = keyframeAsVec2(readPropertyAsKeyframeValue(bag, propPath));
+
+  KeyframeTrack combined;
+  combined.compositionIndex = compIdx;
+  combined.elementIndex = elemIdx;
+  combined.propertyPath = std::string(propPath);
+  combined.valueType = KeyframeValueType::Vec2;
+
+  for (double t : uniqueTimes) {
+    const float vx = (trX && !trX->keyframes.empty())
+                         ? keyframeAsFloat(evaluateKeyframeTrack(*trX, t), staticV2.x)
+                         : staticV2.x;
+    const float vy = (trY && !trY->keyframes.empty())
+                         ? keyframeAsFloat(evaluateKeyframeTrack(*trY, t), staticV2.y)
+                         : staticV2.y;
+
+    Keyframe kf;
+    kf.timeSec = t;
+    kf.value = iota::core::Vec2{vx, vy};
+
+    int matchX = trX ? findKeyframeIndexAtTime(*trX, t, 1e-4) : -1;
+    int matchY = trY ? findKeyframeIndexAtTime(*trY, t, 1e-4) : -1;
+    const Keyframe* srcEase = nullptr;
+    if (matchX >= 0) {
+      srcEase = &trX->keyframes[static_cast<size_t>(matchX)];
+    } else if (matchY >= 0) {
+      srcEase = &trY->keyframes[static_cast<size_t>(matchY)];
+    }
+    if (srcEase) {
+      kf.easing = srcEase->easing;
+      kf.cp1x = srcEase->cp1x;
+      kf.cp1y = srcEase->cp1y;
+      kf.cp2x = srcEase->cp2x;
+      kf.cp2y = srcEase->cp2y;
+    }
+    combined.keyframes.push_back(std::move(kf));
+  }
+
+  removeKeyframeTrack(tracks, compIdx, elemIdx, pathX);
+  removeKeyframeTrack(tracks, compIdx, elemIdx, pathY);
+  removeKeyframeTrack(tracks, compIdx, elemIdx, propPath);
+  tracks.push_back(std::move(combined));
+  return true;
+}
+
+std::optional<double> findPrevKeyframeTime(
+    const std::vector<KeyframeTrack>& tracks,
+    int compIdx,
+    int elemIdx,
+    std::string_view propPath,
+    double currentTimeSec,
+    double eps) noexcept {
+  std::optional<double> best;
+  const double limit = currentTimeSec - eps;
+  for (const auto& tr : tracks) {
+    if (tr.compositionIndex != compIdx) continue;
+    if (elemIdx != -2 && tr.elementIndex != elemIdx) continue;
+    if (!propPath.empty() && !eqCI(tr.propertyPath, propPath)) continue;
+    for (const auto& kf : tr.keyframes) {
+      if (kf.timeSec < limit) {
+        if (!best.has_value() || kf.timeSec > *best) {
+          best = kf.timeSec;
+        }
+      }
+    }
+  }
+  return best;
+}
+
+std::optional<double> findNextKeyframeTime(
+    const std::vector<KeyframeTrack>& tracks,
+    int compIdx,
+    int elemIdx,
+    std::string_view propPath,
+    double currentTimeSec,
+    double eps) noexcept {
+  std::optional<double> best;
+  const double limit = currentTimeSec + eps;
+  for (const auto& tr : tracks) {
+    if (tr.compositionIndex != compIdx) continue;
+    if (elemIdx != -2 && tr.elementIndex != elemIdx) continue;
+    if (!propPath.empty() && !eqCI(tr.propertyPath, propPath)) continue;
+    for (const auto& kf : tr.keyframes) {
+      if (kf.timeSec > limit) {
+        if (!best.has_value() || kf.timeSec < *best) {
+          best = kf.timeSec;
+        }
+      }
+    }
+  }
+  return best;
+}
+
 }  // namespace iota::model

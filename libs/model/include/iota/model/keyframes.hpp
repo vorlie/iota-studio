@@ -19,6 +19,7 @@
 #include "iota/model/property.hpp"
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <variant>
@@ -119,5 +120,74 @@ bool removeKeyframeAtTime(std::vector<KeyframeTrack>& tracks,
     int compIdx,
     int elemIdx,
     std::string_view propPath) noexcept;
+
+[[nodiscard]] KeyframeTrack* findKeyframeTrackMut(
+    std::vector<KeyframeTrack>& tracks,
+    int compIdx,
+    int elemIdx,
+    std::string_view propPath) noexcept;
+
+[[nodiscard]] double keyframeTimeToleranceForFps(double fps) noexcept;
+
+[[nodiscard]] int findKeyframeIndexAtTime(
+    const KeyframeTrack& track,
+    double timeSec,
+    double toleranceSec = 0.008) noexcept;
+
+bool upsertKeyframePreservingEasing(
+    std::vector<KeyframeTrack>& tracks,
+    int compIdx,
+    int elemIdx,
+    std::string_view propPath,
+    KeyframeValueType valueType,
+    double timeSec,
+    const KeyframeValue& value,
+    double toleranceSec = 0.008);
+
+bool removeKeyframeTrack(
+    std::vector<KeyframeTrack>& tracks,
+    int compIdx,
+    int elemIdx,
+    std::string_view propPath);
+
+bool shiftLayerKeyframes(
+    std::vector<KeyframeTrack>& tracks,
+    int compIdx,
+    int elemIdx,
+    double deltaSec);
+
+bool reverseKeyframesInPlace(
+    KeyframeTrack& track,
+    const std::vector<int>& keyIndices);
+
+bool separateVec2TrackDimensions(
+    std::vector<KeyframeTrack>& tracks,
+    const PropertyBag& bag,
+    int compIdx,
+    int elemIdx,
+    std::string_view propPath);
+
+bool combineVec2TrackDimensions(
+    std::vector<KeyframeTrack>& tracks,
+    const PropertyBag& bag,
+    int compIdx,
+    int elemIdx,
+    std::string_view propPath);
+
+[[nodiscard]] std::optional<double> findPrevKeyframeTime(
+    const std::vector<KeyframeTrack>& tracks,
+    int compIdx,
+    int elemIdx,
+    std::string_view propPath,
+    double currentTimeSec,
+    double eps = 0.004) noexcept;
+
+[[nodiscard]] std::optional<double> findNextKeyframeTime(
+    const std::vector<KeyframeTrack>& tracks,
+    int compIdx,
+    int elemIdx,
+    std::string_view propPath,
+    double currentTimeSec,
+    double eps = 0.004) noexcept;
 
 }  // namespace iota::model
