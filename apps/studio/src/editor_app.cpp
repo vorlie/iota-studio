@@ -217,6 +217,14 @@ bool EditorApp::initialize(bool headlessSmokeTest) {
   loadBundledTemplateCatalog();
   if (!isSmokeTest_) {
     projectLibrary_.load(iota::preset_io::ProjectLibrary::defaultRegistryPath());
+    if (!projectLibrary_.welcomeShown() || projectLibrary_.showWelcomeOnStartup()) {
+      showWelcomePanel_ = true;
+      welcomePanelState_.focusRequested = true;
+      if (!projectLibrary_.welcomeShown()) {
+        projectLibrary_.setWelcomeShown(true);
+        projectLibrary_.save(iota::preset_io::ProjectLibrary::defaultRegistryPath());
+      }
+    }
     lastUserActivityWallSec_ = glfwGetTime();
 #ifndef __EMSCRIPTEN__
     discordPresence_.setExpanded(projectLibrary_.discordExpandedPresence());
@@ -549,6 +557,7 @@ void EditorApp::tickFrame() {
   drawInspectorPanel();
   drawShaderEditorPanel();
   drawDocsPanel();
+  drawWelcomePanel();
   drawAudioTimelinePanel();
   drawSoundKeysPanel();
   drawProjectManagerModal();
@@ -1677,6 +1686,10 @@ void EditorApp::drawMenuBar() {
   }
 
   if (ImGui::BeginMenu("Help")) {
+    if (ImGui::MenuItem("Welcome to Iota Studio...")) {
+      showWelcomePanel_ = true;
+      welcomePanelState_.focusRequested = true;
+    }
     if (ImGui::MenuItem("Documentation...\tF1")) {
       showDocsPanel_ = true;
       docsPanelState_.focusRequested = true;
@@ -3280,6 +3293,9 @@ void EditorApp::drawSoundKeysPanel() {
                        selectedCompIdx_,
                        selectedElemIdx_,
                        skActions);
+  if (skActions.requestOpenSoundKeysDocs) {
+    openDocsForElement(iota::model::ElementType::SoundKeys);
+  }
   if (skActions.undoSnapshotNeeded) {
     pushUndoState(skActions.editLabel.empty() ? "Modify Sound Keys" : skActions.editLabel);
   }
@@ -3939,6 +3955,130 @@ void EditorApp::drawDocsPanel() {
   }
 }
 
+void EditorApp::drawWelcomePanel() {
+  if (!showWelcomePanel_) {
+    return;
+  }
+
+  WelcomeEditorState ed;
+  ed.hasUserAudio = audio_.hasTrack() && !audio_.currentFilePath().empty();
+  ed.audioPlaying = audio_.isPlaying();
+  if (!project_.compositions.empty()) {
+    ed.bloomEnabled = project_.compositions[0].props.getBool("bloomEnabled", false);
+  }
+  for (const auto& comp : project_.compositions) {
+    for (const auto& el : comp.elements) {
+      if (el.type == iota::model::ElementType::Bars) {
+        ed.hasBarsLayer = true;
+      } else if (el.type == iota::model::ElementType::SoundKeys) {
+        ed.hasSoundKeys = true;
+      }
+      if (ed.hasBarsLayer && ed.hasSoundKeys) {
+        break;
+      }
+    }
+    if (ed.hasBarsLayer && ed.hasSoundKeys) {
+      break;
+    }
+  }
+#ifdef __EMSCRIPTEN__
+  ed.isWebBuild = true;
+#else
+  ed.isWebBuild = false;
+#endif
+#ifdef IOTA_ENABLE_VIDEO_EXPORT
+  ed.exportSupported = true;
+  const auto hwCaps = encoderProbe_.snapshot();
+  ed.ffmpegProbed = hwCaps.probed;
+  ed.ffmpegProbing = encoderProbe_.isProbing();
+  ed.ffmpegAvailable = hwCaps.ffmpegAvailable;
+  ed.hasHardwareEncoders = hwCaps.hasAnyHardware();
+  if (hwCaps.probed) {
+    ed.encoderSummary = hwCaps.summaryText();
+  }
+#else
+  ed.exportSupported = false;
+#endif
+
+  WelcomePanelActions actions;
+  renderWelcomePanel(showWelcomePanel_,
+                     welcomePanelState_,
+                     ed,
+                     projectLibrary_.entries(),
+                     projectLibrary_.showWelcomeOnStartup(),
+                     actions);
+
+  if (actions.openProjectFile) {
+    actionOpenPreset();
+  }
+  if (actions.openTemplatesModal) {
+    projectManagerState_.focusTemplatesTab = true;
+    openProjectManagerModal_ = true;
+  }
+  if (actions.openProjectManager) {
+    openProjectManagerModal_ = true;
+  }
+  if (actions.openRecentProject && !actions.recentProjectPath.empty()) {
+    loadProjectFromPath(actions.recentProjectPath);
+  }
+  if (actions.openAudioFile) {
+    actionOpenAudio();
+  }
+  if (actions.togglePlayPause) {
+    if (audio_.isPlaying()) {
+      audio_.pause();
+    } else if (audio_.hasTrack()) {
+      audio_.play();
+    }
+  }
+  if (actions.addBarsLayer && !project_.compositions.empty()) {
+    const int targetComp = std::clamp(selectedCompIdx_, 0, static_cast<int>(project_.compositions.size()) - 1);
+    auto& elems = project_.compositions[static_cast<size_t>(targetComp)].elements;
+    elems.push_back(iota::model::createDefaultElement(iota::model::ElementType::Bars));
+    setSingleSelection(targetComp, static_cast<int>(elems.size()) - 1);
+    pushUndoState("Add Bars Layer");
+  }
+  if (actions.enableBloom && !project_.compositions.empty()) {
+    auto& comp0 = project_.compositions[0];
+    const auto defComp = iota::model::createDefaultComposition(0);
+    for (const auto& defItem : defComp.props.items()) {
+      if (defItem.entry.groupTag == "3_hdrPost" && !comp0.props.contains(defItem.key)) {
+        comp0.props.items().push_back(defItem);
+      }
+    }
+    comp0.props.setBool("hdrPipeline", true, "3_hdrPost", "b");
+    comp0.props.setBool("bloomEnabled", true, "3_hdrPost", "b");
+    pushUndoState("Enable HDR Bloom");
+  }
+  if (actions.openSoundKeysPanel) {
+    showSoundKeysPanel_ = true;
+  }
+#ifdef IOTA_ENABLE_VIDEO_EXPORT
+  if (actions.requestFfmpegProbe) {
+    if (!encoderProbe_.isProbing()) {
+      encoderProbe_.startAsync();
+    }
+  }
+  if (actions.openExportModal) {
+    openExportModal_ = true;
+  }
+#endif
+  if (actions.openDocsTopic) {
+    showDocsPanel_ = true;
+    docsPanelState_.openTopic(actions.docsTopic);
+  }
+  if (actions.openDocsElement) {
+    openDocsForElement(actions.docsElement);
+  }
+  if (!actions.openExternalUrl.empty()) {
+    openExternalUrl(actions.openExternalUrl);
+  }
+  if (actions.showOnStartupChanged) {
+    projectLibrary_.setShowWelcomeOnStartup(actions.newShowOnStartup);
+    persistDiscordSettings();
+  }
+}
+
 void EditorApp::openDocsForElement(iota::model::ElementType type) {
   showDocsPanel_ = true;
   docsPanelState_.openElement(type);
@@ -3946,13 +4086,13 @@ void EditorApp::openDocsForElement(iota::model::ElementType type) {
 
 void EditorApp::openExternalUrl(const std::string& url) {
   if (!iota::core::isSafeHttpsUrl(url)) {
-    statusBanner_ = "Blocked unsafe release URL";
+    statusBanner_ = "Blocked unsafe URL";
     return;
   }
   if (!platform::openExternalUrl(window_, url)) {
-    statusBanner_ = "Failed to open browser for release link";
+    statusBanner_ = "Failed to open browser for link";
   } else {
-    statusBanner_ = "Opened release page in browser";
+    statusBanner_ = "Opened link in browser";
   }
 }
 

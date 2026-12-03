@@ -225,6 +225,66 @@ TEST_CASE("ProjectLibrary persists discordRichPresenceEnabled and discordExpande
   std::filesystem::remove(tempPath, ec);
 }
 
+TEST_CASE("ProjectLibrary persists welcomeShown and showWelcomeOnStartup independently") {
+  using namespace iota::preset_io;
+
+  const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
+  const std::filesystem::path tempPath =
+      std::filesystem::temp_directory_path() /
+      ("iota_welcome_prefs_" + std::to_string(stamp) + ".json");
+  std::error_code ec;
+  std::filesystem::remove(tempPath, ec);
+
+  {
+    ProjectLibrary lib;
+    CHECK_FALSE(lib.welcomeShown());
+    CHECK_FALSE(lib.showWelcomeOnStartup());
+
+    lib.setWelcomeShown(true);
+    lib.setShowWelcomeOnStartup(false);
+    REQUIRE(lib.save(tempPath));
+  }
+  {
+    ProjectLibrary loaded;
+    REQUIRE(loaded.load(tempPath));
+    CHECK(loaded.welcomeShown());
+    CHECK_FALSE(loaded.showWelcomeOnStartup());
+
+    loaded.setShowWelcomeOnStartup(true);
+    REQUIRE(loaded.save(tempPath));
+  }
+  {
+    ProjectLibrary loaded;
+    REQUIRE(loaded.load(tempPath));
+    CHECK(loaded.welcomeShown());
+    CHECK(loaded.showWelcomeOnStartup());
+
+    loaded.setWelcomeShown(false);
+    loaded.setShowWelcomeOnStartup(true);
+    REQUIRE(loaded.save(tempPath));
+  }
+  {
+    ProjectLibrary loaded;
+    REQUIRE(loaded.load(tempPath));
+    CHECK_FALSE(loaded.welcomeShown());
+    CHECK(loaded.showWelcomeOnStartup());
+  }
+  {
+    // Backward compatibility: older JSON without welcome fields must default both to false.
+    std::ofstream out(tempPath, std::ios::binary | std::ios::trunc);
+    out << R"({"version":1,"suppressVizImportNotice":true,"recent":[]})";
+    out.close();
+
+    ProjectLibrary legacyLoaded;
+    REQUIRE(legacyLoaded.load(tempPath));
+    CHECK(legacyLoaded.suppressVizImportNotice());
+    CHECK_FALSE(legacyLoaded.welcomeShown());
+    CHECK_FALSE(legacyLoaded.showWelcomeOnStartup());
+  }
+
+  std::filesystem::remove(tempPath, ec);
+}
+
 #ifndef _WIN32
 TEST_CASE("ProjectLibrary preserves case-distinct paths and resolves XDG fallback on Linux") {
   using namespace iota::preset_io;

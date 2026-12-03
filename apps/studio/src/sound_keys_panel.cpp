@@ -408,6 +408,14 @@ void renderSoundKeysPanel(iota::model::Project& project,
       actions.undoSnapshotNeeded = true;
       actions.editLabel = "Add Sound Keys Layer";
     }
+    ImGui::SameLine();
+    if (ImGui::SmallButton("?##sk_help_empty")) {
+      actions.requestOpenSoundKeysDocs = true;
+    }
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) {
+      ImGui::SetTooltip(
+          "Sound Keys isolates up to 3 frequency/amplitude bands (R1=Bass, R2=Mids, R3=Highs) so any layer property can react to specific parts of the music.\nClick to open Sound Keys documentation.");
+    }
     ImGui::End();
     return;
   }
@@ -418,6 +426,14 @@ void renderSoundKeysPanel(iota::model::Project& project,
   if (ImGui::SmallButton("Inspect Layer")) {
     selectedCompIdx = skCompIdx;
     selectedElemIdx = skElemIdx;
+  }
+  ImGui::SameLine();
+  if (ImGui::SmallButton("?##sk_help")) {
+    actions.requestOpenSoundKeysDocs = true;
+  }
+  if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) {
+    ImGui::SetTooltip(
+        "Sound Keys extracts R1 (Bass), R2 (Mids), and R3 (Highs) signals for Audio Scale/Rotation/Position MVars and shaders.\nClick to open Sound Keys documentation.");
   }
   ImGui::SameLine();
   bool useRaw = skEl->props.getBool("useRawSpectrum", false);

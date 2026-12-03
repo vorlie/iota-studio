@@ -24,6 +24,7 @@
 #include "shader_editor_panel.hpp"
 #include "timeline_panel.hpp"
 #include "update_modal.hpp"
+#include "welcome_panel.hpp"
 
 #include "iota/audio/audio_engine.hpp"
 #include "iota/core/update_checker.hpp"
@@ -93,6 +94,7 @@ class EditorApp {
   void drawUpdateModal();
   void drawVizImportNoticeModal();
   void drawDocsPanel();
+  void drawWelcomePanel();
   void drawShaderEditorPanel();
   void openShaderInEditor(std::string_view assetName);
   void openDocsForElement(iota::model::ElementType type);
@@ -191,6 +193,8 @@ class EditorApp {
   char inspectorFilterBuf_[128]{};
   bool showDocsPanel_ = false;
   DocsPanelState docsPanelState_;
+  bool showWelcomePanel_ = false;
+  WelcomePanelState welcomePanelState_;
   bool showShaderEditorPanel_ = false;
   ShaderEditorPanel shaderEditor_;
   ImFont* codeFont_ = nullptr;

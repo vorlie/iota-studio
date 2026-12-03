@@ -55,6 +55,7 @@ struct InspectorActions {
   bool requestLocalFontImport = false;
   bool requestLocalShaderImport = false;
   bool requestOpenShaderEditor = false;
+  bool requestOpenSoundKeysDocs = false;
   std::string assetTargetPropName;
   std::string editShaderTargetProp;
   const iota::model::LocalAssetMap* availableLocalAssets = nullptr;

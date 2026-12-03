@@ -139,7 +139,10 @@ void renderProjectManagerModal(bool& openRequested,
       ImGui::EndTabItem();
     }
 
-    if (ImGui::BeginTabItem("New Project")) {
+    const ImGuiTabItemFlags tplFlags =
+        state.focusTemplatesTab ? ImGuiTabItemFlags_SetSelected : ImGuiTabItemFlags_None;
+    state.focusTemplatesTab = false;
+    if (ImGui::BeginTabItem("New Project", nullptr, tplFlags)) {
       ImGui::InputText("Project Name", state.newName, sizeof(state.newName));
       ImGui::AlignTextToFramePadding();
       ImGui::TextUnformatted("Preset Size:");

@@ -149,6 +149,10 @@ class ProjectLibrary {
   [[nodiscard]] const std::vector<RecentProjectEntry>& entries() const noexcept { return entries_; }
   [[nodiscard]] bool suppressVizImportNotice() const noexcept { return suppressVizImportNotice_; }
   void setSuppressVizImportNotice(bool suppress) noexcept { suppressVizImportNotice_ = suppress; }
+  [[nodiscard]] bool welcomeShown() const noexcept { return welcomeShown_; }
+  void setWelcomeShown(bool shown) noexcept { welcomeShown_ = shown; }
+  [[nodiscard]] bool showWelcomeOnStartup() const noexcept { return showWelcomeOnStartup_; }
+  void setShowWelcomeOnStartup(bool show) noexcept { showWelcomeOnStartup_ = show; }
   [[nodiscard]] bool discordRichPresenceEnabled() const noexcept { return discordRichPresenceEnabled_; }
   void setDiscordRichPresenceEnabled(bool enabled) noexcept { discordRichPresenceEnabled_ = enabled; }
   [[nodiscard]] bool discordExpandedPresence() const noexcept { return discordExpandedPresence_; }
@@ -157,6 +161,8 @@ class ProjectLibrary {
  private:
   std::vector<RecentProjectEntry> entries_;
   bool suppressVizImportNotice_ = false;
+  bool welcomeShown_ = false;
+  bool showWelcomeOnStartup_ = false;
   bool discordRichPresenceEnabled_ = false;
   bool discordExpandedPresence_ = false;
 };

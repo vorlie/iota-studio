@@ -36,6 +36,7 @@ struct ProjectManagerModalState {
   char communitySearch[128]{};
   int communityCategoryIdx = 0;
   int selectedCommunity = 0;
+  bool focusTemplatesTab = false;
   bool focusCommunityTab = false;
   bool communityAutoRequested = false;
 

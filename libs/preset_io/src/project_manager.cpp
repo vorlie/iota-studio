@@ -469,6 +469,8 @@ std::filesystem::path ProjectLibrary::defaultRegistryPath() {
 bool ProjectLibrary::load(const std::filesystem::path& path) {
   entries_.clear();
   suppressVizImportNotice_ = false;
+  welcomeShown_ = false;
+  showWelcomeOnStartup_ = false;
   discordRichPresenceEnabled_ = false;
   discordExpandedPresence_ = false;
   std::ifstream in(path, std::ios::binary | std::ios::ate);
@@ -504,6 +506,12 @@ bool ProjectLibrary::load(const std::filesystem::path& path) {
   }
   if (auto supIt = root.find("suppressVizImportNotice"); supIt != root.end() && supIt->is_boolean()) {
     suppressVizImportNotice_ = supIt->get<bool>();
+  }
+  if (auto wsIt = root.find("welcomeShown"); wsIt != root.end() && wsIt->is_boolean()) {
+    welcomeShown_ = wsIt->get<bool>();
+  }
+  if (auto swsIt = root.find("showWelcomeOnStartup"); swsIt != root.end() && swsIt->is_boolean()) {
+    showWelcomeOnStartup_ = swsIt->get<bool>();
   }
   if (auto drpIt = root.find("discordRichPresenceEnabled"); drpIt != root.end() && drpIt->is_boolean()) {
     discordRichPresenceEnabled_ = drpIt->get<bool>();
@@ -552,6 +560,8 @@ bool ProjectLibrary::save(const std::filesystem::path& path) const {
   Json root = {
       {"version", 1},
       {"suppressVizImportNotice", suppressVizImportNotice_},
+      {"welcomeShown", welcomeShown_},
+      {"showWelcomeOnStartup", showWelcomeOnStartup_},
       {"discordRichPresenceEnabled", discordRichPresenceEnabled_},
       {"discordExpandedPresence", discordExpandedPresence_},
       {"recent", std::move(arr)},
