@@ -19,12 +19,16 @@
 > [!WARNING]
 > **Template Compatibility Disclaimer:** Any Avee Player preset (`.viz`) saved or overwritten in Iota Studio will no longer load in mobile Avee Player. Always keep backups of original `.viz` files or save edits as `.iota` projects.
 
+## What to Expect
+
+Iota Studio is built as an **After Effects–style compositing and motion-design studio** for audio-reactive visuals—not a one-tap mobile visualizer or an Avee Player successor. There is an intentional learning curve: complex looks are crafted by combining layers, offscreen sub-compositions, `Sound Keys` frequency bands, built-in effects (`Twitch`, `Shake`, `Blur`, `RGB Split`), timeline keyframes, and optional GLSL `@param` shaders. If you are new to this workflow, start with the bundled **Project Templates**, press `F1` inside Studio for searchable built-in docs, or read the [Online Documentation](https://vorlie.github.io/iota-studio/docs/).
+
 ## Highlights
 
 - **HDR16F Rendering, Physical Bloom & Tonemapping** — 16-bit half-float compositing (`RGBA16F`), 6-mip Jimenez/Karis bloom pyramid with anamorphic stretch, and `ACES` / `AgX` / `PBRNeutral` / `Reinhard` tonemapping.
 - **Frame-Rate-Independent Audio DSP & SoundKeys** — `Waveform`, `kissfft` Spectrum, and direct DFT (`Spectrum2`) with AGC, IEC A-weighting, beat detection, 64-frame history rings, curve splines, and 3 interactive SoundKeys frequency bands (`R1`–`R3`).
 - **3D GPU Particle Engine & Camera Shake** — Up to 50,000 particles with 8 emitter shapes (including `LayerMask`), 3D curl turbulence, force fields, Aux sub-particles, Depth-of-Field bokeh, and 4-axis `S_Shake`-grade camera shake with RGB splitting.
-- **Custom GLSL 450 Shaders** — Live Shader Editor with `u_time`, `u_beat`, `u_soundKeys`, canvas-below Post-FX (`composition:0`), 15 built-in presets, and the companion [Web GLSL Palette Manager](https://vorlie.github.io/iota-studio/palette/).
+- **Custom GLSL 450 Shaders** — Live Shader Editor with `u_time`, `u_beat`, `u_soundKeys`, canvas-below Post-FX (`composition:0`), 21 built-in `@param` presets, and the companion [Web GLSL Palette Manager](https://vorlie.github.io/iota-studio/palette/).
 - **Multi-Comp Timeline, Typed Keyframes & `@param` Shaders** — After Effects–style per-composition timeline with trim/fade bars and waveform preview, typed & cubic-bezier keyframes (`K` toggles + curve editor), and `// @param` shader UI controls.
 - **Native FFmpeg Video Layers & Analytic 2D Vector Shapes** — Hardware-accelerated planar YUV video playback (`Video`) and analytic SDF vector primitives (`Shape` with gradients, aligned strokes, Trim Paths & dashes) alongside unified layer masking.
 - **Expanded Performance Overlay (`F3`)** — Switchable Compact/Detailed HUD with 120-frame sparkline, 1% low FPS, stacked `DSP/Scene/UI/GPU` pipeline bar, RAM/CPU telemetry, and live GPU/VRAM monitoring.
