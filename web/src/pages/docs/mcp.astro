@@ -2,11 +2,12 @@
 import DocsLayout from '../../layouts/DocsLayout.astro';
 
 const toolGroups = [
-  ['Projects & Assets', 'project_new, project_open, project_save, project_get_summary, project_set_metadata, project_import_asset'],
-  ['Compositions & Hierarchy', 'composition_add, composition_rename, composition_duplicate, composition_delete, layer_add, layer_remove, layer_rename, layer_duplicate, layer_move, layer_set_visible, layer_solo, layer_precompose'],
-  ['Properties, Shaders & Keyframes', 'layer_get_properties, layer_set_properties, layer_set_keyframe, layer_clear_keyframes'],
+  ['Projects, Work Area & Assets', 'project_new, project_open, project_save, project_get_summary, project_set_metadata (work area, markers, main comp), project_import_asset'],
+  ['Multi-Composition & Nesting', 'composition_add, composition_set_settings, composition_rename, composition_duplicate, composition_delete, composition_nest'],
+  ['Layers, Rigging & Keyframes', 'layer_add (incl. Null), layer_remove, layer_rename, layer_duplicate, layer_move, layer_set_visible, layer_solo, layer_precompose, layer_get_properties, layer_set_properties (parentId, trackMatte, 16 blend modes), layer_set_keyframe, layer_clear_keyframes'],
+  ['Inline Effect Controls (Comp & Layer)', 'effect_add, effect_remove, effect_move, effect_get_properties, effect_set_properties'],
   ['Documentation Discovery', 'docs_list_elements, docs_get_element_schema, docs_search'],
-  ['Audio, Preview & Export', 'audio_load, render_preview_frame, export_list_encoders, export_video'],
+  ['Audio, Preview & Export', 'audio_load, render_preview_frame (any target comp), export_list_encoders, export_video (any target comp)'],
   ['Studio Control', 'studio_status, studio_playback, studio_undo, studio_redo, studio_connect, studio_disconnect'],
 ];
 ---

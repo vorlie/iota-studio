@@ -4,6 +4,9 @@ import { withBase } from '../../lib/url';
 
 const uniforms = [
   ['uniform sampler2D u_texture;', 'Bound TargetImage texture or captured canvas-below framebuffer (composition:0).'],
+  ['uniform sampler2D u_texture1; // ..u_texture3', 'Optional secondary texture / composition inputs bound via TargetImage1, TargetImage2, and TargetImage3.'],
+  ['uniform sampler2D u_spectrumTex;', 'Live 256×2 R32F audio texture: row 0 = FFT spectrum magnitudes, row 1 = time-domain waveform.'],
+  ['uniform sampler2D u_prevFrame;', 'Stateful ping-pong feedback framebuffer containing this shader layer\'s previous frame output.'],
   ['uniform float u_time;', 'Elapsed visualizer time in seconds (continuous during playback and export).'],
   ['uniform vec2 u_resolution;', 'Active composition render target dimensions in pixels (width, height).'],
   ['uniform float u_beat;', 'Current beat detector envelope signal [0..1+].'],

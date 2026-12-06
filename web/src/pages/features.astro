@@ -40,11 +40,11 @@ const subsystems = [
     ],
   },
   {
-    title: 'Docking Studio Workspace & Project Manager',
+    title: 'AE-Style Multi-Comp Workflow, Rigging & Inline Effects',
     points: [
-      'Multi-selection Hierarchy with drag-and-drop reordering across compositions, Copy/Cut/Paste/Duplicate (with synchronized keyframes), Pre-Compose, and Solo toggles.',
-      'Live Asset Browser with thumbnail previews, layer usage counts, virtual bins, multi-file image/shader import, and unused asset cleanup.',
-      'Project templates (.iota, .viz, .json) with portable cross-OS audio paths, full snapshot Undo/Redo, Inspector search & tooltips, and F1 in-app docs.',
+      'Independently editable compositions with stable comp:<id> references, per-comp resolution/FPS, cycle-safe nesting, Viewport comp locking, and selectable export output composition.',
+      'Top-frontmost Timeline with Comp Tabs, Work Area (B/N), Markers (M), Solo/Lock/Shy switches, Modes/Switches (F4), Pre-Compose (Ctrl+Shift+C), and Value/Speed Graph Editor.',
+      'Null layers, cycle-safe Parenting (parentId), inline Track Mattes (Alpha/Luma + inverted), 16 blend modes (including Multiply..Darken), and inline Effect Controls on both layers and compositions.',
     ],
   },
   {
@@ -96,8 +96,8 @@ const subsystems = [
     <div class="mx-auto max-w-6xl px-4 py-12 sm:px-6">
       <div class="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h2 class="text-2xl font-bold text-white">14 Scene Element Types</h2>
-          <p class="mt-1 text-sm text-slate-400">Stack across multi-pass compositions with cross-composition targeting and blend modes.</p>
+          <h2 class="text-2xl font-bold text-white">{ELEMENTS.length} Scene Element Types</h2>
+          <p class="mt-1 text-sm text-slate-400">Stack across nested multi-pass compositions with inline Effect Controls, Parenting, Track Mattes, and 16 blend modes.</p>
         </div>
         <a href={withBase('/docs/elements/')} class="text-sm font-medium text-cyan-300 hover:text-cyan-200">
           See 26 MVar Modes →
@@ -123,8 +123,8 @@ const subsystems = [
 
   <section class="mx-auto max-w-6xl px-4 py-14 sm:px-6">
     <div class="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
-      <div>
-        <h2 class="text-2xl font-bold text-white">15 Built-In Editable GLSL 450 Shaders</h2>
+        <div>
+          <h2 class="text-2xl font-bold text-white">{BUILTIN_SHADERS.length} Built-In Editable GLSL 450 Shaders</h2>
         <p class="mt-1.5 max-w-2xl text-sm text-slate-300">
           Instantiate any template directly into your project's local assets via <strong>Assets → Built-in Shaders</strong> or <strong>Shader Editor → + New</strong>, then tune palettes with the{' '}
           <a href={withBase('/palette/')} class="text-indigo-300 underline decoration-indigo-500/40 underline-offset-4 hover:text-indigo-200">

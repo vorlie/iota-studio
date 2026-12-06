@@ -21,19 +21,19 @@ const pillars = [
     body: '8 emitter shapes (including LayerMask), curl noise turbulence, Vortex/Attract/Repel force fields, aux sub-particles, orbit camera, and Depth-of-Field bokeh.',
   },
   {
-    title: 'Cinema-Grade Shake & Blur',
-    badge: 'Post-FX',
-    body: '4-axis S_Shake parity with fractal noise and per-channel RGB splitting, Dual Kawase / Gaussian / Radial blur, and IGN-jittered 4–64 sample shutter motion blur.',
+    title: 'AE Multi-Comp & Rigging',
+    badge: 'New in v2.3',
+    body: 'Independently addressable nested compositions (comp:<id>), Null layers, Parenting, inline Track Mattes, 16 blend modes, and per-layer/comp Effect Controls.',
   },
   {
     title: 'Custom GLSL 450 Shaders',
-    badge: '15 Built-In',
-    body: 'Built-in shader editor with live uniforms (u_time, u_beat, u_soundKeys, u_texture), canvas-below Post-FX (composition:0), and 15 editable templates.',
+    badge: '21 Built-In',
+    body: 'Live shader editor with @param controls, secondary inputs (u_texture1..3), live 256×2 R32F FFT (u_spectrumTex), ping-pong u_prevFrame feedback, and Post-FX.',
   },
   {
     title: 'Cross-Platform & GPU Export',
     badge: 'Windows & Linux',
-    body: 'Native C++20 desktop workflow with deterministic fixed-timestep MP4 export (H.264/H.265 + AAC) via NVENC, Linux VA-API, AMD AMF, Intel QSV, or x264/x265.',
+    body: 'Native C++20 desktop workflow with deterministic fixed-timestep MP4 export of any composition (H.264/H.265 + AAC) via NVENC, VA-API, AMF, QSV, or x264/x265.',
   },
 ];
 ---
@@ -93,7 +93,7 @@ const pillars = [
           </div>
           <div>
             <dt class="text-slate-400">Layer Types</dt>
-            <dd class="mt-0.5 font-mono font-semibold text-slate-100">14 Elements · 26 MVars</dd>
+            <dd class="mt-0.5 font-mono font-semibold text-slate-100">18 Elements · 16 Blends</dd>
           </div>
           <div>
             <dt class="text-slate-400">License</dt>

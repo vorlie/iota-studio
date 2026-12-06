@@ -45,7 +45,7 @@ export const DOCS_NAV: DocsNavItem[] = [
   {
     title: 'Elements & MVars',
     href: '/docs/elements/',
-    summary: 'All 17 layer types, SoundKeys bands, and all 26 MVar audio-reactive signal modes.',
+    summary: 'All 18 layer types (including Null rigging), SoundKeys bands, and all 26 MVar audio-reactive signal modes.',
   },
   {
     title: 'Custom GLSL Shaders',
@@ -91,7 +91,8 @@ export const ELEMENTS: ElementInfo[] = [
   { name: 'Text', category: 'Visual', summary: 'Unicode-shaped typography with dynamic glyph atlas, circularly dilated outlines, drop shadows, word wrap, and live tokens.' },
   { name: 'StatText', category: 'Visual', summary: 'Dynamic live telemetry and audio track readout overlay driven by text tokens.' },
   { name: 'AppLogo', category: 'Visual', summary: 'Stylized logo element with alpha/glow controls compatible with preset compositions.' },
-  { name: 'CustomShader', category: 'Visual', summary: 'User GLSL 450 generator or canvas-below Post-FX shader with live editing and SoundKeys uniforms.' },
+  { name: 'Null', category: 'Visual', summary: 'Invisible transform controller layer for AE-style parent/child rigging hierarchies without rendering pixels.' },
+  { name: 'CustomShader', category: 'Visual', summary: 'User GLSL 450 generator or Post-FX shader with live editing, TargetImage1..3 inputs, u_spectrumTex FFT, and u_prevFrame feedback.' },
   { name: 'BlurEffect', category: 'Effect', summary: 'Dual Kawase, Gaussian, Radial, and Directional GPU blur supporting composition:0 canvas-below capture.' },
   { name: 'RgbSplitEffect', category: 'Effect', summary: 'Audio-reactive per-channel chromatic aberration split across radial or directional offsets.' },
   { name: 'MotionBlurEffect', category: 'Effect', summary: 'IGN-jittered 4–64 sample shutter blur across translation, radial zoom, spin, and temporal persistence trails.' },
