@@ -1573,6 +1573,592 @@ std::string appendSuffixBeforeExt(std::string_view fileName, int copyNumber) {
 
 }  // namespace
 
+
+constexpr const char* kShaderCosmicEnvironment = R"glsl(#version 450 core
+// @param u_starDensity float 1.0 0.0 2.5 "Star Density"
+// @param u_starBrightness float 1.15 0.0 3.0 "Star Brightness"
+// @param u_nebulaIntensity float 0.85 0.0 2.5 "Nebula Intensity"
+// @param u_driftSpeed float 0.05 0.0 0.5 "Background Drift"
+// @param u_nebulaColorA color #0f2544ff "Nebula Deep Color"
+// @param u_nebulaColorB color #4d1e34ff "Nebula Warm Color"
+// @param u_audioReactivity float 0.30 0.0 2.0 "Audio Reactivity"
+in vec2 v_uv;
+in vec4 v_color;
+out vec4 iota_FragColor;
+
+uniform float u_time;
+uniform vec2 u_resolution;
+uniform float u_beat;
+uniform vec4 u_soundKeys;
+uniform float u_hdrGain;
+uniform float u_opacity;
+uniform int u_cubemapFace;
+
+uniform float u_starDensity;
+uniform float u_starBrightness;
+uniform float u_nebulaIntensity;
+uniform float u_driftSpeed;
+uniform vec4 u_nebulaColorA;
+uniform vec4 u_nebulaColorB;
+uniform float u_audioReactivity;
+
+float hash12(vec2 p) {
+  vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+  p3 += dot(p3, p3.yzx + 33.33);
+  return fract((p3.x + p3.y) * p3.z);
+}
+
+vec2 hash22(vec2 p) {
+  vec3 p3 = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973));
+  p3 += dot(p3, p3.yzx + 33.33);
+  return fract((p3.xx + p3.yz) * p3.zy);
+}
+
+float hash13(vec3 p3) {
+  p3 = fract(p3 * 0.1031);
+  p3 += dot(p3, p3.zyx + 31.32);
+  return fract((p3.x + p3.y) * p3.z);
+}
+
+vec3 hash33(vec3 p3) {
+  p3 = fract(p3 * vec3(0.1031, 0.1030, 0.0973));
+  p3 += dot(p3, p3.yxz + 33.33);
+  return fract((p3.xxy + p3.yxx) * p3.zyx);
+}
+
+float vnoise2(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  vec2 u = f * f * (3.0 - 2.0 * f);
+  return mix(
+      mix(hash12(i + vec2(0.0, 0.0)), hash12(i + vec2(1.0, 0.0)), u.x),
+      mix(hash12(i + vec2(0.0, 1.0)), hash12(i + vec2(1.0, 1.0)), u.x),
+      u.y);
+}
+
+float vnoise3(vec3 p) {
+  vec3 i = floor(p);
+  vec3 f = fract(p);
+  vec3 u = f * f * (3.0 - 2.0 * f);
+  float n000 = hash13(i + vec3(0,0,0));
+  float n100 = hash13(i + vec3(1,0,0));
+  float n010 = hash13(i + vec3(0,1,0));
+  float n110 = hash13(i + vec3(1,1,0));
+  float n001 = hash13(i + vec3(0,0,1));
+  float n101 = hash13(i + vec3(1,0,1));
+  float n011 = hash13(i + vec3(0,1,1));
+  float n111 = hash13(i + vec3(1,1,1));
+  return mix(
+      mix(mix(n000, n100, u.x), mix(n010, n110, u.x), u.y),
+      mix(mix(n001, n101, u.x), mix(n011, n111, u.x), u.y),
+      u.z);
+}
+
+float fbm2(vec2 p) {
+  float v = 0.0;
+  float a = 0.5;
+  mat2 rot = mat2(0.80, -0.60, 0.60, 0.80);
+  for (int i = 0; i < 5; ++i) {
+    v += a * vnoise2(p);
+    p = rot * p * 2.03 + vec2(17.1, 31.7);
+    a *= 0.5;
+  }
+  return v;
+}
+
+float fbm3(vec3 p) {
+  float v = 0.0;
+  float a = 0.5;
+  for (int i = 0; i < 5; ++i) {
+    v += a * vnoise3(p);
+    p = p * 2.03 + vec3(13.7, 29.3, 41.1);
+    a *= 0.5;
+  }
+  return v;
+}
+
+vec3 starColorFromTemp(float t) {
+  vec3 cBlue = vec3(0.68, 0.82, 1.00);
+  vec3 cWhite = vec3(0.98, 0.97, 0.96);
+  vec3 cGold = vec3(1.00, 0.85, 0.64);
+  vec3 cAmber = vec3(1.00, 0.60, 0.38);
+  if (t < 0.35) return mix(cBlue, cWhite, t / 0.35);
+  if (t < 0.75) return mix(cWhite, cGold, (t - 0.35) / 0.40);
+  return mix(cGold, cAmber, (t - 0.75) / 0.25);
+}
+
+vec3 cubemapDirection(int face, vec2 uv) {
+  vec2 s = uv * 2.0 - 1.0;
+  if (face == 0) return normalize(vec3( 1.0, -s.y, -s.x));
+  if (face == 1) return normalize(vec3(-1.0, -s.y,  s.x));
+  if (face == 2) return normalize(vec3( s.x,  1.0,  s.y));
+  if (face == 3) return normalize(vec3( s.x, -1.0, -s.y));
+  if (face == 4) return normalize(vec3( s.x, -s.y,  1.0));
+  return normalize(vec3(-s.x, -s.y, -1.0));
+}
+
+vec3 starLayer3D(vec3 dir, float scale, float seedOffset, float density, float angPx, float timeSec) {
+  vec3 p = dir * scale;
+  vec3 id = floor(p);
+  vec3 acc = vec3(0.0);
+  float thresh = clamp(1.0 - 0.13 * density, 0.35, 0.996);
+
+  for (int oz = -1; oz <= 1; ++oz) {
+    for (int oy = -1; oy <= 1; ++oy) {
+      for (int ox = -1; ox <= 1; ++ox) {
+        vec3 cell = id + vec3(float(ox), float(oy), float(oz));
+        float exist = hash13(cell * 1.37 + seedOffset);
+        if (exist < thresh) continue;
+
+        vec3 rnd = hash33(cell + seedOffset * 2.13);
+        vec3 starDir = normalize(cell + 0.15 + 0.70 * rnd);
+        float angDist = length(dir - starDir);
+
+        float magRnd = hash13(cell * 2.71 + seedOffset * 4.19);
+        float mag = pow(magRnd, 6.5);
+        float coreRad = max(0.0009, angPx * 0.72) * (0.65 + 0.95 * mag);
+        if (angDist > coreRad * 9.0) continue;
+
+        float core = exp(-(angDist * angDist) / max(coreRad * coreRad, 1e-7));
+        float halo = exp(-angDist / max(coreRad * 2.2, 1e-5)) * (0.03 + 0.15 * mag);
+        float twinkle = 0.93 + 0.07 * sin(timeSec * (1.1 + 2.0 * rnd.x) + rnd.y * 62.83);
+        vec3 sCol = starColorFromTemp(hash13(cell * 3.91 + seedOffset));
+        float lum = (0.18 + 3.2 * mag) * twinkle;
+        acc += sCol * (core + halo) * lum;
+      }
+    }
+  }
+  return acc;
+}
+
+vec3 starLayer2D(vec2 p, float scale, float seedOffset, float density, float pxScale, float timeSec) {
+  vec2 gp = p * scale;
+  vec2 id = floor(gp);
+  vec2 gv = fract(gp) - 0.5;
+
+  vec3 acc = vec3(0.0);
+  float thresh = clamp(1.0 - 0.16 * density, 0.35, 0.996);
+
+  for (int oy = -1; oy <= 1; ++oy) {
+    for (int ox = -1; ox <= 1; ++ox) {
+      vec2 cell = id + vec2(float(ox), float(oy));
+      float exist = hash12(cell * 1.37 + seedOffset * 2.13);
+      if (exist < thresh) continue;
+
+      vec2 rnd = hash22(cell + seedOffset);
+      vec2 offset = (rnd - 0.5) * 0.76;
+      vec2 d = gv - vec2(float(ox), float(oy)) - offset;
+      float dist = length(d);
+
+      float magRnd = hash12(cell * 2.71 + seedOffset * 5.31);
+      float mag = pow(magRnd, 7.2);
+      float pxCell = pxScale * scale;
+      float coreRadius = max(0.006, pxCell * 0.62) * (0.72 + 1.05 * mag);
+
+      float core = exp(-(dist * dist) / max(coreRadius * coreRadius, 1e-6));
+      float halo = exp(-dist / max(coreRadius * 2.6, 1e-4)) * (0.04 + 0.18 * mag);
+
+      float glint = 0.0;
+      if (mag > 0.58) {
+        float ax = exp(-abs(d.y) / max(coreRadius * 0.55, 1e-4)) * exp(-abs(d.x) / max(coreRadius * 7.5, 1e-3));
+        float ay = exp(-abs(d.x) / max(coreRadius * 0.55, 1e-4)) * exp(-abs(d.y) / max(coreRadius * 7.5, 1e-3));
+        glint = (ax + ay) * 0.24 * smoothstep(0.58, 0.96, mag);
+      }
+
+      float twinkle = 0.93 + 0.07 * sin(timeSec * (1.1 + 2.0 * rnd.x) + rnd.y * 62.83);
+      vec3 sCol = starColorFromTemp(hash12(cell * 3.91 + seedOffset));
+      float lum = (0.14 + 2.6 * mag) * twinkle;
+      acc += sCol * (core + halo + glint) * lum;
+    }
+  }
+  return acc;
+}
+
+void main() {
+  float react = clamp(u_audioReactivity, 0.0, 2.0);
+  float energy = tanh(u_soundKeys.x * 0.45 + u_soundKeys.y * 0.35 + u_soundKeys.z * 0.25) * react;
+  vec3 deepSpace = vec3(0.003, 0.004, 0.009);
+
+  if (u_cubemapFace >= 0) {
+    vec3 dir = cubemapDirection(u_cubemapFace, v_uv);
+    float driftAng = u_time * u_driftSpeed * 0.06;
+    float cd = cos(driftAng);
+    float sd = sin(driftAng);
+    vec3 rDir = vec3(cd * dir.x - sd * dir.z, dir.y, sd * dir.x + cd * dir.z);
+
+    vec3 np = rDir * 2.4;
+    vec3 q = vec3(fbm3(np + vec3(1.7, 9.2, 3.4)), fbm3(np + vec3(8.3, 2.8, 5.1)), fbm3(np + vec3(4.1, 6.5, 1.9)));
+    float neb = fbm3(np + 1.8 * q);
+    float ridge = 1.0 - abs(2.0 * fbm3(np * 1.7 + q * 1.3) - 1.0);
+    ridge = pow(clamp(ridge, 0.0, 1.0), 2.6);
+
+    float galPlane = dot(rDir, normalize(vec3(0.30, 0.90, -0.32)));
+    float band = exp(-galPlane * galPlane * 7.5);
+    float dust = smoothstep(0.34, 0.74, fbm3(np * 2.2 - q * 1.2));
+
+    vec3 nebCol = mix(u_nebulaColorA.rgb, u_nebulaColorB.rgb, smoothstep(0.28, 0.76, q.x * 0.65 + q.y * 0.35));
+    nebCol += vec3(0.16, 0.22, 0.36) * ridge * 0.42;
+    float nebMask = (smoothstep(0.30, 0.84, neb) * 0.60 + ridge * 0.40) * (0.28 + 0.92 * band);
+    nebMask *= (1.0 - 0.56 * dust);
+    vec3 col = deepSpace + nebCol * nebMask * u_nebulaIntensity * (0.88 + 0.18 * energy);
+
+    float dens = max(0.0, u_starDensity);
+    if (dens > 0.001 && u_starBrightness > 0.001) {
+      float angPx = 1.6 / max(u_resolution.y, 128.0);
+      vec3 stars = vec3(0.0);
+      stars += starLayer3D(rDir, 18.0, 11.3, dens * 0.75, angPx, u_time) * 1.05;
+      stars += starLayer3D(rDir, 38.0, 37.9, dens * 0.95, angPx, u_time) * 0.68;
+      stars += starLayer3D(rDir, 76.0, 73.1, dens * 1.15, angPx, u_time) * 0.38;
+      col += stars * u_starBrightness * (1.0 + 0.12 * energy);
+    }
+
+    col *= max(0.0, u_hdrGain);
+    iota_FragColor = vec4(col, u_opacity) * v_color;
+    return;
+  }
+
+  float resY = max(u_resolution.y, 1.0);
+  float aspect = u_resolution.x / resY;
+  vec2 p = (v_uv - 0.5) * vec2(aspect, 1.0);
+  float pxScale = 1.0 / resY;
+
+  vec2 drift = vec2(u_time * u_driftSpeed * 0.12, -u_time * u_driftSpeed * 0.04);
+
+  vec2 np = p * 1.35 + drift * 0.45;
+  vec2 q = vec2(fbm2(np + vec2(1.7, 9.2)), fbm2(np + vec2(8.3, 2.8)));
+  vec2 r = vec2(fbm2(np + 2.3 * q + vec2(3.1, 4.7) + drift * 0.20),
+                fbm2(np + 2.3 * q + vec2(7.4, 1.2) - drift * 0.15));
+  float neb = fbm2(np + 2.1 * r);
+  float ridge = 1.0 - abs(2.0 * fbm2(np * 1.65 + r * 1.45) - 1.0);
+  ridge = pow(clamp(ridge, 0.0, 1.0), 2.8);
+
+  float band = exp(-pow((p.y * 0.85 - p.x * 0.32 + 0.04), 2.0) * 4.6);
+  float dust = smoothstep(0.34, 0.74, fbm2(np * 2.15 - q * 1.35));
+
+  vec3 nebCol = mix(u_nebulaColorA.rgb, u_nebulaColorB.rgb, smoothstep(0.28, 0.78, q.x * 0.65 + r.y * 0.35));
+  nebCol += vec3(0.14, 0.20, 0.32) * ridge * 0.40;
+  float nebMask = (smoothstep(0.30, 0.86, neb) * 0.62 + ridge * 0.38) * (0.32 + 0.85 * band);
+  nebMask *= (1.0 - 0.58 * dust);
+  vec3 col = deepSpace + nebCol * nebMask * u_nebulaIntensity * (0.82 + 0.18 * energy);
+
+  float dens = max(0.0, u_starDensity);
+  if (dens > 0.001 && u_starBrightness > 0.001) {
+    vec3 stars = vec3(0.0);
+    stars += starLayer2D(p + drift * 0.10, 20.0, 11.3, dens * 0.65, pxScale, u_time) * 1.00;
+    stars += starLayer2D(p + drift * 0.18, 42.0, 37.9, dens * 0.90, pxScale, u_time) * 0.68;
+    stars += starLayer2D(p + drift * 0.28, 84.0, 73.1, dens * 1.15, pxScale, u_time) * 0.42;
+    stars += starLayer2D(p + drift * 0.38, 155.0, 129.7, dens * 1.25, pxScale, u_time) * 0.24;
+    col += stars * u_starBrightness * (1.0 + 0.12 * energy);
+  }
+
+  col *= max(0.0, u_hdrGain);
+  iota_FragColor = vec4(col, u_opacity) * v_color;
+}
+)glsl";
+
+constexpr const char* kShaderBlackHoleCore = R"glsl(#version 450 core
+// @param u_radius float 1.00 0.55 2.00 "Black Hole Radius"
+// @param u_lensingStrength float 1.00 0.00 2.00 "Lensing Strength"
+// @param u_photonRingIntensity float 1.25 0.00 3.50 "Photon Ring Intensity"
+// @param u_diskIntensity float 1.55 0.00 3.50 "Accretion Disk Intensity"
+// @param u_rotationSpeed float 0.65 0.00 3.00 "Disk Rotation Speed"
+// @param u_diskTurbulence float 1.05 0.00 2.20 "Disk Turbulence"
+// @param u_diskThickness float 0.24 0.06 0.60 "Disk Thickness"
+// @param u_cameraTilt float 0.16 -0.60 0.60 "Camera Inclination"
+// @param u_cameraYaw float 0.00 -3.14159 3.14159 "Camera Orbit Yaw"
+// @param u_diskRoll float -0.12 -0.75 0.75 "Camera Roll"
+// @param u_dopplerStrength float 0.65 0.00 1.20 "Relativistic Beaming"
+// @param u_diskInnerColor color #ffd48aff "Disk Inner Color"
+// @param u_diskOuterColor color #c43614ff "Disk Outer Color"
+// @param u_audioReactivity float 0.65 0.00 2.00 "Audio Reactivity"
+// @param u_qualitySteps int 80 32 128 "Raymarch Quality Steps"
+in vec2 v_uv;
+in vec4 v_color;
+out vec4 iota_FragColor;
+
+uniform sampler2D u_texture;
+uniform samplerCube u_envCubemap;
+uniform int u_hasEnvCubemap;
+uniform float u_time;
+uniform vec2 u_resolution;
+uniform float u_beat;
+uniform vec4 u_soundKeys;
+uniform float u_hdrGain;
+uniform float u_opacity;
+
+uniform float u_radius;
+uniform float u_lensingStrength;
+uniform float u_photonRingIntensity;
+uniform float u_diskIntensity;
+uniform float u_rotationSpeed;
+uniform float u_diskTurbulence;
+uniform float u_diskThickness;
+uniform float u_cameraTilt;
+uniform float u_cameraYaw;
+uniform float u_diskRoll;
+uniform float u_dopplerStrength;
+uniform vec4 u_diskInnerColor;
+uniform vec4 u_diskOuterColor;
+uniform float u_audioReactivity;
+uniform int u_qualitySteps;
+
+float hash12(vec2 p) {
+  vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+  p3 += dot(p3, p3.yzx + 33.33);
+  return fract((p3.x + p3.y) * p3.z);
+}
+
+float vnoise2(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  vec2 u = f * f * (3.0 - 2.0 * f);
+  return mix(
+      mix(hash12(i + vec2(0.0, 0.0)), hash12(i + vec2(1.0, 0.0)), u.x),
+      mix(hash12(i + vec2(0.0, 1.0)), hash12(i + vec2(1.0, 1.0)), u.x),
+      u.y);
+}
+
+float fbmDisk(vec2 p) {
+  float v = 0.0;
+  float a = 0.5;
+  mat2 rot = mat2(0.80, -0.60, 0.60, 0.80);
+  for (int i = 0; i < 4; ++i) {
+    v += a * vnoise2(p);
+    p = rot * p * 2.05 + vec2(13.7, 29.3);
+    a *= 0.5;
+  }
+  return v;
+}
+
+vec2 smoothFoldUv(vec2 uv) {
+  vec2 t = abs(fract(uv * 0.5 + 0.5) * 2.0 - 1.0);
+  return clamp(t, vec2(0.002), vec2(0.998));
+}
+
+// Evaluates rich, domain-warped Keplerian plasma color & optical depth in the disk plane
+void evalDiskPlasma(vec2 xz,
+                    vec3 rayDir,
+                    float rs,
+                    float timeSec,
+                    float bass,
+                    float mids,
+                    float highs,
+                    float beatPulse,
+                    out vec3 outColor,
+                    out float outAlpha) {
+  outColor = vec3(0.0);
+  outAlpha = 0.0;
+
+  float r = length(xz);
+  float rIn = rs * 2.15;
+  float rOut = rs * 9.20;
+  if (r < rIn * 0.88 || r > rOut * 1.02) return;
+
+  float uRad = clamp((r - rIn) / max(rOut - rIn, 1e-4), 0.0, 1.0);
+  float innerFade = smoothstep(rIn * 0.90, rIn * 1.18, r);
+  float outerFade = pow(clamp(1.0 - uRad, 0.0, 1.0), 1.65);
+
+  // Differential Keplerian orbital rotation -> sheared luminous spiral arms
+  float angle = atan(xz.y, xz.x);
+  float omega = u_rotationSpeed / pow(max(r / rIn, 0.85), 1.28);
+  float swirlPhase = angle - timeSec * (omega * 1.35 + bass * 0.16);
+  float spiralTwist = 3.10 * log(max(r / rIn, 0.5)) + 0.40 * bass * sin(r * 0.72 - timeSec * 1.0);
+  float aRot = swirlPhase + spiralTwist;
+  vec2 spiralP = vec2(cos(aRot), sin(aRot)) * (1.25 + 2.75 * pow(uRad, 0.72));
+
+  // Two-stage domain-warped FBM filaments + sheared concentric plasma rings
+  float turb = max(0.0, u_diskTurbulence) * (1.0 + 0.42 * bass);
+  vec2 warp = vec2(
+      fbmDisk(spiralP * 1.35 + vec2(0.0, timeSec * 0.14)),
+      fbmDisk(spiralP * 1.35 + vec2(5.2, -timeSec * 0.12))) - 0.5;
+  float fBase = fbmDisk(spiralP * 2.05 + warp * (1.65 * turb));
+  float fMid = fbmDisk(spiralP * 4.40 - warp * (1.20 * turb) + vec2(timeSec * 0.18, 2.7));
+  float fFine = vnoise2(spiralP * 10.5 + warp * 2.3 + vec2(-timeSec * 0.38, 7.1));
+
+  // Concentric sheared plasma lanes + turbulent dark dust gaps
+  float rings = 0.40 + 0.60 * pow(0.5 + 0.5 * sin(r * 5.2 / rs - timeSec * 0.72 + fBase * 4.8), 1.35);
+  float filaments = smoothstep(0.14, 0.86, fBase * 0.58 + fMid * (0.42 + 0.18 * mids));
+  float fineSpark = mix(1.0, 0.76 + 0.56 * fFine, 0.32 + 0.45 * highs);
+  float ripple = 1.0 + 0.18 * beatPulse * exp(-pow((uRad - fract(timeSec * 0.35)) * 5.2, 2.0));
+
+  float density = innerFade * outerFade * (0.22 + 1.05 * filaments) * rings * fineSpark;
+  if (density < 0.002) return;
+
+  // Relativistic Doppler beaming (approaching side brighter & hotter, receding side warmer & dimmer)
+  vec3 tangVel = normalize(vec3(-xz.y, 0.0, xz.x));
+  float doppler = dot(tangVel, -rayDir);
+  float beam = pow(clamp(1.0 + 0.52 * u_dopplerStrength * doppler, 0.34, 2.15), 2.05);
+
+  float temp = pow(clamp(1.0 - uRad, 0.0, 1.0), 1.32);
+  vec3 hotWhite = vec3(1.00, 0.97, 0.92);
+  vec3 baseCol = mix(u_diskOuterColor.rgb, u_diskInnerColor.rgb, smoothstep(0.04, 0.78, temp));
+  float hotBoost = smoothstep(0.50, 1.0, temp) * (0.55 + 0.45 * max(0.0, doppler));
+  baseCol = mix(baseCol, hotWhite, clamp(hotBoost * 0.78, 0.0, 0.88));
+  baseCol *= mix(vec3(1.10, 0.80, 0.64), vec3(0.92, 0.98, 1.14), clamp(0.5 + 0.5 * doppler * u_dopplerStrength, 0.0, 1.0));
+
+  float radialEnergy = 0.48 + 2.45 * pow(temp, 1.55);
+  outColor = baseCol * density * radialEnergy * beam * ripple * u_diskIntensity * (1.0 + 0.18 * beatPulse);
+  outAlpha = clamp(density * (0.55 + 0.85 * temp), 0.0, 1.0);
+}
+
+void main() {
+  float resY = max(u_resolution.y, 1.0);
+  float aspect = u_resolution.x / resY;
+  float minDim = max(min(u_resolution.x, u_resolution.y), 1.0);
+  vec2 ndc = (v_uv - 0.5) * (u_resolution / minDim);
+
+  float cr = cos(u_diskRoll);
+  float sr = sin(u_diskRoll);
+  vec2 ndcRolled = mat2(cr, -sr, sr, cr) * ndc;
+
+  float react = clamp(u_audioReactivity, 0.0, 2.0);
+  float bass = tanh(u_soundKeys.x * 0.95) * react;
+  float mids = tanh(u_soundKeys.y * 0.95) * react;
+  float highs = tanh(u_soundKeys.z * 0.95) * react;
+  float beatPulse = tanh(u_beat * 0.85) * react;
+
+  float rs = clamp(u_radius, 0.50, 2.20);
+  float camDist = 17.0;
+  float tilt = u_cameraTilt;
+  float yaw = u_cameraYaw;
+  vec3 camPos = vec3(sin(yaw) * cos(tilt) * camDist, sin(tilt) * camDist, cos(yaw) * cos(tilt) * camDist);
+  vec3 camFwd = normalize(-camPos);
+  vec3 camRight = normalize(cross(camFwd, vec3(0.0, 1.0, 0.0)));
+  vec3 camUp = cross(camRight, camFwd);
+
+  float fovScale = 0.84;
+  vec3 initDir = normalize(camFwd + (camRight * ndcRolled.x + camUp * ndcRolled.y) * fovScale);
+
+  vec3 pos = camPos;
+  vec3 dir = initDir;
+
+  vec3 angMom = cross(pos, dir);
+  float h2 = dot(angMom, angMom);
+  float lensFactor = 1.5 * rs * clamp(u_lensingStrength, 0.0, 2.5) * h2;
+
+  int maxSteps = clamp(u_qualitySteps, 32, 128);
+  float stepBudgetScale = 80.0 / float(maxSteps);
+
+  vec3 accumLight = vec3(0.0);
+  float transmittance = 1.0;
+  bool hitHorizon = false;
+  float minR = 1e9;
+  float photonAccum = 0.0;
+
+  for (int i = 0; i < 128; ++i) {
+    if (i >= maxSteps) break;
+
+    float r = length(pos);
+    minR = min(minR, r);
+
+    if (r <= rs * 1.01) {
+      hitHorizon = true;
+      break;
+    }
+
+    if (r > 34.0 && dot(pos, dir) > 0.0) {
+      break;
+    }
+
+    // Strictly spherically-symmetric adaptive RK2 step -> guarantees a perfectly circular shadow & photon ring!
+    float dt = clamp(r * 0.082, 0.060 * rs, 0.95) * stepBudgetScale;
+
+    float r2 = r * r;
+    float invR5 = 1.0 / max(r2 * r2 * r, 1e-4);
+    vec3 acc0 = -lensFactor * pos * invR5;
+
+    vec3 midPos = pos + dir * (0.5 * dt);
+    vec3 midDir = normalize(dir + acc0 * (0.5 * dt));
+    float mr = length(midPos);
+    float mr2 = mr * mr;
+    float invMR5 = 1.0 / max(mr2 * mr2 * mr, 1e-4);
+    vec3 accMid = -lensFactor * midPos * invMR5;
+
+    vec3 nextPos = pos + midDir * dt;
+    vec3 nextDir = normalize(dir + accMid * dt);
+
+    // Smooth photon-sphere grazing accumulation (peaks at r = 1.50 * Rs)
+    float psDist = (mr - rs * 1.50) / (rs * 0.10);
+    photonAccum += exp(-psDist * psDist) * dt / max(rs, 0.1);
+
+    if (u_diskIntensity > 0.001 && transmittance > 0.005) {
+      // 1. Exact analytical equatorial plane crossing (crisp, gap-free primary + lensed upper/lower disk images!)
+      if (pos.y * nextPos.y <= 0.0) {
+        float tCross = abs(pos.y) / max(abs(pos.y) + abs(nextPos.y), 1e-5);
+        vec3 crossPos = mix(pos, nextPos, tCross);
+        vec3 dCol;
+        float dAlpha;
+        evalDiskPlasma(crossPos.xz, midDir, rs, u_time, bass, mids, highs, beatPulse, dCol, dAlpha);
+        if (dAlpha > 0.001) {
+          float thickScale = clamp(u_diskThickness * 3.8, 0.35, 1.85);
+          float grazing = clamp(0.45 / max(abs(midDir.y), 0.22), 0.45, 1.85);
+          float layerOpacity = 1.0 - exp(-dAlpha * thickScale * grazing * 0.95);
+          accumLight += transmittance * dCol * thickScale * grazing * 0.72;
+          transmittance *= (1.0 - layerOpacity);
+        }
+      }
+
+      // 2. Soft volumetric corona above & below the equatorial plane for 3D thickness
+      float halfH = max(0.08, u_diskThickness * rs * 1.15);
+      if (abs(midPos.y) < halfH * 2.2) {
+        float yN = midPos.y / halfH;
+        float vProf = exp(-yN * yN * 2.2);
+        vec3 vCol;
+        float vAlpha;
+        evalDiskPlasma(midPos.xz, midDir, rs, u_time, bass, mids, highs, beatPulse, vCol, vAlpha);
+        if (vAlpha > 0.001) {
+          float volAmt = vProf * dt * 0.28;
+          accumLight += transmittance * vCol * volAmt;
+          transmittance *= exp(-vAlpha * volAmt * 0.75);
+        }
+      }
+    }
+
+    pos = nextPos;
+    dir = nextDir;
+  }
+
+  // Gravitational lensing: true 360° hardware cubemap lookup when available, else smooth 2D framebuffer fallback
+  vec3 bgCol = vec3(0.0);
+  if (!hitHorizon && transmittance > 0.002) {
+    if (u_hasEnvCubemap != 0) {
+      bgCol = texture(u_envCubemap, normalize(dir)).rgb;
+    } else {
+      vec3 delta = dir - initDir;
+      float defMag = length(delta);
+      float compressedMag = atan(defMag * 1.15) * 0.40;
+      vec3 smoothDelta = (defMag > 1e-5) ? (delta * (compressedMag / defMag)) : vec3(0.0);
+
+      vec2 defRolled = vec2(dot(smoothDelta, camRight), dot(smoothDelta, camUp)) / fovScale;
+      vec2 defScreen = mat2(cr, sr, -sr, cr) * defRolled;
+      vec2 lensedUv = v_uv + vec2(defScreen.x / max(aspect, 1e-4), defScreen.y);
+
+      vec2 sampleUv = smoothFoldUv(lensedUv);
+      bgCol = texture(u_texture, sampleUv).rgb;
+    }
+    float einsteinGlow = smoothstep(rs * 2.6, rs * 1.48, minR) * clamp(u_lensingStrength, 0.0, 1.5);
+    bgCol *= (1.0 + 0.35 * einsteinGlow);
+  }
+
+  // Razor-sharp, perfectly circular HDR Photon Ring right at the critical shadow boundary
+  vec3 photonRing = vec3(0.0);
+  if (u_photonRingIntensity > 0.001 && !hitHorizon) {
+    float ringEdge = exp(-pow((minR - rs * 1.50) / (rs * 0.085), 2.0));
+    float ringGlow = smoothstep(0.18, 2.3, photonAccum) * 0.42 + ringEdge * 1.45;
+    float ringAngle = atan(ndcRolled.y, ndcRolled.x);
+    float shimmer = 0.92 + 0.14 * highs * sin(ringAngle * 8.0 - u_time * 3.0);
+    vec3 ringCol = mix(u_diskInnerColor.rgb, vec3(1.0, 0.96, 0.88), 0.78);
+    photonRing = ringCol * ringGlow * u_photonRingIntensity * shimmer * (1.0 + 0.16 * beatPulse) * transmittance;
+  }
+
+  // Pure zero-leakage pitch-black event horizon interior
+  vec3 finalCol = hitHorizon ? accumLight : (accumLight + photonRing + bgCol * transmittance);
+
+  finalCol *= max(0.0, u_hdrGain);
+  iota_FragColor = vec4(finalCol, u_opacity) * v_color;
+}
+)glsl";
+
 const std::vector<BuiltinShaderPreset>& listBuiltinShaderPresets() noexcept {
   static const std::vector<BuiltinShaderPreset> kPresets = {
       // Audio-Reactive
@@ -1665,6 +2251,17 @@ const std::vector<BuiltinShaderPreset>& listBuiltinShaderPresets() noexcept {
        "Alpha", "composition:0",
        "Warm film halation glow combined with horizontal anamorphic highlight streaks.",
        "linear", kShaderHalationStreaks},
+
+      {"cosmic_environment", "Cosmic Environment (Stars & Nebula)", "CosmicEnvironment.glsl",
+       BuiltinShaderCategory::Procedural, BuiltinShaderKind::Generator,
+       "Opaque", "composition:0",
+       "Resolution-independent multi-scale procedural starfield with blackbody colors and domain-warped cosmic nebula.",
+       "linear", kShaderCosmicEnvironment},
+      {"black_hole_core", "Black Hole & Gravitational Lensing", "BlackHoleCore.glsl",
+       BuiltinShaderCategory::CinematicLens, BuiltinShaderKind::PostFx,
+       "Opaque", "composition:0",
+       "3D Schwarzschild geodesic raymarched black hole with event horizon, HDR photon ring, Doppler-beamed accretion disk, and background gravitational lensing.",
+       "linear", kShaderBlackHoleCore},
 
       // Geometric & Sci-Fi
       {"kaleidoscope", "Kaleidoscope Mirror", "Kaleidoscope.glsl",

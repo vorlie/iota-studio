@@ -18,6 +18,15 @@
       "width": 1920,
       "height": 1080,
       "fps": 60
+    },
+    {
+      "id": "black_hole",
+      "title": "Procedural Black Hole",
+      "description": "Fully procedural 3D geodesic raymarched black hole showcase with event horizon, HDR photon ring, Doppler-beamed accretion disk, gravitational lensing, and starfield nebula — zero external assets.",
+      "file": "black_hole.iota",
+      "width": 1920,
+      "height": 1080,
+      "fps": 60
     }
   ]
 }

@@ -1774,4 +1774,21 @@ void main() {
 }
 )glsl";
 
+// Projects a 6-face hardware cubemap into a 2:1 equirectangular preview texture.
+inline constexpr const char* kCubemapEquirectPreviewFrag = R"glsl(
+#version 450 core
+in vec2 v_uv;
+in vec4 v_color;
+out vec4 fragColor;
+
+uniform samplerCube u_envCubemap;
+
+void main() {
+  float lon = (v_uv.x - 0.5) * 6.28318530718;
+  float lat = (v_uv.y - 0.5) * 3.14159265359;
+  vec3 dir = vec3(cos(lat) * sin(lon), sin(lat), cos(lat) * cos(lon));
+  fragColor = vec4(texture(u_envCubemap, dir).rgb, 1.0);
+}
+)glsl";
+
 }  // namespace iota::engine::shaders

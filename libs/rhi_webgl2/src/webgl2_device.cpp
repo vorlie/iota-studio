@@ -208,6 +208,14 @@ struct RenderTargetRecord {
   PixelFormat format = PixelFormat::Rgba8;
 };
 
+struct CubemapTargetRecord {
+  GLuint fbo = 0;
+  GLuint glTex = 0;
+  int faceSize = 0;
+  TextureFilter filter = TextureFilter::Linear;
+  PixelFormat format = PixelFormat::Rgba8;
+};
+
 struct ShaderRecord {
   GLuint program = 0;
   std::unordered_map<std::string, GLint, TransparentStringHash, std::equal_to<>> uniforms;
@@ -228,6 +236,7 @@ struct WebGl2RenderDevice::Impl {
 
   std::vector<SlotEntry<TextureRecord>> textures;
   std::vector<SlotEntry<RenderTargetRecord>> renderTargets;
+  std::vector<SlotEntry<CubemapTargetRecord>> cubemaps;
   std::vector<SlotEntry<ShaderRecord>> shaders;
 
   // Static fullscreen quad
@@ -485,6 +494,13 @@ void WebGl2RenderDevice::shutdown() {
     }
   }
   impl_->renderTargets.clear();
+  for (auto& slot : impl_->cubemaps) {
+    if (slot.alive) {
+      if (slot.value.fbo != 0) glDeleteFramebuffers(1, &slot.value.fbo);
+      if (slot.value.glTex != 0) glDeleteTextures(1, &slot.value.glTex);
+    }
+  }
+  impl_->cubemaps.clear();
 
   for (auto& slot : impl_->textures) {
     if (slot.alive && slot.value.glId != 0) {
@@ -846,6 +862,116 @@ void WebGl2RenderDevice::destroyRenderTarget(RenderTargetHandle rt) {
   destroyTexture(slot.value.colorTex);
   slot.alive = false;
   slot.value = RenderTargetRecord{};
+}
+
+CubemapTargetHandle WebGl2RenderDevice::createCubemapRenderTarget(int faceSize,
+                                                                  TextureFilter filter,
+                                                                  PixelFormat format,
+                                                                  std::string* outError) {
+  if (!impl_->ready || faceSize <= 0) {
+    if (outError) *outError = "Invalid cubemap face size";
+    return {};
+  }
+  PixelFormat effectiveFormat = resolveSupportedFormat(format, impl_->hasColorBufferFloat);
+  auto tryCreate = [&](PixelFormat fmtToTry) -> std::pair<GLuint, GLuint> {
+    GLuint glTex = 0;
+    glGenTextures(1, &glTex);
+    glBindTexture(GL_TEXTURE_CUBE_MAP, glTex);
+    const GLint internalFormat = toGlInternalFormat(fmtToTry);
+    const GLenum pixelType = toGlUploadPixelType(fmtToTry, false);
+    for (int face = 0; face < 6; ++face) {
+      glTexImage2D(static_cast<GLenum>(GL_TEXTURE_CUBE_MAP_POSITIVE_X + face),
+                   0, internalFormat, faceSize, faceSize, 0, GL_RGBA, pixelType, nullptr);
+    }
+    const GLint glFilter = (filter == TextureFilter::Nearest) ? GL_NEAREST : GL_LINEAR;
+    glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MIN_FILTER, glFilter);
+    glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MAG_FILTER, glFilter);
+    glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_R, GL_CLAMP_TO_EDGE);
+    glBindTexture(GL_TEXTURE_CUBE_MAP, 0);
+
+    GLuint fbo = 0;
+    glGenFramebuffers(1, &fbo);
+    glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
+                           GL_TEXTURE_CUBE_MAP_POSITIVE_X, glTex, 0);
+    const GLenum status = glCheckFramebufferStatus(GL_FRAMEBUFFER);
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    impl_->cachedFboValid = false;
+    if (status != GL_FRAMEBUFFER_COMPLETE) {
+      glDeleteFramebuffers(1, &fbo);
+      glDeleteTextures(1, &glTex);
+      return {0, 0};
+    }
+    return {glTex, fbo};
+  };
+
+  auto [glTex, fbo] = tryCreate(effectiveFormat);
+  if (glTex == 0 && effectiveFormat != PixelFormat::Rgba8) {
+    effectiveFormat = PixelFormat::Rgba8;
+    impl_->hasColorBufferFloat = false;
+    std::tie(glTex, fbo) = tryCreate(effectiveFormat);
+  }
+  if (glTex == 0) {
+    if (outError) *outError = "WebGL2 cubemap framebuffer incomplete";
+    return {};
+  }
+  const uint32_t id = Impl::allocSlot(
+      impl_->cubemaps, CubemapTargetRecord{fbo, glTex, faceSize, filter, effectiveFormat});
+  return CubemapTargetHandle{id};
+}
+
+void WebGl2RenderDevice::destroyCubemapRenderTarget(CubemapTargetHandle cm) {
+  if (cm.id == 0 || cm.id > impl_->cubemaps.size()) return;
+  auto& slot = impl_->cubemaps[static_cast<size_t>(cm.id - 1)];
+  if (!slot.alive) return;
+  if (slot.value.fbo != 0) {
+    if (impl_->cachedFboValid && impl_->cachedFbo == slot.value.fbo) {
+      impl_->cachedFboValid = false;
+    }
+    glDeleteFramebuffers(1, &slot.value.fbo);
+  }
+  if (slot.value.glTex != 0) {
+    glDeleteTextures(1, &slot.value.glTex);
+  }
+  slot.alive = false;
+  slot.value = CubemapTargetRecord{};
+}
+
+int WebGl2RenderDevice::cubemapFaceSize(CubemapTargetHandle cm) const noexcept {
+  const auto* rec = Impl::findSlot(impl_->cubemaps, cm.id);
+  return rec ? rec->faceSize : 0;
+}
+
+PixelFormat WebGl2RenderDevice::cubemapFormat(CubemapTargetHandle cm) const noexcept {
+  const auto* rec = Impl::findSlot(impl_->cubemaps, cm.id);
+  return rec ? rec->format : PixelFormat::Rgba8;
+}
+
+void WebGl2RenderDevice::bindCubemapFace(CubemapTargetHandle cm, int faceIndex) {
+  const auto* rec = Impl::findSlot(impl_->cubemaps, cm.id);
+  if (!rec || faceIndex < 0 || faceIndex >= 6) return;
+  glBindFramebuffer(GL_FRAMEBUFFER, rec->fbo);
+  glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
+                         static_cast<GLenum>(GL_TEXTURE_CUBE_MAP_POSITIVE_X + faceIndex),
+                         rec->glTex, 0);
+  impl_->cachedFbo = rec->fbo;
+  impl_->cachedFboValid = true;
+  glViewport(0, 0, rec->faceSize, rec->faceSize);
+  impl_->cachedVpW = rec->faceSize;
+  impl_->cachedVpH = rec->faceSize;
+}
+
+void WebGl2RenderDevice::bindCubemapTexture(int slot, CubemapTargetHandle cm) {
+  if (slot < 0 || slot >= 16) return;
+  const auto* rec = Impl::findSlot(impl_->cubemaps, cm.id);
+  const GLuint glTex = rec ? rec->glTex : 0;
+  if (impl_->cachedActiveTexUnit != slot) {
+    glActiveTexture(static_cast<GLenum>(GL_TEXTURE0 + slot));
+    impl_->cachedActiveTexUnit = slot;
+  }
+  glBindTexture(GL_TEXTURE_CUBE_MAP, glTex);
 }
 
 TextureHandle WebGl2RenderDevice::renderTargetColorTexture(RenderTargetHandle rt) const noexcept {

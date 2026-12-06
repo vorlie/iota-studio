@@ -146,11 +146,32 @@ struct TextureRecord {
   bool hasMipmaps = false;
 };
 
+#ifndef GL_TEXTURE_CUBE_MAP
+#define GL_TEXTURE_CUBE_MAP 0x8513
+#endif
+#ifndef GL_TEXTURE_CUBE_MAP_POSITIVE_X
+#define GL_TEXTURE_CUBE_MAP_POSITIVE_X 0x8515
+#endif
+#ifndef GL_TEXTURE_CUBE_MAP_SEAMLESS
+#define GL_TEXTURE_CUBE_MAP_SEAMLESS 0x884F
+#endif
+#ifndef GL_TEXTURE_WRAP_R
+#define GL_TEXTURE_WRAP_R 0x8072
+#endif
+
 struct RenderTargetRecord {
   GLuint fbo = 0;
   TextureHandle colorTex{};
   int width = 0;
   int height = 0;
+  TextureFilter filter = TextureFilter::Linear;
+  PixelFormat format = PixelFormat::Rgba8;
+};
+
+struct CubemapTargetRecord {
+  GLuint fbo = 0;
+  GLuint glTex = 0;
+  int faceSize = 0;
   TextureFilter filter = TextureFilter::Linear;
   PixelFormat format = PixelFormat::Rgba8;
 };
@@ -174,6 +195,7 @@ struct Gl45RenderDevice::Impl {
 
   std::vector<SlotEntry<TextureRecord>> textures;
   std::vector<SlotEntry<RenderTargetRecord>> renderTargets;
+  std::vector<SlotEntry<CubemapTargetRecord>> cubemaps;
   std::vector<SlotEntry<ShaderRecord>> shaders;
 
   // Triple-buffered persistent-mapped streaming geometry & instance rings
@@ -580,6 +602,7 @@ bool Gl45RenderDevice::initialize(std::string* outError) {
   }
 
   impl_->invalidateStateCache();
+  glEnable(GL_TEXTURE_CUBE_MAP_SEAMLESS);
   impl_->ready = true;
   return true;
 }
@@ -631,6 +654,13 @@ void Gl45RenderDevice::shutdown() {
     }
   }
   impl_->renderTargets.clear();
+  for (auto& slot : impl_->cubemaps) {
+    if (slot.alive) {
+      if (slot.value.fbo != 0) impl_->gl.DeleteFramebuffers(1, &slot.value.fbo);
+      if (slot.value.glTex != 0) glDeleteTextures(1, &slot.value.glTex);
+    }
+  }
+  impl_->cubemaps.clear();
 
   for (auto& slot : impl_->textures) {
     if (slot.alive && slot.value.glId != 0) {
@@ -1063,6 +1093,102 @@ void Gl45RenderDevice::destroyRenderTarget(RenderTargetHandle rt) {
   destroyTexture(slot.value.colorTex);
   slot.alive = false;
   slot.value = RenderTargetRecord{};
+}
+
+CubemapTargetHandle Gl45RenderDevice::createCubemapRenderTarget(int faceSize,
+                                                                TextureFilter filter,
+                                                                PixelFormat format,
+                                                                std::string* outError) {
+  if (!impl_->ready || faceSize <= 0) {
+    if (outError) *outError = "Invalid cubemap face size";
+    return {};
+  }
+  GLuint glTex = 0;
+  glGenTextures(1, &glTex);
+  glBindTexture(GL_TEXTURE_CUBE_MAP, glTex);
+  const GLint internalFormat = toGlInternalFormat(format);
+  const GLenum pixelType = toGlUploadPixelType(format, false);
+  for (int face = 0; face < 6; ++face) {
+    glTexImage2D(static_cast<GLenum>(GL_TEXTURE_CUBE_MAP_POSITIVE_X + face),
+                 0, internalFormat, faceSize, faceSize, 0, GL_RGBA, pixelType, nullptr);
+  }
+  const GLint glFilter = (filter == TextureFilter::Nearest) ? GL_NEAREST : GL_LINEAR;
+  glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MIN_FILTER, glFilter);
+  glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MAG_FILTER, glFilter);
+  glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+  glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+  glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_R, GL_CLAMP_TO_EDGE);
+  glBindTexture(GL_TEXTURE_CUBE_MAP, 0);
+
+  GLuint fbo = 0;
+  impl_->gl.GenFramebuffers(1, &fbo);
+  impl_->gl.BindFramebuffer(GL_FRAMEBUFFER, fbo);
+  impl_->gl.FramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
+                                 GL_TEXTURE_CUBE_MAP_POSITIVE_X, glTex, 0);
+  const GLenum status = impl_->gl.CheckFramebufferStatus(GL_FRAMEBUFFER);
+  impl_->gl.BindFramebuffer(GL_FRAMEBUFFER, 0);
+  impl_->cachedFboValid = false;
+  if (status != GL_FRAMEBUFFER_COMPLETE) {
+    impl_->gl.DeleteFramebuffers(1, &fbo);
+    glDeleteTextures(1, &glTex);
+    if (outError) *outError = "Cubemap framebuffer incomplete";
+    return {};
+  }
+  const uint32_t id = Impl::allocSlot(
+      impl_->cubemaps, CubemapTargetRecord{fbo, glTex, faceSize, filter, format});
+  return CubemapTargetHandle{id};
+}
+
+void Gl45RenderDevice::destroyCubemapRenderTarget(CubemapTargetHandle cm) {
+  if (cm.id == 0 || cm.id > impl_->cubemaps.size()) return;
+  auto& slot = impl_->cubemaps[static_cast<size_t>(cm.id - 1)];
+  if (!slot.alive) return;
+  if (slot.value.fbo != 0) {
+    if (impl_->cachedFboValid && impl_->cachedFbo == slot.value.fbo) {
+      impl_->cachedFboValid = false;
+    }
+    impl_->gl.DeleteFramebuffers(1, &slot.value.fbo);
+  }
+  if (slot.value.glTex != 0) {
+    glDeleteTextures(1, &slot.value.glTex);
+  }
+  slot.alive = false;
+  slot.value = CubemapTargetRecord{};
+}
+
+int Gl45RenderDevice::cubemapFaceSize(CubemapTargetHandle cm) const noexcept {
+  const auto* rec = Impl::findSlot(impl_->cubemaps, cm.id);
+  return rec ? rec->faceSize : 0;
+}
+
+PixelFormat Gl45RenderDevice::cubemapFormat(CubemapTargetHandle cm) const noexcept {
+  const auto* rec = Impl::findSlot(impl_->cubemaps, cm.id);
+  return rec ? rec->format : PixelFormat::Rgba8;
+}
+
+void Gl45RenderDevice::bindCubemapFace(CubemapTargetHandle cm, int faceIndex) {
+  const auto* rec = Impl::findSlot(impl_->cubemaps, cm.id);
+  if (!rec || faceIndex < 0 || faceIndex >= 6) return;
+  impl_->gl.BindFramebuffer(GL_FRAMEBUFFER, rec->fbo);
+  impl_->gl.FramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
+                                 static_cast<GLenum>(GL_TEXTURE_CUBE_MAP_POSITIVE_X + faceIndex),
+                                 rec->glTex, 0);
+  impl_->cachedFbo = rec->fbo;
+  impl_->cachedFboValid = true;
+  glViewport(0, 0, rec->faceSize, rec->faceSize);
+  impl_->cachedVpW = rec->faceSize;
+  impl_->cachedVpH = rec->faceSize;
+}
+
+void Gl45RenderDevice::bindCubemapTexture(int slot, CubemapTargetHandle cm) {
+  if (slot < 0 || slot >= 16) return;
+  const auto* rec = Impl::findSlot(impl_->cubemaps, cm.id);
+  const GLuint glTex = rec ? rec->glTex : 0;
+  if (impl_->cachedActiveTexUnit != slot) {
+    impl_->gl.ActiveTexture(static_cast<GLenum>(GL_TEXTURE0 + slot));
+    impl_->cachedActiveTexUnit = slot;
+  }
+  glBindTexture(GL_TEXTURE_CUBE_MAP, glTex);
 }
 
 TextureHandle Gl45RenderDevice::renderTargetColorTexture(RenderTargetHandle rt) const noexcept {

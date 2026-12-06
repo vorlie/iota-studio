@@ -175,6 +175,13 @@ iota::model::Composition parseComposition(const Json& j) {
     const int f = it->get<int>();
     comp.fps = (f >= 1) ? std::clamp(f, 1, 240) : 0;
   }
+  if (auto it = j.find("_envMode"); it != j.end() && it->is_string()) {
+    const std::string m = it->get<std::string>();
+    comp.environmentMode = (m == "Cubemap360") ? "Cubemap360" : "2D";
+  }
+  if (auto it = j.find("_cubemapSize"); it != j.end() && it->is_number_integer()) {
+    comp.cubemapFaceSize = std::clamp(it->get<int>(), 128, 2048);
+  }
   if (auto it = j.find("elements"); it != j.end() && it->is_array()) {
     for (const auto& elJson : *it) {
       if (elJson.is_object()) comp.elements.push_back(parseElement(elJson));
@@ -188,7 +195,8 @@ iota::model::Composition parseComposition(const Json& j) {
   for (auto it = j.begin(); it != j.end(); ++it) {
     const auto& k = it.key();
     if (k == "v" || k == "objType" || k == "ver" || k == "_name" || k == "_id" ||
-        k == "_width" || k == "_height" || k == "_fps" || k == "elements" || k == "effects") {
+        k == "_width" || k == "_height" || k == "_fps" || k == "_envMode" || k == "_cubemapSize" ||
+        k == "elements" || k == "effects") {
       continue;
     }
     comp.props.items().push_back({k, parsePropertyEntry(it.value())});
@@ -206,6 +214,10 @@ Json serializeComposition(const iota::model::Composition& comp) {
   if (comp.width >= 16) j["_width"] = comp.width;
   if (comp.height >= 16) j["_height"] = comp.height;
   if (comp.fps >= 1) j["_fps"] = std::clamp(comp.fps, 1, 240);
+  if (comp.environmentMode == "Cubemap360") {
+    j["_envMode"] = "Cubemap360";
+    j["_cubemapSize"] = std::clamp(comp.cubemapFaceSize, 128, 2048);
+  }
 
   Json elems = Json::array();
   for (const auto& el : comp.elements) {

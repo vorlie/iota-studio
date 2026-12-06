@@ -39,6 +39,12 @@ struct RenderTargetHandle {
   friend bool operator==(RenderTargetHandle, RenderTargetHandle) = default;
 };
 
+struct CubemapTargetHandle {
+  uint32_t id = 0;
+  explicit operator bool() const noexcept { return id != 0; }
+  friend bool operator==(CubemapTargetHandle, CubemapTargetHandle) = default;
+};
+
 struct ShaderHandle {
   uint32_t id = 0;
   explicit operator bool() const noexcept { return id != 0; }
@@ -164,6 +170,19 @@ class IRenderDevice {
   [[nodiscard]] virtual TextureHandle renderTargetColorTexture(RenderTargetHandle rt) const noexcept = 0;
   [[nodiscard]] virtual PixelFormat renderTargetFormat(RenderTargetHandle rt) const noexcept = 0;
   virtual bool renderTargetSize(RenderTargetHandle rt, int& outW, int& outH) const = 0;
+
+  virtual CubemapTargetHandle createCubemapRenderTarget(int faceSize,
+                                                        TextureFilter filter = TextureFilter::Linear,
+                                                        PixelFormat format = PixelFormat::Rgba8,
+                                                        std::string* outError = nullptr) {
+    (void)faceSize; (void)filter; (void)format; (void)outError;
+    return {};
+  }
+  virtual void destroyCubemapRenderTarget(CubemapTargetHandle cm) { (void)cm; }
+  [[nodiscard]] virtual int cubemapFaceSize(CubemapTargetHandle cm) const noexcept { (void)cm; return 0; }
+  [[nodiscard]] virtual PixelFormat cubemapFormat(CubemapTargetHandle cm) const noexcept { (void)cm; return PixelFormat::Rgba8; }
+  virtual void bindCubemapFace(CubemapTargetHandle cm, int faceIndex) { (void)cm; (void)faceIndex; }
+  virtual void bindCubemapTexture(int slot, CubemapTargetHandle cm) { (void)slot; (void)cm; }
 
   virtual ShaderHandle createShader(std::string_view vertexGlsl,
                                     std::string_view fragmentGlsl,

@@ -1882,7 +1882,7 @@ TEST_CASE("GL45 HDR additive alpha clamp, CustomShader error persistence, and GL
 
   SUBCASE("BuiltinShaderLibrary presets compile cleanly on OpenGL 4.5 and support canvas-below capture") {
     const auto& presets = iota::engine::listBuiltinShaderPresets();
-    CHECK(presets.size() == 21);
+    CHECK(presets.size() == 23);
 
     for (const char* expectedId :
          {"aurora_borealis", "s_blur_h", "s_blur_v", "s_glow_h", "s_glow_v", "water_droplets"}) {
@@ -2723,6 +2723,49 @@ TEST_CASE("GL45 HDR additive alpha clamp, CustomShader error persistence, and GL
       CHECK(pxRight[0] < 30);
       CHECK(pxLeft[1] > 200);   // left half mirrored AND became green!
       CHECK(pxLeft[0] < 30);
+    }
+
+    // 10. Procedural Black Hole bundled template (multi-comp, HDR, event horizon, determinism)
+    {
+      REQUIRE(iota::engine::findBuiltinShaderPreset("cosmic_environment") != nullptr);
+      REQUIRE(iota::engine::findBuiltinShaderPreset("black_hole_core") != nullptr);
+
+      const std::filesystem::path tplPath =
+          std::filesystem::path(IOTA_SOURCE_DIR) / "assets" / "templates" / "black_hole.iota";
+      REQUIRE(std::filesystem::exists(tplPath));
+
+      std::string err;
+      auto loaded = iota::preset_io::loadProjectFromFile(tplPath, &err);
+      REQUIRE_MESSAGE(loaded.has_value(), err);
+      REQUIRE(loaded->compositions.size() == 2);
+
+      renderer.resetSimulation();
+      iota::engine::RenderFrameStats st1{};
+      REQUIRE(renderer.renderFrame(*loaded, audio, {1.0f / 60.0f, 5.0, 5.0, true, 0.0f, false, 60.0f, ""}, kW, kH, {}, &st1));
+      CHECK(st1.lastError.empty());
+      CHECK(st1.compositionsRendered == 2);
+      CHECK(st1.hdrPipelineActive);
+      CHECK(st1.bloomActive);
+
+      const auto rgba1 = readRgba();
+      // Upper-center of shadow interior (above foreground disk crossing) must stay deeply dark
+      const auto shadowPx = pixelAt(rgba1, kW / 2, (kH * 42) / 100);
+      CHECK(shadowPx[0] < 35);
+      CHECK(shadowPx[1] < 35);
+      CHECK(shadowPx[2] < 35);
+
+      // Scene must contain bright HDR accretion disk / photon ring pixels
+      uint8_t maxLuma = 0;
+      for (size_t i = 0; i + 3 < rgba1.size(); i += 4) {
+        maxLuma = std::max<uint8_t>(maxLuma, std::max({rgba1[i], rgba1[i + 1], rgba1[i + 2]}));
+      }
+      CHECK(maxLuma > 200);
+
+      // Deterministic offline rendering: re-rendering t=5.0s after another timestamp matches bit-for-bit
+      REQUIRE(renderer.renderFrame(*loaded, audio, {1.0f / 60.0f, 11.0, 11.0, true, 0.0f, false, 60.0f, ""}, kW, kH));
+      REQUIRE(renderer.renderFrame(*loaded, audio, {1.0f / 60.0f, 5.0, 5.0, true, 0.0f, false, 60.0f, ""}, kW, kH));
+      const auto rgba2 = readRgba();
+      CHECK(rgba1 == rgba2);
     }
   }
 

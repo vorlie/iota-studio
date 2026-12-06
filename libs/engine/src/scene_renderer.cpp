@@ -995,6 +995,7 @@ struct SceneRenderer::Impl {
   iota::rhi::ShaderHandle shVideoYuv{};
   iota::rhi::ShaderHandle shShapeSdf{};
   iota::rhi::ShaderHandle shProgBlend{};
+  iota::rhi::ShaderHandle shCubemapEquirect{};
   struct CachedCustomShader {
     iota::rhi::ShaderHandle handle{};
     std::string error;
@@ -1129,7 +1130,10 @@ struct SceneRenderer::Impl {
   std::unordered_map<int, VideoLayerState> videoStates;
 
   // Render targets
-  std::vector<iota::rhi::RenderTargetHandle> compTargets;  // Index matches Composition index [0..N-1]
+  std::vector<iota::rhi::RenderTargetHandle> compTargets;
+  std::vector<iota::rhi::CubemapTargetHandle> compCubemaps;
+  iota::rhi::CubemapTargetHandle dummyCubemap{};
+  int activeCubemapFace = -1;  // Index matches Composition index [0..N-1]
   iota::rhi::RenderTargetHandle finalRt{};
   iota::rhi::RenderTargetHandle tonemapRt{};
   std::array<iota::rhi::RenderTargetHandle, 6> blurDownRts{};
@@ -1209,6 +1213,8 @@ struct SceneRenderer::Impl {
     if (!shShapeSdf) return false;
     shProgBlend = device->createShader(shaders::kBlurFullscreenVert, shaders::kProgBlendFrag, outError);
     if (!shProgBlend) return false;
+    shCubemapEquirect = device->createShader(shaders::kBlurFullscreenVert, shaders::kCubemapEquirectPreviewFrag, outError);
+    if (!shCubemapEquirect) return false;
 
     for (auto sh : {shBuffer, shFxLight, shRgbSplit, shMotionBlur, shParticle, shParticleInstanced, shBarsGpu, shShake, shTwitch, shVideoYuv, shShapeSdf}) {
       device->setUniformFloat(sh, "u_hdrGain", 1.0f);
@@ -1383,6 +1389,10 @@ struct SceneRenderer::Impl {
     if (formatChanged) {
       for (auto rt : compTargets) device->destroyRenderTarget(rt);
       compTargets.clear();
+      for (auto cm : compCubemaps) {
+        if (cm) device->destroyCubemapRenderTarget(cm);
+      }
+      compCubemaps.clear();
       for (auto* rt : {&blurFullA, &blurFullB, &canvasSnapshotRt, &maskScratchRt, &layerFxRt, &trackMatteRt}) {
         if (*rt) {
           device->destroyRenderTarget(*rt);
@@ -1607,6 +1617,9 @@ struct SceneRenderer::Impl {
         }
         for (const char* propName : {"customImage", "MaskImage", "targetImage", "TargetImage1", "TargetImage2", "TargetImage3", "emitterLayer"}) {
           const auto val = getStringCI(el.props, propName);
+          if (val.empty() || asciiEqualsIgnoreCase(val, "composition:0")) {
+            continue;
+          }
           const int refIdx = iota::model::resolveCompositionRefIndex(project, val);
           if (refIdx >= 0 && refIdx < n) {
             if (refIdx == ci) {
@@ -4080,7 +4093,12 @@ struct SceneRenderer::Impl {
         (compRef && (*compRef >= static_cast<int>(compTargets.size()) || *compRef == compIdx));
 
     ResolvedTexture target{};
-    if (useCanvasBelow) {
+    if (activeCubemapFace >= 0) {
+      target.tex = texBlack;
+      target.texW = width;
+      target.texH = height;
+      target.isFbo = true;
+    } else if (useCanvasBelow) {
       target.tex = captureCanvasSnapshot(sourceCanvasRt, stats);
       target.texW = width;
       target.texH = height;
@@ -4251,6 +4269,36 @@ struct SceneRenderer::Impl {
       device->bindTexture(5, prevFrameTex);
       device->setUniformInt(sh, "u_prevFrame", 5);
     }
+    iota::rhi::CubemapTargetHandle boundCm = dummyCubemap;
+    int hasEnvCm = 0;
+    if (activeCubemapFace < 0) {
+      auto tryPickCubemapFromUri = [&](const std::string& uri) {
+        if (hasEnvCm != 0 || uri.empty() || asciiEqualsIgnoreCase(uri, "composition:0")) return;
+        const int refIdx = iota::model::resolveCompositionRefIndex(project, uri);
+        if (refIdx >= 0 && refIdx < static_cast<int>(compCubemaps.size()) && compCubemaps[static_cast<size_t>(refIdx)]) {
+          boundCm = compCubemaps[static_cast<size_t>(refIdx)];
+          hasEnvCm = 1;
+        }
+      };
+      tryPickCubemapFromUri(getStringCI(p, "TargetImage", ""));
+      tryPickCubemapFromUri(getStringCI(p, "TargetImage1", ""));
+      if (hasEnvCm == 0 && compIdx >= 0 && compIdx < static_cast<int>(project.compositions.size())) {
+        const auto& curComp = project.compositions[static_cast<size_t>(compIdx)];
+        const int scanLimit = (elemIdx >= 0 && elemIdx < static_cast<int>(curComp.elements.size()))
+                                  ? elemIdx
+                                  : static_cast<int>(curComp.elements.size());
+        for (int bi = scanLimit - 1; bi >= 0; --bi) {
+          const auto& bel = curComp.elements[static_cast<size_t>(bi)];
+          if (!getBoolCI(bel.props, "visible", true)) continue;
+          tryPickCubemapFromUri(getStringCI(bel.props, "customImage", ""));
+          if (hasEnvCm != 0) break;
+        }
+      }
+    }
+    device->bindCubemapTexture(6, boundCm);
+    device->setUniformInt(sh, "u_envCubemap", 6);
+    device->setUniformInt(sh, "u_hasEnvCubemap", hasEnvCm);
+    device->setUniformInt(sh, "u_cubemapFace", activeCubemapFace);
     device->setUniformFloat(sh, "u_time", static_cast<float>(mctx.totalTimeSec));
     device->setUniformVec2(sh, "u_resolution", static_cast<float>(width), static_cast<float>(height));
     device->setUniformFloat(sh, "u_beat", mctx.beat);
@@ -4779,6 +4827,7 @@ bool SceneRenderer::initialize(iota::rhi::IRenderDevice* device, std::string* ou
                                                 iota::rhi::TextureWrap::ClampToEdge, false,
                                                 iota::rhi::PixelFormat::R32F},
                                                outError);
+  impl_->dummyCubemap = device->createCubemapRenderTarget(2, iota::rhi::TextureFilter::Linear, iota::rhi::PixelFormat::Rgba8);
   impl_->initialized = (impl_->texWhite && impl_->texBlack && barTexOk && impl_->spectrumTex);
   return impl_->initialized;
 }
@@ -4791,6 +4840,18 @@ void SceneRenderer::shutdown() {
 
   for (auto rt : impl_->compTargets) impl_->device->destroyRenderTarget(rt);
   impl_->compTargets.clear();
+  for (auto cm : impl_->compCubemaps) {
+    if (cm) impl_->device->destroyCubemapRenderTarget(cm);
+  }
+  impl_->compCubemaps.clear();
+  if (impl_->dummyCubemap) {
+    impl_->device->destroyCubemapRenderTarget(impl_->dummyCubemap);
+    impl_->dummyCubemap = {};
+  }
+  if (impl_->shCubemapEquirect) {
+    impl_->device->destroyShader(impl_->shCubemapEquirect);
+    impl_->shCubemapEquirect = {};
+  }
   for (auto* rt : {&impl_->finalRt, &impl_->tonemapRt, &impl_->blurFullA, &impl_->blurFullB,
                    &impl_->canvasSnapshotRt, &impl_->maskScratchRt, &impl_->layerFxRt, &impl_->trackMatteRt, &impl_->emitterSampleRt}) {
     if (*rt) {
@@ -5268,6 +5329,10 @@ iota::rhi::RenderTargetHandle SceneRenderer::renderFrame(const iota::model::Proj
     }
   }
 
+  if (static_cast<int>(impl_->compCubemaps.size()) < compCount) {
+    impl_->compCubemaps.resize(static_cast<size_t>(compCount));
+  }
+
   for (int compIdx : compOrder) {
     const auto& comp = project.compositions[static_cast<size_t>(compIdx)];
     const auto& compProps = (compIdx == rootCompIdx)
@@ -5298,6 +5363,55 @@ iota::rhi::RenderTargetHandle SceneRenderer::renderFrame(const iota::model::Proj
     }
 
     auto rt = impl_->compTargets[static_cast<size_t>(compIdx)];
+    if (comp.environmentMode == "Cubemap360") {
+      const int faceSz = std::clamp(comp.cubemapFaceSize, 128, 2048);
+      auto& cm = impl_->compCubemaps[static_cast<size_t>(compIdx)];
+      if (!cm || impl_->device->cubemapFaceSize(cm) != faceSz ||
+          impl_->device->cubemapFormat(cm) != impl_->workingFormat) {
+        if (cm) impl_->device->destroyCubemapRenderTarget(cm);
+        cm = impl_->device->createCubemapRenderTarget(faceSz, iota::rhi::TextureFilter::Linear, impl_->workingFormat);
+      }
+      if (cm) {
+        const int savedW = impl_->width;
+        const int savedH = impl_->height;
+        impl_->width = faceSz;
+        impl_->height = faceSz;
+        if (outStats) outStats->compositionsRendered += 1;
+        for (int face = 0; face < 6; ++face) {
+          impl_->activeCubemapFace = face;
+          impl_->device->bindCubemapFace(cm, face);
+          impl_->device->clear(0.0f, 0.0f, 0.0f, 1.0f);
+          for (int elemIdx = 0; elemIdx < static_cast<int>(comp.elements.size()); ++elemIdx) {
+            const auto& baseEl = comp.elements[static_cast<size_t>(elemIdx)];
+            const auto& el = impl_->resolveAnimatedElement(compIdx, elemIdx, baseEl, compLocalTime, impl_->scratchAnimElem);
+            if (el.type == iota::model::ElementType::Null || !getBoolCI(el.props, "visible", true)) continue;
+            float layerFade = 1.0f;
+            if (!evalElementTimelineState(el, compLocalTime, compDur, layerFade) || layerFade <= 0.001f) continue;
+            if (el.type == iota::model::ElementType::CustomShader) {
+              impl_->renderCustomShaderElement(project, compIdx, elemIdx, el, rt, rt, compMctx, layerFade, outStats);
+              impl_->device->bindCubemapFace(cm, face);
+            }
+          }
+        }
+        impl_->activeCubemapFace = -1;
+        impl_->width = savedW;
+        impl_->height = savedH;
+
+        // Project 360° cubemap onto 2D compTargets[compIdx] as an equirectangular preview
+        impl_->device->bindRenderTarget(rt, impl_->width, impl_->height);
+        impl_->device->setBlendMode(iota::core::BlendMode::Opaque);
+        impl_->device->useShader(impl_->shCubemapEquirect);
+        impl_->device->bindCubemapTexture(6, cm);
+        impl_->device->setUniformInt(impl_->shCubemapEquirect, "u_envCubemap", 6);
+        impl_->device->drawFullscreenQuad();
+        if (outStats) outStats->drawCalls += 1;
+        continue;
+      }
+    } else if (impl_->compCubemaps[static_cast<size_t>(compIdx)]) {
+      impl_->device->destroyCubemapRenderTarget(impl_->compCubemaps[static_cast<size_t>(compIdx)]);
+      impl_->compCubemaps[static_cast<size_t>(compIdx)] = {};
+    }
+
     impl_->device->bindRenderTarget(rt, impl_->width, impl_->height);
     if (compIdx == rootCompIdx) {
       impl_->device->clear(0.03f, 0.03f, 0.045f, 1.0f);

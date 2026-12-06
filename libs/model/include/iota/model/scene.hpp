@@ -86,6 +86,8 @@ struct Composition {
   int width = 0;   // 0 = inherit ProjectMetadata::previewWidth
   int height = 0;  // 0 = inherit ProjectMetadata::previewHeight
   int fps = 0;     // 0 = inherit ProjectMetadata::targetFps
+  std::string environmentMode = "2D";  // "2D" (standard framebuffer) or "Cubemap360" (6-face hardware cubemap)
+  int cubemapFaceSize = 512;           // Face resolution when environmentMode == "Cubemap360" (128..2048)
   PropertyBag props;
   std::vector<Element> elements;
   std::vector<Element> effects;  // AE-style inline effect stack applied directly to this composition's output

@@ -658,6 +658,9 @@ TEST_CASE("MCP LiveBridgeHost serves concurrent LiveBridgeClient connections cle
 
   CHECK(okA.load());
   CHECK(okB.load());
+  for (int i = 0; i < 40 && host.requestsHandled() < 4u; ++i) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  }
   CHECK(host.requestsHandled() >= 4u);
 
   REQUIRE(!callMcpTool(serverA, 4, "studio_disconnect")["result"]["isError"].get<bool>());

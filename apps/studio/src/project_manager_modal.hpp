@@ -31,6 +31,8 @@ struct ProjectManagerModalState {
   int newWidth = 1280;
   int newHeight = 720;
   int newFps = 60;
+  int newEnvModeIdx = 0;      // 0 = 2D Framebuffer, 1 = 360° Cubemap
+  int newCubemapSize = 512;   // 256 / 512 / 1024
   char newNotes[512]{};
 
   char communitySearch[128]{};

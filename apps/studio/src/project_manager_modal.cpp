@@ -167,6 +167,16 @@ void renderProjectManagerModal(bool& openRequested,
       state.newHeight = std::clamp(state.newHeight, 64, 4320);
       state.newFps = std::clamp(state.newFps, 15, 240);
 
+      static constexpr const char* kEnvModes[] = {"2D Framebuffer", "360° Cubemap Environment"};
+      ImGui::SetNextItemWidth(210.0f);
+      ImGui::Combo("Environment##nenv", &state.newEnvModeIdx, kEnvModes, 2);
+      if (state.newEnvModeIdx == 1) {
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(100.0f);
+        ImGui::InputInt("Face px##ncmsz", &state.newCubemapSize, 128, 256);
+        state.newCubemapSize = std::clamp(state.newCubemapSize, 128, 2048);
+      }
+
       ImGui::InputTextMultiline("Notes##nnotes", state.newNotes, sizeof(state.newNotes), ImVec2(-FLT_MIN, 54.0f));
       ImGui::Separator();
       ImGui::TextUnformatted("Choose Starter Template:");

@@ -74,6 +74,16 @@ class WebGl2RenderDevice final : public IRenderDevice {
   [[nodiscard]] PixelFormat renderTargetFormat(RenderTargetHandle rt) const noexcept override;
   bool renderTargetSize(RenderTargetHandle rt, int& outW, int& outH) const override;
 
+  CubemapTargetHandle createCubemapRenderTarget(int faceSize,
+                                                TextureFilter filter = TextureFilter::Linear,
+                                                PixelFormat format = PixelFormat::Rgba8,
+                                                std::string* outError = nullptr) override;
+  void destroyCubemapRenderTarget(CubemapTargetHandle cm) override;
+  [[nodiscard]] int cubemapFaceSize(CubemapTargetHandle cm) const noexcept override;
+  [[nodiscard]] PixelFormat cubemapFormat(CubemapTargetHandle cm) const noexcept override;
+  void bindCubemapFace(CubemapTargetHandle cm, int faceIndex) override;
+  void bindCubemapTexture(int slot, CubemapTargetHandle cm) override;
+
   ShaderHandle createShader(std::string_view vertexGlsl,
                             std::string_view fragmentGlsl,
                             std::string* outError = nullptr) override;

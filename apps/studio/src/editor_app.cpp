@@ -21,6 +21,7 @@
 #include "platform_desktop.hpp"
 
 #include "iota/core/utf8_path.hpp"
+#include "iota/engine/builtin_shader_library.hpp"
 #include "iota/engine/shader_params.hpp"
 #include "iota/engine/video_decoder.hpp"
 #include "iota/preset_io/preset_io.hpp"
@@ -3283,6 +3284,33 @@ void EditorApp::drawInspectorPanel() {
       actions.undoSnapshotNeeded = true;
       actions.editLabel = "Rename Composition";
     }
+    {
+      int envIdx = (comp.environmentMode == "Cubemap360") ? 1 : 0;
+      static constexpr const char* kEnvChoices[] = {"2D Framebuffer", "360° Cubemap"};
+      ImGui::AlignTextToFramePadding();
+      ImGui::TextUnformatted("Render Space");
+      ImGui::SameLine();
+      ImGui::SetNextItemWidth(160.0f);
+      if (ImGui::Combo("##CompEnvMode", &envIdx, kEnvChoices, 2)) {
+        comp.environmentMode = (envIdx == 1) ? "Cubemap360" : "2D";
+        actions.modified = true;
+        actions.undoSnapshotNeeded = true;
+        actions.editLabel = "Change Composition Render Space";
+      }
+      if (comp.environmentMode == "Cubemap360") {
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(85.0f);
+        int fsz = std::clamp(comp.cubemapFaceSize, 128, 2048);
+        if (ImGui::InputInt("px##CompCmSz", &fsz, 0, 0)) {
+          comp.cubemapFaceSize = std::clamp(fsz, 128, 2048);
+          actions.modified = true;
+        }
+        if (ImGui::IsItemDeactivatedAfterEdit()) {
+          actions.undoSnapshotNeeded = true;
+          actions.editLabel = "Resize Cubemap Face";
+        }
+      }
+    }
     if (selectedCompIdx_ == 0) {
       ImGui::TextDisabled("Pipeline: %s | Bloom: %s",
                           frameStats_.hdrPipelineActive ? "HDR16F Float" : "SDR8",
@@ -4059,6 +4087,22 @@ void EditorApp::drawProjectManagerModal() {
                                                               projectManagerState_.newHeight,
                                                               projectManagerState_.newFps);
     created.metadata.notes = projectManagerState_.newNotes;
+    if (projectManagerState_.newEnvModeIdx == 1) {
+      const int envIdx = iota::model::addComposition(created, "360° Environment");
+      auto& envComp = created.compositions[static_cast<size_t>(envIdx)];
+      envComp.environmentMode = "Cubemap360";
+      envComp.cubemapFaceSize = std::clamp(projectManagerState_.newCubemapSize, 128, 2048);
+      if (const auto* preset = iota::engine::findBuiltinShaderPreset("cosmic_environment")) {
+        const std::string assetName = iota::engine::instantiateBuiltinShaderAsset(created, *preset);
+        auto shEl = iota::model::createDefaultElement(iota::model::ElementType::CustomShader);
+        iota::model::assignFreshElementId(created, shEl);
+        shEl.displayName = "360° Cosmic Environment";
+        shEl.props.setString("blendMode", "Opaque", "_child Opaque Alpha", "0_general");
+        shEl.props.setString("TargetImage", "composition:0", "img composition:0", "1_appearance");
+        shEl.props.setString("shaderFragment", "local:" + assetName, "etxt", "shader");
+        envComp.elements.push_back(std::move(shEl));
+      }
+    }
     applyCreatedTemplateProject(std::move(created), actions.createAndSaveProject);
   }
   if (actions.applyCurrentSettings) {

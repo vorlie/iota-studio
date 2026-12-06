@@ -1166,6 +1166,8 @@ nlohmann::json summarizeProject(const IStudioBridgeTarget& target) {
         {"width", comp.width},
         {"height", comp.height},
         {"fps", comp.fps},
+        {"environment_mode", comp.environmentMode},
+        {"cubemap_face_size", comp.cubemapFaceSize},
         {"is_main", isMain},
         {"element_count", static_cast<int>(comp.elements.size())},
         {"elements", std::move(elems)},
@@ -1378,7 +1380,9 @@ nlohmann::json listMcpToolDefinitions() {
       {{"name", {{"type", "string"}}},
        {"width", {{"type", "integer"}, {"description", "0 = inherit project preview width"}}},
        {"height", {{"type", "integer"}, {"description", "0 = inherit project preview height"}}},
-       {"fps", {{"type", "integer"}, {"description", "0 = inherit project target fps"}}}}));
+       {"fps", {{"type", "integer"}, {"description", "0 = inherit project target fps"}}},
+       {"environment_mode", {{"type", "string"}, {"description", "'2D' (default) or 'Cubemap360'"}}},
+       {"cubemap_face_size", {{"type", "integer"}, {"description", "Face resolution in px for Cubemap360 (128..2048, default 512)"}}}}));
 
   tools.push_back(makeToolDef(
       "composition_set_settings",
@@ -1389,6 +1393,8 @@ nlohmann::json listMcpToolDefinitions() {
        {"width", {{"type", "integer"}}},
        {"height", {{"type", "integer"}}},
        {"fps", {{"type", "integer"}}},
+       {"environment_mode", {{"type", "string"}, {"description", "'2D' or 'Cubemap360'"}}},
+       {"cubemap_face_size", {{"type", "integer"}}},
        {"set_as_main", {{"type", "boolean"}}}}));
 
   tools.push_back(makeToolDef(
@@ -1947,6 +1953,12 @@ nlohmann::json executeMcpTool(IStudioBridgeTarget& target,
       const int f = args["fps"].get<int>();
       nc.fps = (f >= 1) ? std::clamp(f, 1, 240) : 0;
     }
+    if (args.contains("environment_mode") && args["environment_mode"].is_string()) {
+      nc.environmentMode = eqCI(args["environment_mode"].get<std::string>(), "Cubemap360") ? "Cubemap360" : "2D";
+    }
+    if (args.contains("cubemap_face_size") && args["cubemap_face_size"].is_number_integer()) {
+      nc.cubemapFaceSize = std::clamp(args["cubemap_face_size"].get<int>(), 128, 2048);
+    }
     target.commitEdit("MCP Add Composition");
     return makeToolOk({
         {"composition_index", newIdx},
@@ -1955,6 +1967,8 @@ nlohmann::json executeMcpTool(IStudioBridgeTarget& target,
         {"width", nc.width},
         {"height", nc.height},
         {"fps", nc.fps},
+        {"environment_mode", nc.environmentMode},
+        {"cubemap_face_size", nc.cubemapFaceSize},
     });
   }
 
@@ -1980,6 +1994,12 @@ nlohmann::json executeMcpTool(IStudioBridgeTarget& target,
       const int f = args["fps"].get<int>();
       c.fps = (f >= 1) ? std::clamp(f, 1, 240) : 0;
     }
+    if (args.contains("environment_mode") && args["environment_mode"].is_string()) {
+      c.environmentMode = eqCI(args["environment_mode"].get<std::string>(), "Cubemap360") ? "Cubemap360" : "2D";
+    }
+    if (args.contains("cubemap_face_size") && args["cubemap_face_size"].is_number_integer()) {
+      c.cubemapFaceSize = std::clamp(args["cubemap_face_size"].get<int>(), 128, 2048);
+    }
     if (args.value("set_as_main", false)) {
       proj.metadata.mainCompositionId = c.id;
     }
@@ -1991,6 +2011,8 @@ nlohmann::json executeMcpTool(IStudioBridgeTarget& target,
         {"width", c.width},
         {"height", c.height},
         {"fps", c.fps},
+        {"environment_mode", c.environmentMode},
+        {"cubemap_face_size", c.cubemapFaceSize},
         {"main_composition_id", proj.metadata.mainCompositionId},
     });
   }
