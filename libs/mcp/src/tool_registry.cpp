@@ -897,6 +897,23 @@ bool applyPropertyValue(iota::model::ElementType /*ownerType*/,
             outErr = "Invalid measureWhat mode '" + chosen + "'.";
             return false;
           }
+        } else if (eqCI(leafKey, "blendMode")) {
+          static constexpr const char* kAllBlendModes[] = {
+              "Opaque", "Alpha", "PreMulAlpha", "Screen", "Add", "AddAlpha",
+              "Multiply", "Overlay", "SoftLight", "HardLight", "ColorDodge",
+              "Difference", "Exclusion", "Subtract", "Lighten", "Darken"};
+          bool matched = false;
+          for (const char* bm : kAllBlendModes) {
+            if (eqCI(bm, chosen)) {
+              canonical = bm;
+              matched = true;
+              break;
+            }
+          }
+          if (!matched) {
+            outErr = "Invalid blendMode '" + chosen + "'.";
+            return false;
+          }
         } else if (!spec.choices.empty()) {
           bool matched = false;
           for (const auto& ch : spec.choices) {
@@ -1035,6 +1052,28 @@ bool resolveOrSeedProperty(iota::model::PropertyBag& bag,
     if (defEntry && canonicalKey) {
       bag.getOrAdd(*canonicalKey) = *defEntry;
       cur = bag.find(*canonicalKey);
+    } else if (ownerType != iota::model::ElementType::Composition) {
+      if (eqCI(parts[0], "parentId")) {
+        bag.setInt("parentId", -1, -1, 1000000, "0_general");
+        cur = bag.find("parentId");
+        parts[0] = "parentId";
+      } else if (eqCI(parts[0], "trackMatteLayerId")) {
+        bag.setInt("trackMatteLayerId", -1, -1, 1000000, "0_general");
+        cur = bag.find("trackMatteLayerId");
+        parts[0] = "trackMatteLayerId";
+      } else if (eqCI(parts[0], "trackMatteMode")) {
+        bag.setString("trackMatteMode", "None", "sel None Alpha AlphaInverted Luma LumaInverted", "0_general");
+        cur = bag.find("trackMatteMode");
+        parts[0] = "trackMatteMode";
+      } else if (eqCI(parts[0], "locked")) {
+        bag.setBool("locked", false, "0_general", "b");
+        cur = bag.find("locked");
+        parts[0] = "locked";
+      } else if (eqCI(parts[0], "shy")) {
+        bag.setBool("shy", false, "0_general", "b");
+        cur = bag.find("shy");
+        parts[0] = "shy";
+      }
     }
   }
   if (!cur) {
@@ -1092,6 +1131,20 @@ nlohmann::json summarizeProject(const IStudioBridgeTarget& target) {
   for (size_t ci = 0; ci < proj.compositions.size(); ++ci) {
     const auto& comp = proj.compositions[ci];
     nlohmann::json elems = nlohmann::json::array();
+    auto summarizeEffects = [](const std::vector<iota::model::Element>& fxList) {
+      nlohmann::json arr = nlohmann::json::array();
+      for (size_t fi = 0; fi < fxList.size(); ++fi) {
+        const auto& fx = fxList[fi];
+        arr.push_back({
+            {"effect_index", static_cast<int>(fi)},
+            {"runtime_id", fx.runtimeId()},
+            {"type", fx.typeName},
+            {"name", fx.displayName},
+            {"visible", fx.props.getBool("visible", true)},
+        });
+      }
+      return arr;
+    };
     for (size_t ei = 0; ei < comp.elements.size(); ++ei) {
       const auto& el = comp.elements[ei];
       elems.push_back({
@@ -1101,13 +1154,22 @@ nlohmann::json summarizeProject(const IStudioBridgeTarget& target) {
           {"name", el.displayName},
           {"visible", el.props.getBool("visible", true)},
           {"soloed", iota::model::isElementSoloedInComposition(proj, static_cast<int>(ci), static_cast<int>(ei))},
+          {"effects", summarizeEffects(el.effects)},
       });
     }
+    const bool isMain = (!proj.metadata.mainCompositionId.empty() && comp.id == proj.metadata.mainCompositionId) ||
+                        (proj.metadata.mainCompositionId.empty() && ci == 0);
     comps.push_back({
         {"composition_index", static_cast<int>(ci)},
+        {"id", comp.id},
         {"name", comp.displayName},
+        {"width", comp.width},
+        {"height", comp.height},
+        {"fps", comp.fps},
+        {"is_main", isMain},
         {"element_count", static_cast<int>(comp.elements.size())},
         {"elements", std::move(elems)},
+        {"effects", summarizeEffects(comp.effects)},
     });
   }
 
@@ -1137,6 +1199,21 @@ nlohmann::json summarizeProject(const IStudioBridgeTarget& target) {
            {"preview_width", target.previewWidth()},
            {"preview_height", target.previewHeight()},
            {"target_fps", target.targetFps()},
+           {"main_composition_id", proj.metadata.mainCompositionId},
+           {"work_area_start_sec", proj.metadata.workAreaStartSec},
+           {"work_area_end_sec", proj.metadata.workAreaEndSec},
+           {"work_area_loop", proj.metadata.workAreaLoop},
+           {"markers", [&]() {
+              nlohmann::json mkArr = nlohmann::json::array();
+              for (const auto& mk : proj.metadata.markers) {
+                mkArr.push_back({
+                    {"time_sec", mk.timeSec},
+                    {"label", mk.label},
+                    {"color_index", mk.colorIndex},
+                });
+              }
+              return mkArr;
+            }()},
        }},
       {"can_undo", target.canUndo()},
       {"can_redo", target.canRedo()},
@@ -1275,12 +1352,17 @@ nlohmann::json listMcpToolDefinitions() {
 
   tools.push_back(makeToolDef(
       "project_set_metadata",
-      "Update project metadata such as name, notes, preview width/height, and target FPS.",
+      "Update project metadata: name, notes, preview width/height, target FPS, main_composition_id, work area, and timeline markers.",
       {{"name", {{"type", "string"}}},
        {"notes", {{"type", "string"}}},
        {"preview_width", {{"type", "integer"}}},
        {"preview_height", {{"type", "integer"}}},
-       {"target_fps", {{"type", "integer"}}}}));
+       {"target_fps", {{"type", "integer"}}},
+       {"main_composition_id", {{"type", "string"}}},
+       {"work_area_start_sec", {{"type", "number"}}},
+       {"work_area_end_sec", {{"type", "number"}}},
+       {"work_area_loop", {{"type", "boolean"}}},
+       {"markers", {{"type", "array"}, {"description", "Array of {time_sec, label, color_index} timeline markers"}}}}));
 
   tools.push_back(makeToolDef(
       "project_import_asset",
@@ -1292,8 +1374,22 @@ nlohmann::json listMcpToolDefinitions() {
 
   tools.push_back(makeToolDef(
       "composition_add",
-      "Add a new offscreen composition (Composition N) to the project.",
-      {{"name", {{"type", "string"}}}}));
+      "Add a new composition with a stable ID and optional per-comp width, height, and fps.",
+      {{"name", {{"type", "string"}}},
+       {"width", {{"type", "integer"}, {"description", "0 = inherit project preview width"}}},
+       {"height", {{"type", "integer"}, {"description", "0 = inherit project preview height"}}},
+       {"fps", {{"type", "integer"}, {"description", "0 = inherit project target fps"}}}}));
+
+  tools.push_back(makeToolDef(
+      "composition_set_settings",
+      "Update a composition's name, dimensions (width/height, 0=inherit), fps (0=inherit), or set it as the main output composition.",
+      {{"composition_index", {{"type", "integer"}}},
+       {"composition_id", {{"type", "string"}}},
+       {"name", {{"type", "string"}}},
+       {"width", {{"type", "integer"}}},
+       {"height", {{"type", "integer"}}},
+       {"fps", {{"type", "integer"}}},
+       {"set_as_main", {{"type", "boolean"}}}}));
 
   tools.push_back(makeToolDef(
       "composition_rename",
@@ -1304,15 +1400,70 @@ nlohmann::json listMcpToolDefinitions() {
 
   tools.push_back(makeToolDef(
       "composition_duplicate",
-      "Duplicate a composition cleanly with fresh element IDs.",
+      "Duplicate a composition cleanly with a fresh stable ID and fresh element IDs.",
       {{"composition_index", {{"type", "integer"}}}},
       {"composition_index"}));
 
   tools.push_back(makeToolDef(
       "composition_delete",
-      "Delete a secondary composition (Composition 1+) and remap remaining composition:N references.",
-      {{"composition_index", {{"type", "integer"}}}},
-      {"composition_index"}));
+      "Safely delete a composition by composition_index or composition_id, clearing any nested references.",
+      {{"composition_index", {{"type", "integer"}}},
+       {"composition_id", {{"type", "string"}}}}));
+
+  tools.push_back(makeToolDef(
+      "composition_nest",
+      "Nest a source composition inside a target composition as an Image layer referencing comp:<id>, with automatic cycle detection.",
+      {{"source_composition_index", {{"type", "integer"}}},
+       {"source_composition_id", {{"type", "string"}}},
+       {"target_composition_index", {{"type", "integer"}}},
+       {"target_composition_id", {{"type", "string"}}},
+       {"name", {{"type", "string"}}},
+       {"insert_index", {{"type", "integer"}}},
+       {"blend_mode", {{"type", "string"}}}}));
+
+  tools.push_back(makeToolDef(
+      "effect_add",
+      "Add an AE-style inline effect (BlurEffect, RgbSplitEffect, MotionBlurEffect, ShakeEffect, TwitchEffect, MirrorEffect, CustomShader) directly onto a composition (element_index=-1) or a layer (element_index>=0).",
+      {{"composition_index", {{"type", "integer"}}},
+       {"element_index", {{"type", "integer"}, {"description", "-1 or omit for Composition Effects; >=0 for Layer Effect Controls"}}},
+       {"effect_type", {{"type", "string"}}},
+       {"name", {{"type", "string"}}},
+       {"insert_index", {{"type", "integer"}}}},
+      {"effect_type"}));
+
+  tools.push_back(makeToolDef(
+      "effect_remove",
+      "Remove an inline effect from a composition (element_index=-1) or layer (element_index>=0).",
+      {{"composition_index", {{"type", "integer"}}},
+       {"element_index", {{"type", "integer"}}},
+       {"effect_index", {{"type", "integer"}}}},
+      {"effect_index"}));
+
+  tools.push_back(makeToolDef(
+      "effect_move",
+      "Reorder an inline effect in a composition or layer effect stack.",
+      {{"composition_index", {{"type", "integer"}}},
+       {"element_index", {{"type", "integer"}}},
+       {"from_index", {{"type", "integer"}}},
+       {"to_index", {{"type", "integer"}}}},
+      {"from_index", "to_index"}));
+
+  tools.push_back(makeToolDef(
+      "effect_get_properties",
+      "Inspect properties of an inline effect on a composition (element_index=-1) or layer (element_index>=0).",
+      {{"composition_index", {{"type", "integer"}}},
+       {"element_index", {{"type", "integer"}}},
+       {"effect_index", {{"type", "integer"}}}},
+      {"effect_index"}));
+
+  tools.push_back(makeToolDef(
+      "effect_set_properties",
+      "Update properties on an inline effect attached to a composition (element_index=-1) or layer (element_index>=0).",
+      {{"composition_index", {{"type", "integer"}}},
+       {"element_index", {{"type", "integer"}}},
+       {"effect_index", {{"type", "integer"}}},
+       {"properties", {{"type", "object"}}}},
+      {"effect_index", "properties"}));
 
   tools.push_back(makeToolDef(
       "layer_add",
@@ -1448,14 +1599,16 @@ nlohmann::json listMcpToolDefinitions() {
 
   tools.push_back(makeToolDef(
       "render_preview_frame",
-      "Render a frame with OpenGL 4.5 SceneRenderer, returning render telemetry and an inline PNG image (optionally also writing to save_png_path).",
+      "Render a frame of any composition with OpenGL 4.5 SceneRenderer, returning render telemetry and an inline PNG image.",
       {{"width", {{"type", "integer"}}},
        {"height", {{"type", "integer"}}},
        {"time_sec", {{"type", "number"}}},
        {"pre_roll_frames", {{"type", "integer"}}},
        {"fxaa", {{"type", "boolean"}}},
        {"return_image", {{"type", "boolean"}}},
-       {"save_png_path", {{"type", "string"}}}}));
+       {"save_png_path", {{"type", "string"}}},
+       {"composition_index", {{"type", "integer"}, {"description", "Optional composition index to render independently"}}},
+       {"target_composition_id", {{"type", "string"}, {"description", "Optional stable composition ID to render independently"}}}}));
 
   tools.push_back(makeToolDef(
       "export_list_encoders",
@@ -1476,7 +1629,9 @@ nlohmann::json listMcpToolDefinitions() {
        {"start_sec", {{"type", "number"}}},
        {"end_sec", {{"type", "number"}}},
        {"pre_roll_frames", {{"type", "integer"}}},
-       {"fxaa", {{"type", "boolean"}}}},
+       {"fxaa", {{"type", "boolean"}}},
+       {"composition_index", {{"type", "integer"}, {"description", "Optional composition index to export"}}},
+       {"target_composition_id", {{"type", "string"}, {"description", "Optional stable composition ID to export"}}}},
       {"output_path"}));
 
   tools.push_back(makeToolDef(
@@ -1672,6 +1827,35 @@ nlohmann::json executeMcpTool(IStudioBridgeTarget& target,
     if (pw > 0 || ph > 0 || fps > 0) {
       target.setPreviewMetrics(pw, ph, fps);
     }
+    if (args.contains("main_composition_id") && args["main_composition_id"].is_string()) {
+      const std::string mid = args["main_composition_id"].get<std::string>();
+      if (!mid.empty() && iota::model::findCompositionIndexById(proj, mid) < 0) {
+        return makeToolErr("Unknown main_composition_id: " + mid);
+      }
+      proj.metadata.mainCompositionId = mid;
+    }
+    if (args.contains("work_area_start_sec") && args["work_area_start_sec"].is_number()) {
+      proj.metadata.workAreaStartSec = args["work_area_start_sec"].get<double>();
+    }
+    if (args.contains("work_area_end_sec") && args["work_area_end_sec"].is_number()) {
+      proj.metadata.workAreaEndSec = args["work_area_end_sec"].get<double>();
+    }
+    if (args.contains("work_area_loop") && args["work_area_loop"].is_boolean()) {
+      proj.metadata.workAreaLoop = args["work_area_loop"].get<bool>();
+    }
+    if (args.contains("markers") && args["markers"].is_array()) {
+      proj.metadata.markers.clear();
+      for (const auto& mj : args["markers"]) {
+        if (!mj.is_object()) continue;
+        iota::model::TimelineMarker mk;
+        mk.timeSec = std::max(0.0, mj.value("time_sec", 0.0));
+        mk.label = iota::core::sanitizeUtf8(mj.value("label", std::string{}));
+        mk.colorIndex = std::clamp(mj.value("color_index", 0), 0, 4);
+        proj.metadata.markers.push_back(std::move(mk));
+      }
+      std::sort(proj.metadata.markers.begin(), proj.metadata.markers.end(),
+                [](const auto& a, const auto& b) { return a.timeSec < b.timeSec; });
+    }
     target.commitEdit("MCP Update Project Metadata");
     return makeToolOk(summarizeProject(target));
   }
@@ -1727,13 +1911,87 @@ nlohmann::json executeMcpTool(IStudioBridgeTarget& target,
     });
   }
 
+  auto resolveCompArg = [&](const char* idxKey, const char* idKey, int& outIdx, std::string& outErr) -> bool {
+    if (args.contains(idKey) && args[idKey].is_string() && !args[idKey].get<std::string>().empty()) {
+      const std::string cid = args[idKey].get<std::string>();
+      const int found = iota::model::findCompositionIndexById(proj, cid);
+      if (found < 0) {
+        outErr = std::string("Unknown ") + idKey + ": " + cid;
+        return false;
+      }
+      outIdx = found;
+      return true;
+    }
+    const int idx = args.value(idxKey, -1);
+    if (idx < 0 || idx >= static_cast<int>(proj.compositions.size())) {
+      outErr = std::string("Invalid ") + idxKey + " (count=" + std::to_string(proj.compositions.size()) + ").";
+      return false;
+    }
+    outIdx = idx;
+    return true;
+  };
+
   if (name == "composition_add") {
     const std::string compName = args.value("name", std::string{});
     const int newIdx = iota::model::addComposition(proj, compName);
+    auto& nc = proj.compositions[static_cast<size_t>(newIdx)];
+    if (args.contains("width") && args["width"].is_number_integer()) {
+      const int w = args["width"].get<int>();
+      nc.width = (w >= 16) ? std::clamp(w, 16, 7680) : 0;
+    }
+    if (args.contains("height") && args["height"].is_number_integer()) {
+      const int h = args["height"].get<int>();
+      nc.height = (h >= 16) ? std::clamp(h, 16, 7680) : 0;
+    }
+    if (args.contains("fps") && args["fps"].is_number_integer()) {
+      const int f = args["fps"].get<int>();
+      nc.fps = (f >= 1) ? std::clamp(f, 1, 240) : 0;
+    }
     target.commitEdit("MCP Add Composition");
     return makeToolOk({
         {"composition_index", newIdx},
-        {"name", proj.compositions[static_cast<size_t>(newIdx)].displayName},
+        {"id", nc.id},
+        {"name", nc.displayName},
+        {"width", nc.width},
+        {"height", nc.height},
+        {"fps", nc.fps},
+    });
+  }
+
+  if (name == "composition_set_settings") {
+    int compIdx = -1;
+    std::string err;
+    if (!resolveCompArg("composition_index", "composition_id", compIdx, err)) {
+      return makeToolErr(err);
+    }
+    auto& c = proj.compositions[static_cast<size_t>(compIdx)];
+    if (args.contains("name") && args["name"].is_string() && !args["name"].get<std::string>().empty()) {
+      c.displayName = iota::core::sanitizeUtf8(args["name"].get<std::string>());
+    }
+    if (args.contains("width") && args["width"].is_number_integer()) {
+      const int w = args["width"].get<int>();
+      c.width = (w >= 16) ? std::clamp(w, 16, 7680) : 0;
+    }
+    if (args.contains("height") && args["height"].is_number_integer()) {
+      const int h = args["height"].get<int>();
+      c.height = (h >= 16) ? std::clamp(h, 16, 7680) : 0;
+    }
+    if (args.contains("fps") && args["fps"].is_number_integer()) {
+      const int f = args["fps"].get<int>();
+      c.fps = (f >= 1) ? std::clamp(f, 1, 240) : 0;
+    }
+    if (args.value("set_as_main", false)) {
+      proj.metadata.mainCompositionId = c.id;
+    }
+    target.commitEdit("MCP Composition Settings");
+    return makeToolOk({
+        {"composition_index", compIdx},
+        {"id", c.id},
+        {"name", c.displayName},
+        {"width", c.width},
+        {"height", c.height},
+        {"fps", c.fps},
+        {"main_composition_id", proj.metadata.mainCompositionId},
     });
   }
 
@@ -1744,7 +2002,11 @@ nlohmann::json executeMcpTool(IStudioBridgeTarget& target,
       return makeToolErr("Failed to rename composition (check composition_index and non-empty name).");
     }
     target.commitEdit("MCP Rename Composition");
-    return makeToolOk({{"composition_index", compIdx}, {"name", newName}});
+    return makeToolOk({
+        {"composition_index", compIdx},
+        {"id", proj.compositions[static_cast<size_t>(compIdx)].id},
+        {"name", newName},
+    });
   }
 
   if (name == "composition_duplicate") {
@@ -1753,21 +2015,277 @@ nlohmann::json executeMcpTool(IStudioBridgeTarget& target,
     if (copyIdx < 0) {
       return makeToolErr("Invalid composition_index for duplication.");
     }
+    const auto& copyComp = proj.compositions[static_cast<size_t>(copyIdx)];
     target.commitEdit("MCP Duplicate Composition");
     return makeToolOk({
         {"source_index", compIdx},
         {"new_composition_index", copyIdx},
-        {"name", proj.compositions[static_cast<size_t>(copyIdx)].displayName},
+        {"id", copyComp.id},
+        {"name", copyComp.displayName},
+        {"width", copyComp.width},
+        {"height", copyComp.height},
+        {"fps", copyComp.fps},
     });
   }
 
   if (name == "composition_delete") {
-    const int compIdx = args.value("composition_index", -1);
-    if (!iota::model::deleteComposition(proj, compIdx)) {
-      return makeToolErr("Cannot delete Composition 0 or invalid composition_index.");
+    int compIdx = -1;
+    std::string err;
+    if (!resolveCompArg("composition_index", "composition_id", compIdx, err)) {
+      return makeToolErr(err);
+    }
+    if (proj.compositions.size() <= 1) {
+      return makeToolErr("Cannot delete the last remaining composition in the project.");
+    }
+    const std::string delId = proj.compositions[static_cast<size_t>(compIdx)].id;
+    const int refCount = iota::model::countCompositionReferences(proj, delId);
+    if (!iota::model::deleteCompositionById(proj, delId)) {
+      return makeToolErr("Failed to delete composition.");
     }
     target.commitEdit("MCP Delete Composition", false, true);
-    return makeToolOk({{"deleted_index", compIdx}, {"composition_count", proj.compositions.size()}});
+    return makeToolOk({
+        {"deleted_index", compIdx},
+        {"deleted_id", delId},
+        {"cleared_references", refCount},
+        {"composition_count", proj.compositions.size()},
+    });
+  }
+
+  if (name == "composition_nest") {
+    int srcIdx = -1;
+    int dstIdx = -1;
+    std::string err;
+    if (!resolveCompArg("source_composition_index", "source_composition_id", srcIdx, err)) {
+      return makeToolErr(err);
+    }
+    if (!resolveCompArg("target_composition_index", "target_composition_id", dstIdx, err)) {
+      return makeToolErr(err);
+    }
+    if (iota::model::wouldCreateCompositionCycle(proj, dstIdx, srcIdx)) {
+      return makeToolErr("Cannot nest composition: circular composition reference detected.");
+    }
+    const std::string srcId = proj.compositions[static_cast<size_t>(srcIdx)].id;
+    const std::string srcName = proj.compositions[static_cast<size_t>(srcIdx)].displayName;
+    auto& dstComp = proj.compositions[static_cast<size_t>(dstIdx)];
+
+    auto el = iota::model::createDefaultElement(iota::model::ElementType::Image);
+    iota::model::assignFreshElementId(proj, el);
+    el.displayName = (args.contains("name") && args["name"].is_string() && !args["name"].get<std::string>().empty())
+                         ? iota::core::sanitizeUtf8(args["name"].get<std::string>())
+                         : srcName;
+    el.props.setString("customImage", "comp:" + srcId, "img composition:0", "1_image");
+    if (args.contains("blend_mode") && args["blend_mode"].is_string() && !args["blend_mode"].get<std::string>().empty()) {
+      el.props.setString("blendMode", args["blend_mode"].get<std::string>(),
+                         "_child Alpha PreMulAlpha Screen Add AddAlpha Multiply Overlay SoftLight HardLight ColorDodge Difference Exclusion Subtract Lighten Darken Opaque",
+                         "0_general");
+    }
+    int insertIdx = args.value("insert_index", -1);
+    if (insertIdx < 0 || insertIdx > static_cast<int>(dstComp.elements.size())) {
+      insertIdx = static_cast<int>(dstComp.elements.size());
+    }
+    const int rid = el.runtimeId();
+    const std::string elName = el.displayName;
+    dstComp.elements.insert(dstComp.elements.begin() + insertIdx, std::move(el));
+    target.commitEdit("MCP Nest Composition");
+    return makeToolOk({
+        {"target_composition_index", dstIdx},
+        {"source_composition_index", srcIdx},
+        {"source_composition_id", srcId},
+        {"element_index", insertIdx},
+        {"runtime_id", rid},
+        {"name", elName},
+        {"uri", "comp:" + srcId},
+    });
+  }
+
+  auto resolveEffectStack = [&](int compIdx, int elemIdx, std::vector<iota::model::Element>*& outStack, std::string& outErr) -> bool {
+    auto* comp = getCompositionOrErr(proj, compIdx, outErr);
+    if (!comp) return false;
+    if (elemIdx < 0) {
+      outStack = &comp->effects;
+      return true;
+    }
+    auto* el = getElementOrErr(proj, compIdx, elemIdx, outErr);
+    if (!el) return false;
+    outStack = &el->effects;
+    return true;
+  };
+
+  if (name == "effect_add") {
+    const int compIdx = args.value("composition_index", 0);
+    const int elemIdx = args.value("element_index", -1);
+    const std::string fxTypeStr = args.value("effect_type", std::string{});
+    const auto resolved = resolveElementTypeCI(fxTypeStr);
+    if (!resolved) {
+      return makeToolErr("Unknown effect_type '" + fxTypeStr + "'.");
+    }
+    const auto& allowedFx = iota::model::addableEffectTypes();
+    if (std::find(allowedFx.begin(), allowedFx.end(), *resolved) == allowedFx.end()) {
+      return makeToolErr("Element type '" + fxTypeStr + "' is not an inline effect type.");
+    }
+    std::vector<iota::model::Element>* fxStack = nullptr;
+    std::string err;
+    if (!resolveEffectStack(compIdx, elemIdx, fxStack, err)) return makeToolErr(err);
+
+    auto fx = iota::model::createDefaultElement(*resolved);
+    iota::model::assignFreshElementId(proj, fx);
+    if (args.contains("name") && args["name"].is_string() && !args["name"].get<std::string>().empty()) {
+      fx.displayName = iota::core::sanitizeUtf8(args["name"].get<std::string>());
+    }
+    if (*resolved == iota::model::ElementType::BlurEffect) {
+      fx.props.setInt("sourceCompositionIndex", 0, 0, 16, "1_appearance");
+    } else {
+      fx.props.setString("TargetImage", "composition:0", "img composition:0", "1_appearance");
+      if (fx.props.contains("targetImage")) {
+        fx.props.setString("targetImage", "composition:0", "img composition:0", "1_appearance");
+      }
+      if (*resolved == iota::model::ElementType::MirrorEffect) {
+        fx.props.setString("blendMode", "Opaque", "_child Alpha PreMulAlpha Screen Add AddAlpha Opaque", "1_appearance");
+      }
+    }
+    int insertIdx = args.value("insert_index", -1);
+    if (insertIdx < 0 || insertIdx > static_cast<int>(fxStack->size())) {
+      insertIdx = static_cast<int>(fxStack->size());
+    }
+    const int rid = fx.runtimeId();
+    const std::string fxName = fx.displayName;
+    const std::string fxTypeName = fx.typeName;
+    fxStack->insert(fxStack->begin() + insertIdx, std::move(fx));
+    target.commitEdit("MCP Add Inline Effect: " + fxTypeName);
+    return makeToolOk({
+        {"composition_index", compIdx},
+        {"element_index", elemIdx},
+        {"effect_index", insertIdx},
+        {"runtime_id", rid},
+        {"type", fxTypeName},
+        {"name", fxName},
+    });
+  }
+
+  if (name == "effect_remove") {
+    const int compIdx = args.value("composition_index", 0);
+    const int elemIdx = args.value("element_index", -1);
+    const int fxIdx = args.value("effect_index", -1);
+    std::vector<iota::model::Element>* fxStack = nullptr;
+    std::string err;
+    if (!resolveEffectStack(compIdx, elemIdx, fxStack, err)) return makeToolErr(err);
+    if (fxIdx < 0 || fxIdx >= static_cast<int>(fxStack->size())) {
+      return makeToolErr("effect_index out of bounds.");
+    }
+    fxStack->erase(fxStack->begin() + fxIdx);
+    target.commitEdit("MCP Remove Inline Effect");
+    return makeToolOk({
+        {"composition_index", compIdx},
+        {"element_index", elemIdx},
+        {"removed_effect_index", fxIdx},
+        {"remaining_effects", fxStack->size()},
+    });
+  }
+
+  if (name == "effect_move") {
+    const int compIdx = args.value("composition_index", 0);
+    const int elemIdx = args.value("element_index", -1);
+    const int fromIdx = args.value("from_index", -1);
+    const int toIdx = args.value("to_index", -1);
+    std::vector<iota::model::Element>* fxStack = nullptr;
+    std::string err;
+    if (!resolveEffectStack(compIdx, elemIdx, fxStack, err)) return makeToolErr(err);
+    const int n = static_cast<int>(fxStack->size());
+    if (fromIdx < 0 || fromIdx >= n || toIdx < 0 || toIdx >= n) {
+      return makeToolErr("from_index or to_index out of bounds.");
+    }
+    if (fromIdx != toIdx) {
+      auto moved = std::move((*fxStack)[static_cast<size_t>(fromIdx)]);
+      fxStack->erase(fxStack->begin() + fromIdx);
+      fxStack->insert(fxStack->begin() + toIdx, std::move(moved));
+    }
+    target.commitEdit("MCP Reorder Inline Effect");
+    return makeToolOk({
+        {"composition_index", compIdx},
+        {"element_index", elemIdx},
+        {"from_index", fromIdx},
+        {"to_index", toIdx},
+    });
+  }
+
+  if (name == "effect_get_properties") {
+    const int compIdx = args.value("composition_index", 0);
+    const int elemIdx = args.value("element_index", -1);
+    const int fxIdx = args.value("effect_index", -1);
+    std::vector<iota::model::Element>* fxStack = nullptr;
+    std::string err;
+    if (!resolveEffectStack(compIdx, elemIdx, fxStack, err)) return makeToolErr(err);
+    if (fxIdx < 0 || fxIdx >= static_cast<int>(fxStack->size())) {
+      return makeToolErr("effect_index out of bounds.");
+    }
+    const auto& fx = (*fxStack)[static_cast<size_t>(fxIdx)];
+    const bool includeDocs = args.value("include_docs", true);
+    const bool includeHidden = args.value("include_hidden", false);
+    nlohmann::json propsArr = nlohmann::json::array();
+    nlohmann::json valuesObj = nlohmann::json::object();
+    for (const auto& item : fx.props.items()) {
+      nlohmann::json pj = serializePropertyEntryJson(fx.type, item.key, item.entry, includeDocs, includeHidden);
+      if (!pj.is_null()) {
+        if (pj.contains("value")) {
+          valuesObj[item.key] = pj["value"];
+        }
+        propsArr.push_back(std::move(pj));
+      }
+    }
+    return makeToolOk({
+        {"composition_index", compIdx},
+        {"element_index", elemIdx},
+        {"effect_index", fxIdx},
+        {"runtime_id", fx.runtimeId()},
+        {"type", fx.typeName},
+        {"name", fx.displayName},
+        {"properties", std::move(propsArr)},
+        {"values", std::move(valuesObj)},
+    });
+  }
+
+  if (name == "effect_set_properties") {
+    const int compIdx = args.value("composition_index", 0);
+    const int elemIdx = args.value("element_index", -1);
+    const int fxIdx = args.value("effect_index", -1);
+    if (!args.contains("properties") || !args["properties"].is_object()) {
+      return makeToolErr("effect_set_properties requires a 'properties' JSON object.");
+    }
+    std::vector<iota::model::Element>* fxStack = nullptr;
+    std::string err;
+    if (!resolveEffectStack(compIdx, elemIdx, fxStack, err)) return makeToolErr(err);
+    if (fxIdx < 0 || fxIdx >= static_cast<int>(fxStack->size())) {
+      return makeToolErr("effect_index out of bounds.");
+    }
+    auto& fx = (*fxStack)[static_cast<size_t>(fxIdx)];
+    iota::model::PropertyBag stagedBag = fx.props;
+    if (fx.type == iota::model::ElementType::CustomShader) {
+      syncCustomShaderBagParams(proj, stagedBag);
+    }
+    std::vector<std::string> updatedKeys;
+    for (auto it = args["properties"].begin(); it != args["properties"].end(); ++it) {
+      iota::model::PropertyEntry* entry = nullptr;
+      std::string leafKey;
+      if (!resolveOrSeedProperty(stagedBag, fx.type, compIdx, it.key(), entry, leafKey, err)) {
+        return makeToolErr(err);
+      }
+      if (!applyPropertyValue(fx.type, leafKey, *entry, it.value(), err)) {
+        return makeToolErr(err);
+      }
+      if (fx.type == iota::model::ElementType::CustomShader &&
+          (eqCI(leafKey, "shaderFragment") || eqCI(leafKey, "shaderVertex"))) {
+        syncCustomShaderBagParams(proj, stagedBag);
+      }
+      updatedKeys.push_back(it.key());
+    }
+    fx.props = std::move(stagedBag);
+    target.commitEdit("MCP Set Inline Effect Properties");
+    return makeToolOk({
+        {"composition_index", compIdx},
+        {"element_index", elemIdx},
+        {"effect_index", fxIdx},
+        {"updated_keys", updatedKeys},
+    });
   }
 
   if (name == "layer_add") {
@@ -2047,8 +2565,17 @@ nlohmann::json executeMcpTool(IStudioBridgeTarget& target,
         syncCustomShaderBagParams(proj, stagedBag);
       }
       if (leafKey == "customImage" || leafKey == "TargetImage" || leafKey == "targetImage" ||
-          leafKey == "MaskImage" || leafKey == "typeFace" || leafKey == "emitterLayer" ||
-          leafKey == "videoPath") {
+          leafKey == "TargetImage1" || leafKey == "TargetImage2" || leafKey == "TargetImage3" ||
+          leafKey == "MaskImage") {
+        if (propVal->is_string()) {
+          const int refCompIdx = iota::model::resolveCompositionRefIndex(proj, propVal->get<std::string>());
+          if (refCompIdx >= 0 && iota::model::wouldCreateCompositionCycle(proj, compIdx, refCompIdx)) {
+            return makeToolErr("Setting '" + leafKey + "' to '" + propVal->get<std::string>() +
+                               "' would create a circular composition reference.");
+          }
+        }
+        mayInvalidateAssets = true;
+      } else if (leafKey == "typeFace" || leafKey == "emitterLayer" || leafKey == "videoPath") {
         mayInvalidateAssets = true;
       }
       updatedKeys.push_back(propKey);
@@ -2313,11 +2840,21 @@ nlohmann::json executeMcpTool(IStudioBridgeTarget& target,
     const bool fxaa = args.value("fxaa", true);
     const bool returnImage = args.value("return_image", true);
     const std::string savePngPath = args.value("save_png_path", std::string{});
+    std::string targetCompId = args.value("target_composition_id", std::string{});
+    if (targetCompId.empty() && args.contains("composition_index") && args["composition_index"].is_number_integer()) {
+      const int ci = args["composition_index"].get<int>();
+      if (ci < 0 || ci >= static_cast<int>(proj.compositions.size())) {
+        return makeToolErr("render_preview_frame: composition_index out of bounds.");
+      }
+      targetCompId = proj.compositions[static_cast<size_t>(ci)].id;
+    } else if (!targetCompId.empty() && iota::model::findCompositionIndexById(proj, targetCompId) < 0) {
+      return makeToolErr("render_preview_frame: unknown target_composition_id: " + targetCompId);
+    }
 
     std::vector<uint8_t> pngBytes;
     iota::engine::RenderFrameStats stats;
     std::string err;
-    if (!target.renderPreviewPng(w, h, tSec, preRoll, fxaa, pngBytes, stats, &err)) {
+    if (!target.renderPreviewPng(w, h, tSec, preRoll, fxaa, pngBytes, stats, &err, targetCompId)) {
       return makeToolErr(err.empty() ? "Failed to render preview frame." : err);
     }
 
@@ -2407,6 +2944,20 @@ nlohmann::json executeMcpTool(IStudioBridgeTarget& target,
     cfg.endSec = std::max(0.0, args.value("end_sec", 0.0));
     cfg.preRollFrames = std::clamp(args.value("pre_roll_frames", 30), 0, 240);
     cfg.fxaa = args.value("fxaa", true);
+    if (args.contains("target_composition_id") && args["target_composition_id"].is_string() &&
+        !args["target_composition_id"].get<std::string>().empty()) {
+      const std::string cid = args["target_composition_id"].get<std::string>();
+      if (iota::model::findCompositionIndexById(proj, cid) < 0) {
+        return makeToolErr("export_video: unknown target_composition_id: " + cid);
+      }
+      cfg.targetCompositionId = cid;
+    } else if (args.contains("composition_index") && args["composition_index"].is_number_integer()) {
+      const int ci = args["composition_index"].get<int>();
+      if (ci < 0 || ci >= static_cast<int>(proj.compositions.size())) {
+        return makeToolErr("export_video: composition_index out of bounds.");
+      }
+      cfg.targetCompositionId = proj.compositions[static_cast<size_t>(ci)].id;
+    }
 
     const std::string codecStr = args.value("codec", std::string("h264"));
     if (eqCI(codecStr, "h265") || eqCI(codecStr, "hevc")) {

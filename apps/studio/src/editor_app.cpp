@@ -5076,7 +5076,8 @@ class EditorLiveStudioTarget final : public iota::mcp::IStudioBridgeTarget {
                         bool fxaa,
                         std::vector<uint8_t>& outPng,
                         iota::engine::RenderFrameStats& outStats,
-                        std::string* outError) override {
+                        std::string* outError,
+                        std::string targetCompositionId = {}) override {
     const int w = std::clamp(width > 0 ? width : app_.previewWidth_, 64, 4096);
     const int h = std::clamp(height > 0 ? height : app_.previewHeight_, 64, 4096);
     const int roll = std::clamp(preRollFrames, 0, 120);
@@ -5095,6 +5096,7 @@ class EditorLiveStudioTarget final : public iota::mcp::IStudioBridgeTarget {
       timing.visOffsetMs = app_.visOffsetMs_;
       timing.fxaaEnabled = fxaa;
       timing.fpsStat = static_cast<float>(std::clamp(app_.exportCfg_.fps, 15, 120));
+      timing.targetCompositionId = targetCompositionId;
 
       finalRt = app_.renderer_.renderFrame(app_.project_, app_.audio_, timing, w, h, {}, &outStats);
       if (!finalRt) {

@@ -860,3 +860,104 @@ TEST_CASE("MCP layer_set_keyframe supports explicit tangent fields and validates
   CHECK(kfs[1]["in_influence"].get<double>() == doctest::Approx(0.5));
   CHECK(kfs[1]["in_speed"].get<double>() == doctest::Approx(0.25));
 }
+
+TEST_CASE("MCP multi-comp nesting, rigging, inline effects, and work area/markers") {
+  iota::mcp::HeadlessStudioSession session;
+  iota::mcp::McpServer server(session);
+
+  // 1. Add a secondary comp with custom dimensions/fps & verify stable ID
+  auto addC1 = callMcpTool(server, 1, "composition_add",
+                           {{"name", "SubFX"}, {"width", 640}, {"height", 360}, {"fps", 30}});
+  REQUIRE(!addC1["result"]["isError"].get<bool>());
+  const auto c1j = parseToolTextJson(addC1);
+  const int c1Idx = c1j["composition_index"].get<int>();
+  const std::string c1Id = c1j["id"].get<std::string>();
+  CHECK(!c1Id.empty());
+  CHECK(c1j["width"].get<int>() == 640);
+  CHECK(c1j["height"].get<int>() == 360);
+  CHECK(c1j["fps"].get<int>() == 30);
+
+  // 2. Nest SubFX into Comp 0 via composition_nest and reject circular nesting
+  auto nestOk = callMcpTool(server, 2, "composition_nest",
+                            {{"source_composition_id", c1Id}, {"target_composition_index", 0}, {"blend_mode", "SoftLight"}});
+  REQUIRE(!nestOk["result"]["isError"].get<bool>());
+  const auto nj = parseToolTextJson(nestOk);
+  CHECK(nj["uri"] == ("comp:" + c1Id));
+  const int nestedElemIdx = nj["element_index"].get<int>();
+
+  auto nestCycle = callMcpTool(server, 3, "composition_nest",
+                               {{"source_composition_index", 0}, {"target_composition_id", c1Id}});
+  CHECK(nestCycle["result"]["isError"].get<bool>());
+
+  // 3. AE rigging (Null + parentId + trackMatte + locked/shy) & programmable blendMode
+  auto addNull = callMcpTool(server, 4, "layer_add",
+                             {{"composition_index", 0}, {"element_type", "Null"}, {"name", "Master Null"}});
+  REQUIRE(!addNull["result"]["isError"].get<bool>());
+  const int nullRid = parseToolTextJson(addNull)["runtime_id"].get<int>();
+
+  auto rigOk = callMcpTool(server, 5, "layer_set_properties",
+                           {{"composition_index", 0},
+                            {"element_index", nestedElemIdx},
+                            {"properties",
+                             {{"parentId", nullRid},
+                              {"trackMatteMode", "Alpha"},
+                              {"locked", true},
+                              {"shy", true},
+                              {"blendMode", "Overlay"}}}});
+  REQUIRE(!rigOk["result"]["isError"].get<bool>());
+
+  // 4. Inline Effects on Composition & on Layer (add, set, get, move, remove)
+  auto addCompFx = callMcpTool(server, 6, "effect_add",
+                               {{"composition_index", c1Idx}, {"element_index", -1}, {"effect_type", "MirrorEffect"}});
+  REQUIRE(!addCompFx["result"]["isError"].get<bool>());
+  auto getCompFx = callMcpTool(server, 7, "effect_get_properties",
+                               {{"composition_index", c1Idx}, {"element_index", -1}, {"effect_index", 0}});
+  REQUIRE(!getCompFx["result"]["isError"].get<bool>());
+  CHECK(parseToolTextJson(getCompFx)["values"]["blendMode"] == "Opaque");
+
+  auto addLayerFx1 = callMcpTool(server, 8, "effect_add",
+                                 {{"composition_index", 0}, {"element_index", nestedElemIdx}, {"effect_type", "BlurEffect"}});
+  auto addLayerFx2 = callMcpTool(server, 9, "effect_add",
+                                 {{"composition_index", 0}, {"element_index", nestedElemIdx}, {"effect_type", "RgbSplitEffect"}});
+  REQUIRE(!addLayerFx1["result"]["isError"].get<bool>());
+  REQUIRE(!addLayerFx2["result"]["isError"].get<bool>());
+
+  auto setLayerFx = callMcpTool(server, 10, "effect_set_properties",
+                                {{"composition_index", 0},
+                                 {"element_index", nestedElemIdx},
+                                 {"effect_index", 0},
+                                 {"properties", {{"blurRadius", 3.5}}}});
+  REQUIRE(!setLayerFx["result"]["isError"].get<bool>());
+
+  auto moveFx = callMcpTool(server, 11, "effect_move",
+                            {{"composition_index", 0}, {"element_index", nestedElemIdx}, {"from_index", 1}, {"to_index", 0}});
+  REQUIRE(!moveFx["result"]["isError"].get<bool>());
+
+  auto remFx = callMcpTool(server, 12, "effect_remove",
+                           {{"composition_index", 0}, {"element_index", nestedElemIdx}, {"effect_index", 0}});
+  REQUIRE(!remFx["result"]["isError"].get<bool>());
+  CHECK(parseToolTextJson(remFx)["remaining_effects"].get<int>() == 1);
+
+  // 5. Work Area, Markers, composition_set_settings, and safe composition_delete
+  auto setMeta = callMcpTool(server, 13, "project_set_metadata",
+                             {{"work_area_start_sec", 2.0},
+                              {"work_area_end_sec", 10.0},
+                              {"work_area_loop", false},
+                              {"markers", {{{"time_sec", 4.5}, {"label", "Drop"}, {"color_index", 2}}}}});
+  REQUIRE(!setMeta["result"]["isError"].get<bool>());
+  const auto smj = parseToolTextJson(setMeta);
+  CHECK(smj["metadata"]["work_area_start_sec"].get<double>() == doctest::Approx(2.0));
+  CHECK(smj["metadata"]["work_area_end_sec"].get<double>() == doctest::Approx(10.0));
+  CHECK(smj["metadata"]["work_area_loop"].get<bool>() == false);
+  REQUIRE(smj["metadata"]["markers"].size() == 1);
+  CHECK(smj["metadata"]["markers"][0]["label"] == "Drop");
+
+  auto setComp = callMcpTool(server, 14, "composition_set_settings",
+                             {{"composition_id", c1Id}, {"fps", 24}, {"set_as_main", true}});
+  REQUIRE(!setComp["result"]["isError"].get<bool>());
+  CHECK(parseToolTextJson(setComp)["main_composition_id"] == c1Id);
+
+  auto delComp = callMcpTool(server, 15, "composition_delete", {{"composition_id", c1Id}});
+  REQUIRE(!delComp["result"]["isError"].get<bool>());
+  CHECK(parseToolTextJson(delComp)["cleared_references"].get<int>() == 1);
+}

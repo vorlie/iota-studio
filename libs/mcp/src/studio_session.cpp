@@ -258,7 +258,8 @@ bool HeadlessStudioSession::renderPreviewPng(int width,
                                              bool fxaa,
                                              std::vector<uint8_t>& outPng,
                                              iota::engine::RenderFrameStats& outStats,
-                                             std::string* outError) {
+                                             std::string* outError,
+                                             std::string targetCompositionId) {
   if (!ensureGlReady(outError)) {
     return false;
   }
@@ -280,6 +281,7 @@ bool HeadlessStudioSession::renderPreviewPng(int width,
     timing.isExporting = true;
     timing.fxaaEnabled = fxaa;
     timing.fpsStat = static_cast<float>(targetFps_);
+    timing.targetCompositionId = targetCompositionId;
 
     finalRt = renderer_.renderFrame(project_, audio_, timing, w, h, {}, &outStats);
     if (!finalRt) {

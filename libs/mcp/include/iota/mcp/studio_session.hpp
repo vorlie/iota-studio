@@ -75,7 +75,8 @@ class IStudioBridgeTarget {
                                 bool fxaa,
                                 std::vector<uint8_t>& outPng,
                                 iota::engine::RenderFrameStats& outStats,
-                                std::string* outError) = 0;
+                                std::string* outError,
+                                std::string targetCompositionId = {}) = 0;
 
   virtual bool exportVideo(const iota::export_video::ExportSettings& settings,
                            std::string* outError,
@@ -139,7 +140,8 @@ class HeadlessStudioSession final : public IStudioBridgeTarget {
                         bool fxaa,
                         std::vector<uint8_t>& outPng,
                         iota::engine::RenderFrameStats& outStats,
-                        std::string* outError) override;
+                        std::string* outError,
+                        std::string targetCompositionId = {}) override;
 
   bool exportVideo(const iota::export_video::ExportSettings& settings,
                    std::string* outError,
