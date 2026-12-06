@@ -55,7 +55,7 @@ struct RectF {
   constexpr float centerY() const noexcept { return 0.5f * (top + bottom); }
 };
 
-// Compositing blend modes mapping cleanly to OpenGL and Vulkan blend states.
+// Compositing blend modes: 0..6 map to hardware GL/Vulkan states; 7..16 use programmable blending.
 enum class BlendMode : int {
   Alpha = 0,       // GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA
   Screen = 1,      // GL_ONE, GL_ONE_MINUS_SRC_COLOR
@@ -63,8 +63,22 @@ enum class BlendMode : int {
   Opaque = 3,      // GL_ONE, GL_ZERO
   PreMulAlpha = 4, // GL_ONE, GL_ONE_MINUS_SRC_ALPHA
   AddAlpha = 5,    // GL_SRC_ALPHA, GL_ONE
-  Inverse = 6      // GL_ONE_MINUS_DST_COLOR, GL_ONE_MINUS_SRC_COLOR
+  Inverse = 6,     // GL_ONE_MINUS_DST_COLOR, GL_ONE_MINUS_SRC_COLOR
+  Multiply = 7,
+  Overlay = 8,
+  SoftLight = 9,
+  HardLight = 10,
+  ColorDodge = 11,
+  Difference = 12,
+  Exclusion = 13,
+  Subtract = 14,
+  Lighten = 15,
+  Darken = 16
 };
+
+[[nodiscard]] constexpr bool isProgrammableBlendMode(BlendMode mode) noexcept {
+  return static_cast<int>(mode) >= static_cast<int>(BlendMode::Multiply);
+}
 
 BlendMode blendModeFromString(std::string_view name, BlendMode fallback = BlendMode::Alpha) noexcept;
 std::string_view blendModeToString(BlendMode mode) noexcept;

@@ -112,6 +112,14 @@ bool renameComposition(Project& project, int compIdx, std::string_view newName);
 int duplicateComposition(Project& project, int compIdx);
 bool moveComposition(Project& project, int fromCompIdx, int toCompIdx);
 bool deleteComposition(Project& project, int compIdx);
+/// Deletes any composition by stable ID (when >1 composition exists), clearing all incoming references safely.
+bool deleteCompositionById(Project& project, std::string_view compId);
+
+/// Counts and lists compositions referencing `compId` (via stable "comp:<id>" or legacy "composition:<N>").
+[[nodiscard]] int countCompositionReferences(const Project& project, std::string_view compId) noexcept;
+[[nodiscard]] std::vector<int> findReferencingCompositions(const Project& project, std::string_view compId);
+/// Returns true if nesting `childCompIdx` inside `parentCompIdx` would introduce a direct or indirect cycle.
+[[nodiscard]] bool wouldCreateCompositionCycle(const Project& project, int parentCompIdx, int childCompIdx) noexcept;
 
 [[nodiscard]] PrecomposeResult precomposeElements(Project& project,
                                                   int srcCompIdx,

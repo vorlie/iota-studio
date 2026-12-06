@@ -1704,4 +1704,74 @@ void main() {
 }
 )glsl";
 
+// Programmable AE / Photoshop blend mode composite shader (Multiply..Darken).
+inline constexpr const char* kProgBlendFrag = R"glsl(
+#version 450 core
+in vec2 v_uv;
+in vec4 v_color;
+out vec4 fragColor;
+
+uniform sampler2D u_src;
+uniform sampler2D u_dst;
+uniform int u_blendOp; // 0=Multiply, 1=Overlay, 2=SoftLight, 3=HardLight, 4=ColorDodge, 5=Difference, 6=Exclusion, 7=Subtract, 8=Lighten, 9=Darken
+
+vec3 blendOverlay(vec3 b, vec3 s) {
+  return mix(2.0 * b * s, 1.0 - 2.0 * (1.0 - b) * (1.0 - s), step(0.5, b));
+}
+
+vec3 blendSoftLight(vec3 b, vec3 s) {
+  vec3 d = mix(((16.0 * b - 12.0) * b + 4.0) * b, sqrt(max(b, vec3(0.0))), step(0.25, b));
+  return mix(b - (1.0 - 2.0 * s) * b * (1.0 - b), b + (2.0 * s - 1.0) * (d - b), step(0.5, s));
+}
+
+vec3 blendHardLight(vec3 b, vec3 s) {
+  return blendOverlay(s, b);
+}
+
+vec3 blendColorDodge(vec3 b, vec3 s) {
+  return min(vec3(1.0), b / max(vec3(1e-4), 1.0 - s));
+}
+
+void main() {
+  vec4 src = texture(u_src, v_uv);
+  vec4 dst = texture(u_dst, v_uv);
+  float sa = clamp(src.a, 0.0, 1.0);
+  if (sa <= 1e-5) {
+    fragColor = dst;
+    return;
+  }
+  vec3 sRgb = src.rgb / max(sa, 1e-4);
+  vec3 dRgb = dst.rgb;
+  vec3 sClamped = clamp(sRgb, vec3(0.0), vec3(1.0));
+  vec3 dClamped = clamp(dRgb, vec3(0.0), vec3(1.0));
+
+  vec3 blended = sRgb;
+  if (u_blendOp == 0) {
+    blended = dRgb * sRgb;
+  } else if (u_blendOp == 1) {
+    blended = blendOverlay(dClamped, sClamped);
+  } else if (u_blendOp == 2) {
+    blended = blendSoftLight(dClamped, sClamped);
+  } else if (u_blendOp == 3) {
+    blended = blendHardLight(dClamped, sClamped);
+  } else if (u_blendOp == 4) {
+    blended = blendColorDodge(dClamped, sClamped);
+  } else if (u_blendOp == 5) {
+    blended = abs(dRgb - sRgb);
+  } else if (u_blendOp == 6) {
+    blended = dClamped + sClamped - 2.0 * dClamped * sClamped;
+  } else if (u_blendOp == 7) {
+    blended = max(vec3(0.0), dRgb - sRgb);
+  } else if (u_blendOp == 8) {
+    blended = max(dRgb, sRgb);
+  } else if (u_blendOp == 9) {
+    blended = min(dRgb, sRgb);
+  }
+
+  vec3 outRgb = mix(dRgb, blended, sa);
+  float outA = clamp(sa + dst.a * (1.0 - sa), 0.0, 1.0);
+  fragColor = vec4(outRgb, outA);
+}
+)glsl";
+
 }  // namespace iota::engine::shaders

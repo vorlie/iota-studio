@@ -70,6 +70,7 @@ struct ExportSettings {
   bool align16 = true;
   bool fxaa = true;
   float visOffsetMs = 0.0f;
+  std::string targetCompositionId;  // Empty = project's main composition
 };
 
 struct HardwareEncoderCapabilities {

@@ -17,6 +17,7 @@
 
 #include <atomic>
 #include <cctype>
+#include <cstdlib>
 
 namespace iota::model {
 
@@ -27,8 +28,10 @@ int nextElementId() {
   return sId.fetch_add(1, std::memory_order_relaxed);
 }
 
-constexpr const char* kBlendChoices = "_child Alpha PreMulAlpha Screen Add AddAlpha";
-constexpr const char* kBlendChoicesWithOpaque = "_child Opaque Alpha PreMulAlpha Screen Add AddAlpha";
+constexpr const char* kBlendChoices =
+    "_child Alpha PreMulAlpha Screen Add AddAlpha Multiply Overlay SoftLight HardLight ColorDodge Difference Exclusion Subtract Lighten Darken";
+constexpr const char* kBlendChoicesWithOpaque =
+    "_child Opaque Alpha PreMulAlpha Screen Add AddAlpha Multiply Overlay SoftLight HardLight ColorDodge Difference Exclusion Subtract Lighten Darken";
 constexpr const char* kAnchorChoices = "sel unset start center end";
 constexpr const char* kMaskImageChoices =
     "img internalres:transparent internalres:white internalres:black internalres:particle_circle_blur4 internalres:particle_blur01 internalres:particle_blur_inv internalres:vignette80";
@@ -135,6 +138,7 @@ ElementType elementTypeFromString(std::string_view name) noexcept {
   if (name == "TwitchEffect") return ElementType::TwitchEffect;
   if (name == "Video") return ElementType::Video;
   if (name == "Shape") return ElementType::Shape;
+  if (name == "Null") return ElementType::Null;
   return ElementType::Unknown;
 }
 
@@ -159,12 +163,14 @@ std::string_view elementTypeToString(ElementType type) noexcept {
     case ElementType::TwitchEffect: return "TwitchEffect";
     case ElementType::Video: return "Video";
     case ElementType::Shape: return "Shape";
+    case ElementType::Null: return "Null";
     default: return "None";
   }
 }
 
 const std::vector<ElementType>& addableElementTypes() noexcept {
   static const std::vector<ElementType> kTypes = {
+      ElementType::Null,
       ElementType::AudioProvider,
       ElementType::SoundKeys,
       ElementType::Image,
@@ -182,6 +188,19 @@ const std::vector<ElementType>& addableElementTypes() noexcept {
       ElementType::CustomShader,
   };
   return kTypes;
+}
+
+const std::vector<ElementType>& addableEffectTypes() noexcept {
+  static const std::vector<ElementType> kFxTypes = {
+      ElementType::BlurEffect,
+      ElementType::RgbSplitEffect,
+      ElementType::MotionBlurEffect,
+      ElementType::ShakeEffect,
+      ElementType::TwitchEffect,
+      ElementType::MirrorEffect,
+      ElementType::CustomShader,
+  };
+  return kFxTypes;
 }
 
 void addBaseElementProperties(PropertyBag& props, int id, iota::core::BlendMode defaultBlend) {
@@ -796,6 +815,9 @@ Element createDefaultElement(ElementType type) {
     case ElementType::CustomShader: {
       addBaseElementProperties(el.props, id, iota::core::BlendMode::PreMulAlpha);
       el.props.setString("TargetImage", "composition:1", "img composition:0", "1_appearance");
+      el.props.setString("TargetImage1", "", "img composition:0", "1_appearance");
+      el.props.setString("TargetImage2", "", "img composition:0", "1_appearance");
+      el.props.setString("TargetImage3", "", "img composition:0", "1_appearance");
       el.props.setString("shaderVertex", "", "etxt", "shader");
       el.props.setString("shaderFragment", "", "etxt", "shader");
       el.props.setString("MaskImage", "", kMaskImageChoices, "3_mask");
@@ -897,6 +919,22 @@ Element createDefaultElement(ElementType type) {
       break;
     }
 
+    case ElementType::Null: {
+      el.displayName = "Null Object";
+      el.props.setInt("_id", id, 0, 0, "", "ih");
+      el.props.setBool("visible", true, "0_general", "b");
+      el.props.setFloat("opacity", 1.0f, 0.0f, 1.0f, "0_general");
+      el.props.setVec2("position", {0.5f, 0.5f}, -1.0f, 1.0f, "0_general");
+      setLegacyChildMVar(el.props, "MeasurePos", "Nothing", 0.5f, 0.5f, kPosMeasureChoices, "0_general");
+      el.props.setVec2("scale", {1.0f, 1.0f}, 0.0f, 4.0f, "0_general");
+      setLegacyChildMVar(el.props, "measureScale", "Nothing", 0.5f, 0.5f, kAllMeasureChoices, "0_general");
+      el.props.setFloat("rotation", 0.0f, -3600.0f, 3600.0f, "0_general");
+      setLegacyChildMVar(el.props, "measureRot", "Nothing", 0.5f, 0.5f, kAllMeasureChoices, "0_general");
+      el.props.setFloat("inPointSec", 0.0f, 0.0f, 3600.0f, "9_timeline");
+      el.props.setFloat("outPointSec", -1.0f, -1.0f, 3600.0f, "9_timeline");
+      break;
+    }
+
     default: {
       addBaseElementProperties(el.props, id, iota::core::BlendMode::Alpha);
       break;
@@ -907,6 +945,7 @@ Element createDefaultElement(ElementType type) {
 
 Composition createDefaultComposition(int index) {
   Composition comp;
+  comp.id = "comp_" + std::to_string(std::max(0, index));
   comp.version = "10";
   comp.displayName = index == 0 ? "Final Composition" : "Composition " + std::to_string(index);
   comp.props.setString("introBlendMode", "Alpha", "sel Alpha AddAlpha", "2_introOutro");
@@ -977,7 +1016,154 @@ Project createStarterProject() {
   finalComp.elements.push_back(std::move(titleText));
 
   proj.compositions.push_back(std::move(finalComp));
+  ensureCompositionIds(proj);
   return proj;
+}
+
+std::string allocateFreshCompositionId(const Project& project) {
+  auto idExists = [&](std::string_view candidate) {
+    for (const auto& c : project.compositions) {
+      if (c.id == candidate) return true;
+    }
+    return false;
+  };
+  int nextNum = static_cast<int>(project.compositions.size());
+  for (const auto& c : project.compositions) {
+    if (c.id.rfind("comp_", 0) == 0 && c.id.size() > 5) {
+      bool allDigits = true;
+      for (size_t i = 5; i < c.id.size(); ++i) {
+        if (!std::isdigit(static_cast<unsigned char>(c.id[i]))) {
+          allDigits = false;
+          break;
+        }
+      }
+      if (allDigits) {
+        const int parsed = std::atoi(c.id.c_str() + 5);
+        if (parsed >= nextNum) nextNum = parsed + 1;
+      }
+    }
+  }
+  std::string candidate = "comp_" + std::to_string(std::max(0, nextNum));
+  while (idExists(candidate)) {
+    ++nextNum;
+    candidate = "comp_" + std::to_string(nextNum);
+  }
+  return candidate;
+}
+
+void ensureCompositionIds(Project& project) {
+  std::vector<std::string> seen;
+  seen.reserve(project.compositions.size());
+  auto isUsed = [&](std::string_view s) {
+    for (const auto& x : seen) {
+      if (x == s) return true;
+    }
+    return false;
+  };
+  for (size_t i = 0; i < project.compositions.size(); ++i) {
+    auto& c = project.compositions[i];
+    if (c.id.empty() || isUsed(c.id)) {
+      std::string cand = "comp_" + std::to_string(i);
+      int suffix = static_cast<int>(i);
+      while (isUsed(cand)) {
+        ++suffix;
+        cand = "comp_" + std::to_string(suffix);
+      }
+      c.id = std::move(cand);
+    }
+    seen.push_back(c.id);
+  }
+  if (!project.compositions.empty()) {
+    if (project.metadata.mainCompositionId.empty() ||
+        findCompositionIndexById(project, project.metadata.mainCompositionId) < 0) {
+      project.metadata.mainCompositionId = project.compositions[0].id;
+    }
+  } else {
+    project.metadata.mainCompositionId.clear();
+  }
+}
+
+std::string formatCompIdUri(std::string_view compId) {
+  return "comp:" + std::string(compId);
+}
+
+std::optional<std::string_view> parseCompIdUri(std::string_view uri) noexcept {
+  constexpr std::string_view kPrefix = "comp:";
+  if (uri.size() <= kPrefix.size()) return std::nullopt;
+  for (size_t i = 0; i < kPrefix.size(); ++i) {
+    if (std::tolower(static_cast<unsigned char>(uri[i])) != kPrefix[i]) {
+      return std::nullopt;
+    }
+  }
+  const std::string_view id = uri.substr(kPrefix.size());
+  return id.empty() ? std::nullopt : std::optional<std::string_view>(id);
+}
+
+int findCompositionIndexById(const Project& project, std::string_view compId) noexcept {
+  if (compId.empty()) return -1;
+  for (size_t i = 0; i < project.compositions.size(); ++i) {
+    if (project.compositions[i].id == compId) {
+      return static_cast<int>(i);
+    }
+  }
+  return -1;
+}
+
+int resolveCompositionRefIndex(const Project& project, std::string_view uri) noexcept {
+  if (auto stableId = parseCompIdUri(uri)) {
+    return findCompositionIndexById(project, *stableId);
+  }
+  constexpr std::string_view kLegacy = "composition:";
+  if (uri.size() <= kLegacy.size()) return -1;
+  for (size_t i = 0; i < kLegacy.size(); ++i) {
+    if (std::tolower(static_cast<unsigned char>(uri[i])) != kLegacy[i]) {
+      return -1;
+    }
+  }
+  const std::string_view tail = uri.substr(kLegacy.size());
+  int idx = 0;
+  for (char ch : tail) {
+    if (!std::isdigit(static_cast<unsigned char>(ch))) return -1;
+    idx = idx * 10 + (ch - '0');
+  }
+  // Legacy "composition:0" is reserved for inline canvas-below capture
+  if (idx <= 0 || idx >= static_cast<int>(project.compositions.size())) {
+    return -1;
+  }
+  return idx;
+}
+
+int resolveMainCompositionIndex(const Project& project) noexcept {
+  if (project.compositions.empty()) return -1;
+  if (!project.metadata.mainCompositionId.empty()) {
+    const int idx = findCompositionIndexById(project, project.metadata.mainCompositionId);
+    if (idx >= 0) return idx;
+  }
+  return 0;
+}
+
+int effectiveCompositionWidth(const Project& project, int compIdx) noexcept {
+  if (compIdx >= 0 && compIdx < static_cast<int>(project.compositions.size())) {
+    const int cw = project.compositions[static_cast<size_t>(compIdx)].width;
+    if (cw >= 16) return cw;
+  }
+  return std::max(16, project.metadata.previewWidth);
+}
+
+int effectiveCompositionHeight(const Project& project, int compIdx) noexcept {
+  if (compIdx >= 0 && compIdx < static_cast<int>(project.compositions.size())) {
+    const int ch = project.compositions[static_cast<size_t>(compIdx)].height;
+    if (ch >= 16) return ch;
+  }
+  return std::max(16, project.metadata.previewHeight);
+}
+
+int effectiveCompositionFps(const Project& project, int compIdx) noexcept {
+  if (compIdx >= 0 && compIdx < static_cast<int>(project.compositions.size())) {
+    const int cf = project.compositions[static_cast<size_t>(compIdx)].fps;
+    if (cf >= 1) return std::clamp(cf, 1, 240);
+  }
+  return std::clamp(project.metadata.targetFps, 1, 240);
 }
 
 namespace {

@@ -234,6 +234,8 @@ class EditorApp {
   AssetBrowserState assetBrowserState_;
   HierarchyPanelState hierarchyState_;
   TimelinePanelState timelineState_;
+  std::string viewportCompId_;     // Independent Viewport preview composition ID
+  bool viewportCompLocked_ = false; // When true, Viewport stays pinned while switching Timeline tabs
   std::unordered_set<std::string> separatedVec2Props_;
   bool requestResetDockLayout_ = false;
   iota::model::HierarchyClipboard hierarchyClipboard_;

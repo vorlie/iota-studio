@@ -15,6 +15,9 @@
 
 #include "timeline_panel.hpp"
 
+#include "asset_browser_panel.hpp"
+
+#include "iota/core/types.hpp"
 #include "iota/model/hierarchy_ops.hpp"
 #include "iota/model/measured_var.hpp"
 #include "iota/model/property_docs.hpp"
@@ -205,6 +208,8 @@ ImU32 dotColorForElement(iota::model::ElementType t) noexcept {
       return IM_COL32(245, 110, 155, 255);
     case iota::model::ElementType::CustomShader:
       return IM_COL32(115, 225, 140, 255);
+    case iota::model::ElementType::Null:
+      return IM_COL32(240, 82, 72, 255);
     default:
       return IM_COL32(100, 185, 255, 255);
   }
@@ -222,6 +227,72 @@ double chooseNiceTickStep(double pixelsPerSec) noexcept {
   return 300.0;
 }
 
+ImU32 markerColorU32(int colorIdx) noexcept {
+  switch (std::clamp(colorIdx, 0, 4)) {
+    case 1: return IM_COL32(250, 195, 72, 245);   // Amber
+    case 2: return IM_COL32(95, 220, 130, 245);   // Green
+    case 3: return IM_COL32(245, 105, 135, 245);  // Rose
+    case 4: return IM_COL32(185, 130, 250, 245);  // Violet
+    default: return IM_COL32(85, 210, 250, 245);  // Cyan
+  }
+}
+
+bool isShaderAssetUri(std::string_view uri) noexcept {
+  const auto dot = uri.rfind('.');
+  if (dot == std::string_view::npos) return false;
+  const std::string_view ext = uri.substr(dot);
+  return eqCI(ext, ".glsl") || eqCI(ext, ".frag") || eqCI(ext, ".fs");
+}
+
+iota::model::Element createConfiguredElementForTimeline(const iota::model::Project& project,
+                                                        iota::model::ElementType chosen) {
+  auto newEl = iota::model::createDefaultElement(chosen);
+  iota::model::assignFreshElementId(project, newEl);
+  if (chosen == iota::model::ElementType::BlurEffect) {
+    newEl.props.setInt("sourceCompositionIndex", 0, 0, 16, "1_appearance");
+  } else if (chosen == iota::model::ElementType::CustomShader) {
+    newEl.props.setString("TargetImage", "composition:0", "img", "1_appearance");
+  }
+  return newEl;
+}
+
+int instantiateAssetIntoComp(iota::model::Project& project, int compIdx, std::string_view uri) {
+  if (compIdx < 0 || compIdx >= static_cast<int>(project.compositions.size()) || uri.empty()) {
+    return -1;
+  }
+  // Prevent direct or indirect circular composition nesting
+  const int refCompIdx = iota::model::resolveCompositionRefIndex(project, uri);
+  if (refCompIdx >= 0 && iota::model::wouldCreateCompositionCycle(project, compIdx, refCompIdx)) {
+    return -1;
+  }
+  iota::model::ElementType targetType = iota::model::ElementType::Image;
+  if (iota::model::isVideoAssetUri(uri)) {
+    targetType = iota::model::ElementType::Video;
+  } else if (isShaderAssetUri(uri)) {
+    targetType = iota::model::ElementType::CustomShader;
+  }
+  auto newEl = createConfiguredElementForTimeline(project, targetType);
+  if (targetType == iota::model::ElementType::CustomShader) {
+    newEl.props.setString("ShaderAsset", std::string(uri), "asset", "1_appearance");
+  } else {
+    iota::model::assignAssetToElement(newEl, uri, false);
+  }
+  std::string dispName(uri);
+  if (dispName.rfind("local:", 0) == 0) {
+    dispName = dispName.substr(6);
+  } else if (dispName.rfind("internalres:", 0) == 0) {
+    dispName = dispName.substr(12);
+  } else if (refCompIdx >= 0 && refCompIdx < static_cast<int>(project.compositions.size())) {
+    dispName = project.compositions[static_cast<size_t>(refCompIdx)].displayName;
+  }
+  if (!dispName.empty()) {
+    newEl.displayName = dispName;
+  }
+  auto& elems = project.compositions[static_cast<size_t>(compIdx)].elements;
+  elems.push_back(std::move(newEl));
+  return static_cast<int>(elems.size()) - 1;
+}
+
 double snapCandidateTime(double rawSec,
                          double playheadLocalSec,
                          double compDurationSec,
@@ -230,7 +301,9 @@ double snapCandidateTime(double rawSec,
                          const TimelinePanelState& state,
                          const std::vector<iota::model::KeyframeTrack>* tracks = nullptr,
                          bool ignoreSelectedKeys = false,
-                         int targetFps = 60) noexcept {
+                         int targetFps = 60,
+                         const std::vector<iota::model::TimelineMarker>* markers = nullptr,
+                         double compStartSec = 0.0) noexcept {
   if (!state.snapEnabled) {
     return std::max(0.0, rawSec);
   }
@@ -283,6 +356,12 @@ double snapCandidateTime(double rawSec,
     }
   }
 
+  if (markers != nullptr) {
+    for (const auto& mk : *markers) {
+      trySnap(mk.timeSec - compStartSec);
+    }
+  }
+
   if (!hitMagnetic && state.snapToFrames && targetFps > 0) {
     const double fpsD = static_cast<double>(std::clamp(targetFps, 1, 240));
     bestSec = std::max(0.0, std::round(rawSec * fpsD) / fpsD);
@@ -291,15 +370,16 @@ double snapCandidateTime(double rawSec,
   return std::max(0.0, bestSec);
 }
 
-std::optional<int> findReferencedSubComp(const iota::model::Element& el, int compCount) noexcept {
+std::optional<int> findReferencedSubComp(const iota::model::Project& project,
+                                         const iota::model::Element& el) noexcept {
+  const int compCount = static_cast<int>(project.compositions.size());
   if (el.type == iota::model::ElementType::BlurEffect) {
     const int sIdx = el.props.getInt("sourceCompositionIndex", 1);
     if (sIdx > 0 && sIdx < compCount) return sIdx;
   }
-  for (const char* key : {"customImage", "TargetImage", "targetImage", "MaskImage", "emitterLayer"}) {
-    if (auto ref = parseCompRefUri(el.props.getString(key))) {
-      if (*ref > 0 && *ref < compCount) return ref;
-    }
+  for (const char* key : {"customImage", "TargetImage", "targetImage", "TargetImage1", "TargetImage2", "TargetImage3", "MaskImage", "emitterLayer"}) {
+    const int idx = iota::model::resolveCompositionRefIndex(project, el.props.getString(key));
+    if (idx >= 0 && idx < compCount) return idx;
   }
   return std::nullopt;
 }
@@ -523,7 +603,7 @@ void renderTimelinePanel(iota::model::Project& project,
                          bool hasLayerClipboard,
                          int targetFps,
                          std::unordered_set<std::string>& separatedVec2Props) {
-  ImGui::Begin("Audio & Timeline");
+  ImGui::Begin("Timeline");
   state.windowFocused = ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows);
   state.windowHovered = ImGui::IsWindowHovered(ImGuiFocusedFlags_RootAndChildWindows);
 
@@ -654,40 +734,309 @@ void renderTimelinePanel(iota::model::Project& project,
     return;
   }
 
+  auto makeInlineEffect = [&](iota::model::ElementType fxType) -> iota::model::Element {
+    auto fx = iota::model::createDefaultElement(fxType);
+    iota::model::assignFreshElementId(project, fx);
+    if (fxType == iota::model::ElementType::BlurEffect) {
+      fx.props.setInt("sourceCompositionIndex", 0, 0, 16, "1_appearance");
+    } else {
+      fx.props.setString("TargetImage", "composition:0", "img composition:0", "1_appearance");
+      if (fx.props.contains("targetImage")) {
+        fx.props.setString("targetImage", "composition:0", "img composition:0", "1_appearance");
+      }
+      if (fxType == iota::model::ElementType::MirrorEffect) {
+        fx.props.setString("blendMode", "Opaque", "_child Alpha PreMulAlpha Screen Add AddAlpha Opaque", "1_appearance");
+      }
+    }
+    return fx;
+  };
+
   // --- Per-Composition Tab Strip + Sub-Comp Start/Dur Controls ---
+  int compTabToDup = -1;
+  int compTabToDel = -1;
+  bool compTabAddNew = false;
   if (ImGui::BeginTabBar("##comp_timeline_tabs", ImGuiTabBarFlags_AutoSelectNewTabs | ImGuiTabBarFlags_FittingPolicyScroll)) {
     for (int ci = 0; ci < numComps; ++ci) {
-      const auto& comp = project.compositions[static_cast<size_t>(ci)];
-      char tabLabel[128];
-      std::snprintf(tabLabel, sizeof(tabLabel), "[%d] %s###tl_comp_%d", ci, comp.displayName.c_str(), ci);
+      auto& comp = project.compositions[static_cast<size_t>(ci)];
+      char tabLabel[160];
+      std::snprintf(tabLabel, sizeof(tabLabel), "[%d] %s%s###tl_comp_%d",
+                    ci, comp.displayName.c_str(), comp.effects.empty() ? "" : " [fx]", ci);
       const ImGuiTabItemFlags flags = (ci == state.activeCompIdx) ? ImGuiTabItemFlags_SetSelected : 0;
-      if (ImGui::BeginTabItem(tabLabel, nullptr, flags)) {
-        if (ImGui::IsItemClicked() && state.activeCompIdx != ci) {
-          state.activeCompIdx = ci;
-          if (hierarchyState.primaryCompIdx != ci) {
-            hierarchyState.selectComposition(ci);
-            state.lastSyncedSelectedCompIdx = ci;
-            actions.selectionChanged = true;
-          }
-        }
-        ImGui::EndTabItem();
-      } else if (ImGui::IsItemClicked()) {
+      const bool open = ImGui::BeginTabItem(tabLabel, nullptr, flags);
+      if (ImGui::IsItemClicked()) {
         state.activeCompIdx = ci;
-        if (hierarchyState.primaryCompIdx != ci) {
+        if (hierarchyState.primaryCompIdx != ci || hierarchyState.primaryElemIdx != -1) {
           hierarchyState.selectComposition(ci);
           state.lastSyncedSelectedCompIdx = ci;
           actions.selectionChanged = true;
         }
       }
+      if (ImGui::BeginPopupContextItem()) {
+        if (ImGui::MenuItem("Composition Settings & Effects")) {
+          state.activeCompIdx = ci;
+          hierarchyState.selectComposition(ci);
+          state.lastSyncedSelectedCompIdx = ci;
+          actions.selectionChanged = true;
+        }
+        if (ImGui::BeginMenu("Add Comp Effect")) {
+          for (iota::model::ElementType fxType : iota::model::addableEffectTypes()) {
+            const std::string fxName(iota::model::elementTypeToString(fxType));
+            if (ImGui::MenuItem(fxName.c_str())) {
+              comp.effects.push_back(makeInlineEffect(fxType));
+              state.activeCompIdx = ci;
+              hierarchyState.selectComposition(ci);
+              state.lastSyncedSelectedCompIdx = ci;
+              actions.selectionChanged = true;
+              actions.undoSnapshotNeeded = true;
+              actions.editLabel = "Add Composition Effect: " + fxName;
+              actions.statusMessage = "Added " + fxName + " to " + comp.displayName;
+            }
+          }
+          ImGui::EndMenu();
+        }
+        ImGui::Separator();
+        if (ImGui::MenuItem("Rename Composition...")) {
+          state.openRenameCompPopup = true;
+          state.renameCompIdx = ci;
+          std::snprintf(state.renameCompBuf, sizeof(state.renameCompBuf), "%s", comp.displayName.c_str());
+        }
+        if (ImGui::MenuItem("Duplicate Composition")) {
+          compTabToDup = ci;
+        }
+        if (project.compositions.size() > 1) {
+          ImGui::Separator();
+          if (ImGui::MenuItem("Delete Composition")) {
+            compTabToDel = ci;
+          }
+        }
+        ImGui::EndPopup();
+      }
+      if (open) {
+        ImGui::EndTabItem();
+      }
+    }
+    if (ImGui::TabItemButton("+", ImGuiTabItemFlags_Trailing | ImGuiTabItemFlags_NoTooltip)) {
+      compTabAddNew = true;
+    }
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) {
+      ImGui::SetTooltip("Add new composition");
     }
     ImGui::EndTabBar();
   }
 
+  if (compTabAddNew) {
+    const int newIdx = iota::model::addComposition(project);
+    state.activeCompIdx = newIdx;
+    hierarchyState.selectComposition(newIdx);
+    state.lastSyncedSelectedCompIdx = newIdx;
+    actions.selectionChanged = true;
+    actions.undoSnapshotNeeded = true;
+    actions.editLabel = "Add Composition";
+    actions.statusMessage = "Added Composition " + std::to_string(newIdx);
+  } else if (compTabToDup >= 0 && compTabToDup < static_cast<int>(project.compositions.size())) {
+    const int dupIdx = iota::model::duplicateComposition(project, compTabToDup);
+    if (dupIdx >= 0) {
+      state.activeCompIdx = dupIdx;
+      hierarchyState.selectComposition(dupIdx);
+      state.lastSyncedSelectedCompIdx = dupIdx;
+      actions.selectionChanged = true;
+      actions.undoSnapshotNeeded = true;
+      actions.editLabel = "Duplicate Composition";
+    }
+  } else if (compTabToDel >= 0 && compTabToDel < static_cast<int>(project.compositions.size()) &&
+             project.compositions.size() > 1) {
+    const auto& dc = project.compositions[static_cast<size_t>(compTabToDel)];
+    const int refCount = iota::model::countCompositionReferences(project, dc.id);
+    if (refCount > 0) {
+      state.openDeleteCompConfirm = true;
+      state.deleteCompId = dc.id;
+      state.deleteCompName = dc.displayName;
+      state.deleteCompRefCount = refCount;
+    } else if (iota::model::deleteCompositionById(project, dc.id)) {
+      state.activeCompIdx = std::clamp(state.activeCompIdx, 0, static_cast<int>(project.compositions.size()) - 1);
+      hierarchyState.selectComposition(state.activeCompIdx);
+      state.lastSyncedSelectedCompIdx = state.activeCompIdx;
+      actions.selectionChanged = true;
+      actions.undoSnapshotNeeded = true;
+      actions.editLabel = "Delete Composition";
+    }
+  }
+
+  if (state.openDeleteCompConfirm) {
+    ImGui::OpenPopup("##tl_confirm_del_comp");
+    state.openDeleteCompConfirm = false;
+  }
+  if (ImGui::BeginPopupModal("##tl_confirm_del_comp", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+    ImGui::Text("Delete composition \"%s\"?", state.deleteCompName.c_str());
+    ImGui::TextColored(ImVec4(1.0f, 0.78f, 0.35f, 1.0f),
+                       "Referenced %d time(s) in other compositions.", state.deleteCompRefCount);
+    ImGui::TextDisabled("All references to this composition will be safely cleared.");
+    ImGui::Spacing();
+    if (ImGui::Button("Delete & Clear References", ImVec2(190.0f, 0.0f))) {
+      if (iota::model::deleteCompositionById(project, state.deleteCompId)) {
+        state.activeCompIdx = std::clamp(state.activeCompIdx, 0, static_cast<int>(project.compositions.size()) - 1);
+        hierarchyState.selectComposition(state.activeCompIdx);
+        state.lastSyncedSelectedCompIdx = state.activeCompIdx;
+        actions.selectionChanged = true;
+        actions.undoSnapshotNeeded = true;
+        actions.editLabel = "Delete Composition";
+      }
+      ImGui::CloseCurrentPopup();
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Cancel", ImVec2(90.0f, 0.0f)) || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+      ImGui::CloseCurrentPopup();
+    }
+    ImGui::EndPopup();
+  }
+
+  if (state.openRenameCompPopup) {
+    ImGui::OpenPopup("##tl_rename_comp");
+    state.openRenameCompPopup = false;
+  }
+  if (ImGui::BeginPopup("##tl_rename_comp")) {
+    if (state.renameCompIdx >= 0 && state.renameCompIdx < static_cast<int>(project.compositions.size())) {
+      ImGui::Text("Rename Composition [%d]", state.renameCompIdx);
+      ImGui::SetNextItemWidth(220.0f);
+      const bool enter = ImGui::InputText("##tl_ren_comp_in", state.renameCompBuf, sizeof(state.renameCompBuf),
+                                          ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_AutoSelectAll);
+      if (ImGui::Button("Rename") || enter) {
+        if (iota::model::renameComposition(project, state.renameCompIdx, state.renameCompBuf)) {
+          actions.undoSnapshotNeeded = true;
+          actions.editLabel = "Rename Composition";
+        }
+        ImGui::CloseCurrentPopup();
+      }
+      ImGui::SameLine();
+      if (ImGui::Button("Cancel")) ImGui::CloseCurrentPopup();
+    } else {
+      ImGui::CloseCurrentPopup();
+    }
+    ImGui::EndPopup();
+  }
+
+  const int curNumComps = static_cast<int>(project.compositions.size());
+  state.activeCompIdx = std::clamp(state.activeCompIdx, 0, std::max(0, curNumComps - 1));
   auto& activeComp = project.compositions[static_cast<size_t>(state.activeCompIdx)];
+
+  // --- AE Layer Action & Column Controls Row ---
+  while (!state.compNavHistory.empty() &&
+         iota::model::findCompositionIndexById(project, state.compNavHistory.back()) < 0) {
+    state.compNavHistory.pop_back();
+  }
+  if (!state.compNavHistory.empty()) {
+    const int parentIdx = iota::model::findCompositionIndexById(project, state.compNavHistory.back());
+    if (parentIdx >= 0 && parentIdx != state.activeCompIdx) {
+      const std::string backLbl = "<- " + project.compositions[static_cast<size_t>(parentIdx)].displayName;
+      if (ImGui::SmallButton(backLbl.c_str())) {
+        state.compNavHistory.pop_back();
+        state.activeCompIdx = parentIdx;
+        hierarchyState.selectComposition(parentIdx);
+        state.lastSyncedSelectedCompIdx = parentIdx;
+        actions.selectionChanged = true;
+      }
+      ImGui::SameLine();
+    }
+  }
+  if (ImGui::SmallButton("+ Layer")) {
+    ImGui::OpenPopup("##tl_add_layer_popup");
+  }
+  if (ImGui::BeginPopup("##tl_add_layer_popup")) {
+    for (iota::model::ElementType chosen : iota::model::addableElementTypes()) {
+      const std::string name(iota::model::elementTypeToString(chosen));
+      if (ImGui::MenuItem(name.c_str())) {
+        auto newEl = createConfiguredElementForTimeline(project, chosen);
+        activeComp.elements.push_back(std::move(newEl));
+        const int insertedIdx = static_cast<int>(activeComp.elements.size()) - 1;
+        hierarchyState.selectSingleElement(state.activeCompIdx, insertedIdx);
+        state.lastSyncedSelectedCompIdx = state.activeCompIdx;
+        actions.selectionChanged = true;
+        actions.undoSnapshotNeeded = true;
+        actions.editLabel = "Add " + name;
+        actions.statusMessage = "Added " + name;
+      }
+    }
+    ImGui::EndPopup();
+  }
+  ImGui::SameLine();
+  {
+    const bool compSelected = (hierarchyState.primaryCompIdx == state.activeCompIdx && hierarchyState.primaryElemIdx < 0);
+    char compFxLbl[48];
+    std::snprintf(compFxLbl, sizeof(compFxLbl), "Comp FX (%zu)", activeComp.effects.size());
+    if (compSelected || !activeComp.effects.empty()) {
+      ImGui::PushStyleColor(ImGuiCol_Button,
+                            compSelected ? ImVec4(0.18f, 0.50f, 0.72f, 1.0f) : ImVec4(0.16f, 0.34f, 0.46f, 1.0f));
+    }
+    if (ImGui::SmallButton(compFxLbl)) {
+      hierarchyState.selectComposition(state.activeCompIdx);
+      state.lastSyncedSelectedCompIdx = state.activeCompIdx;
+      actions.selectionChanged = true;
+    }
+    if (compSelected || !activeComp.effects.empty()) {
+      ImGui::PopStyleColor();
+    }
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) {
+      ImGui::SetTooltip("Select this composition in the Inspector to add/edit Composition Effects & Settings");
+    }
+  }
+  ImGui::SameLine();
+  ImGui::SetNextItemWidth(135.0f);
+  ImGui::InputTextWithHint("##tl_layer_search", "Filter layers...", state.layerSearchFilter, sizeof(state.layerSearchFilter));
+  ImGui::SameLine();
+  if (state.hideShyLayers) {
+    ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.18f, 0.48f, 0.68f, 1.0f));
+  }
+  if (ImGui::SmallButton("Shy")) {
+    state.hideShyLayers = !state.hideShyLayers;
+  }
+  if (state.hideShyLayers) ImGui::PopStyleColor();
+  if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) {
+    ImGui::SetTooltip("Hide layers marked as Shy (toggle in Switches mode)");
+  }
+  ImGui::SameLine();
+  if (ImGui::SmallButton(state.showModesColumn ? "Modes (F4)" : "Switches (F4)")) {
+    state.showModesColumn = !state.showModesColumn;
+  }
+  if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) {
+    ImGui::SetTooltip("Toggle Timeline header column: Blend Modes vs. Lock/Shy Switches (F4)");
+  }
+  ImGui::SameLine();
+  if (ImGui::SmallButton("+ Marker")) {
+    iota::model::TimelineMarker mk;
+    mk.timeSec = std::max(0.0, globalPosSec);
+    mk.label = "Marker " + std::to_string(project.metadata.markers.size() + 1);
+    project.metadata.markers.push_back(std::move(mk));
+    std::sort(project.metadata.markers.begin(), project.metadata.markers.end(),
+              [](const auto& a, const auto& b) { return a.timeSec < b.timeSec; });
+    actions.undoSnapshotNeeded = true;
+    actions.editLabel = "Add Timeline Marker";
+  }
+  if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) {
+    ImGui::SetTooltip("Drop a timeline marker at the playhead (M or Numpad *)");
+  }
+  {
+    const bool hasWorkArea = (project.metadata.workAreaStartSec >= 0.0 || project.metadata.workAreaEndSec >= 0.0);
+    if (hasWorkArea) {
+      ImGui::SameLine();
+      if (ImGui::Checkbox("Loop WA", &project.metadata.workAreaLoop)) {
+        actions.undoSnapshotNeeded = true;
+        actions.editLabel = "Toggle Work Area Loop";
+      }
+      ImGui::SameLine();
+      if (ImGui::SmallButton("Clear WA")) {
+        project.metadata.workAreaStartSec = -1.0;
+        project.metadata.workAreaEndSec = -1.0;
+        actions.undoSnapshotNeeded = true;
+        actions.editLabel = "Reset Work Area";
+      }
+    }
+  }
+
   float compStartFloat = std::max(0.0f, activeComp.props.getFloat("startOffsetSec", 0.0f));
   float compDurFloat = std::max(0.0f, activeComp.props.getFloat("durationSec", 0.0f));
   if (state.activeCompIdx > 0) {
-    ImGui::TextDisabled("Sub-Comp Local Time:");
+    ImGui::SameLine();
+    ImGui::TextDisabled("| Local:");
     ImGui::SameLine();
     ImGui::SetNextItemWidth(100.0f);
     if (ImGui::DragFloat("Start (s)", &compStartFloat, 0.05f, 0.0f, 3600.0f, "%.2f")) {
@@ -839,12 +1188,30 @@ void renderTimelinePanel(iota::model::Project& project,
   const auto compRevIt = state.layerReveal.find(makeTimelineOwnerKey(state.activeCompIdx, -1));
   const bool compRowExpanded = hasCompRow && compRevIt != state.layerReveal.end() && compRevIt->second.expanded;
 
+  // Build AE display order: top row = frontmost (highest index in elements), respecting search & Shy filter.
+  std::vector<int> displayOrder;
+  displayOrder.reserve(static_cast<size_t>(nElems));
+  for (int ei = nElems - 1; ei >= 0; --ei) {
+    const auto& el = activeComp.elements[static_cast<size_t>(ei)];
+    if (state.hideShyLayers && el.props.getBool("shy", false)) {
+      continue;
+    }
+    if (state.layerSearchFilter[0] != '\0') {
+      const std::string_view typeStr = iota::model::elementTypeToString(el.type);
+      if (!containsCI(el.displayName, state.layerSearchFilter) &&
+          !containsCI(typeStr, state.layerSearchFilter)) {
+        continue;
+      }
+    }
+    displayOrder.push_back(ei);
+  }
+
   float totalRowsH = 0.0f;
   if (hasCompRow) {
     totalRowsH += kRowH;
     if (compRowExpanded) totalRowsH += static_cast<float>(compPropTracks.size()) * kSubRowH;
   }
-  for (int ei = 0; ei < nElems; ++ei) {
+  for (int ei : displayOrder) {
     totalRowsH += kRowH;
     const auto& sr = elemSubRows[static_cast<size_t>(ei)];
     const auto revIt = state.layerReveal.find(makeTimelineOwnerKey(state.activeCompIdx, ei));
@@ -896,13 +1263,17 @@ void renderTimelinePanel(iota::model::Project& project,
 
   std::vector<MarqueeKeyHit> marqueeHits;
   std::vector<float> layerRowBoundariesY;
-  layerRowBoundariesY.reserve(static_cast<size_t>(nElems + 1));
+  std::vector<int> layerRowInsertIdx;
+  layerRowBoundariesY.reserve(displayOrder.size() + 1);
+  layerRowInsertIdx.reserve(displayOrder.size() + 1);
+  bool openRulerCtxPopup = false;
+  double rulerCtxClickSec = 0.0;
 
   if (ImGui::BeginChild("##timeline_split_scroll", ImVec2(-FLT_MIN, availH), ImGuiChildFlags_Borders,
                         ImGuiWindowFlags_HorizontalScrollbar)) {
     const ImVec2 winPos = ImGui::GetCursorScreenPos();
     const float totalW = std::max(380.0f, ImGui::GetContentRegionAvail().x);
-    state.headerWidth = std::clamp(state.headerWidth, 220.0f, std::min(520.0f, totalW - 140.0f));
+    state.headerWidth = std::clamp(state.headerWidth, 220.0f, std::min(640.0f, totalW - 140.0f));
     const float headerW = state.headerWidth;
     const float trackW = totalW - headerW;
 
@@ -1014,8 +1385,31 @@ void renderTimelinePanel(iota::model::Project& project,
     }
     dl->PopClipRect();
 
+    const bool showParentCol = (headerW >= 340.0f);
+    const bool showMatteCol = (headerW >= 420.0f);
+    const bool showModeSwCol = (headerW >= 290.0f);
+    const float parentColW = showParentCol ? 82.0f : 0.0f;
+    const float matteColW = showMatteCol ? 84.0f : 0.0f;
+    const float modeSwColW = showModeSwCol ? 78.0f : 0.0f;
+    const float totalRightColsW = parentColW + matteColW + modeSwColW;
+
     dl->AddRectFilled(winPos, ImVec2(trackX0, winPos.y + kRulerH), IM_COL32(28, 33, 42, 255));
-    dl->AddText(ImVec2(winPos.x + 8.0f, winPos.y + 4.0f), IM_COL32(185, 198, 218, 255), "Layer / Property");
+    dl->AddText(ImVec2(winPos.x + 8.0f, winPos.y + 4.0f), IM_COL32(185, 198, 218, 255), "#  Layer / Property");
+    {
+      float hdrColX = trackX0 - totalRightColsW + 4.0f;
+      if (showModeSwCol) {
+        dl->AddText(ImVec2(hdrColX, winPos.y + 4.0f), IM_COL32(145, 165, 192, 220),
+                    state.showModesColumn ? "Mode" : "Switches");
+        hdrColX += modeSwColW;
+      }
+      if (showMatteCol) {
+        dl->AddText(ImVec2(hdrColX, winPos.y + 4.0f), IM_COL32(145, 165, 192, 220), "TrkMat");
+        hdrColX += matteColW;
+      }
+      if (showParentCol) {
+        dl->AddText(ImVec2(hdrColX, winPos.y + 4.0f), IM_COL32(145, 165, 192, 220), "Parent");
+      }
+    }
     if (audio.hasTrack()) {
       dl->AddRectFilled(ImVec2(winPos.x, waveY0), ImVec2(trackX0, waveY1), IM_COL32(20, 26, 35, 255));
       std::string title = audio.currentTitle();
@@ -1026,6 +1420,116 @@ void renderTimelinePanel(iota::model::Project& project,
       dl->AddLine(ImVec2(winPos.x, waveY1), ImVec2(trackX0, waveY1), IM_COL32(48, 56, 70, 255));
     }
 
+    // --- Work Area Bar & Handles on Ruler ---
+    const bool hasWorkArea = (project.metadata.workAreaStartSec >= 0.0 || project.metadata.workAreaEndSec >= 0.0);
+    if (hasWorkArea) {
+      const double waStartGlobal = (project.metadata.workAreaStartSec >= 0.0) ? project.metadata.workAreaStartSec : 0.0;
+      const double waEndGlobal = (project.metadata.workAreaEndSec >= 0.0)
+                                     ? project.metadata.workAreaEndSec
+                                     : std::max(waStartGlobal + 0.1, audioDurSec > 0.0 ? audioDurSec : timelineSpanSec);
+      const float waX0 = secToX(waStartGlobal - compStartSec);
+      const float waX1 = secToX(waEndGlobal - compStartSec);
+      const float waVis0 = std::clamp(waX0, trackX0, trackX1);
+      const float waVis1 = std::clamp(waX1, trackX0, trackX1);
+      dl->PushClipRect(ImVec2(trackX0, winPos.y), ImVec2(trackX1, winPos.y + contentH), true);
+      if (waVis1 > waVis0 + 1.0f) {
+        dl->AddRectFilled(ImVec2(waVis0, winPos.y), ImVec2(waVis1, winPos.y + 6.0f), IM_COL32(65, 175, 235, 195));
+        dl->AddRectFilled(ImVec2(waVis0, winPos.y + kRulerH), ImVec2(waVis1, winPos.y + contentH),
+                          IM_COL32(55, 140, 195, 16));
+      }
+      if (waX0 >= trackX0 - 4.0f && waX0 <= trackX1 + 4.0f) {
+        dl->AddRectFilled(ImVec2(waX0 - 3.0f, winPos.y), ImVec2(waX0 + 3.0f, winPos.y + 11.0f),
+                          IM_COL32(110, 215, 255, 245), 1.5f);
+      }
+      if (waX1 >= trackX0 - 4.0f && waX1 <= trackX1 + 4.0f) {
+        dl->AddRectFilled(ImVec2(waX1 - 3.0f, winPos.y), ImVec2(waX1 + 3.0f, winPos.y + 11.0f),
+                          IM_COL32(110, 215, 255, 245), 1.5f);
+      }
+      dl->PopClipRect();
+
+      if (waX0 >= trackX0 - 6.0f && waX0 <= trackX1 + 6.0f) {
+        ImGui::SetCursorScreenPos(ImVec2(waX0 - 5.0f, winPos.y));
+        ImGui::SetNextItemAllowOverlap();
+        ImGui::InvisibleButton("##wa_left", ImVec2(10.0f, 12.0f));
+        if (ImGui::IsItemHovered() || state.dragKind == TimelinePanelState::DragKind::WorkAreaLeft) {
+          ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeEW);
+          ImGui::SetTooltip("Work Area Start (%.2fs) - drag or press B", waStartGlobal);
+        }
+        if (ImGui::IsItemActivated()) {
+          state.dragKind = TimelinePanelState::DragKind::WorkAreaLeft;
+          state.dragMutated = false;
+        }
+      }
+      if (waX1 >= trackX0 - 6.0f && waX1 <= trackX1 + 6.0f) {
+        ImGui::SetCursorScreenPos(ImVec2(waX1 - 5.0f, winPos.y));
+        ImGui::SetNextItemAllowOverlap();
+        ImGui::InvisibleButton("##wa_right", ImVec2(10.0f, 12.0f));
+        if (ImGui::IsItemHovered() || state.dragKind == TimelinePanelState::DragKind::WorkAreaRight) {
+          ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeEW);
+          ImGui::SetTooltip("Work Area End (%.2fs) - drag or press N", waEndGlobal);
+        }
+        if (ImGui::IsItemActivated()) {
+          state.dragKind = TimelinePanelState::DragKind::WorkAreaRight;
+          state.dragMutated = false;
+        }
+      }
+    }
+
+    // --- Timeline Markers on Ruler ---
+    {
+      dl->PushClipRect(ImVec2(trackX0, winPos.y), ImVec2(trackX1, winPos.y + contentH), true);
+      for (int mi = 0; mi < static_cast<int>(project.metadata.markers.size()); ++mi) {
+        const auto& mk = project.metadata.markers[static_cast<size_t>(mi)];
+        const float mx = secToX(mk.timeSec - compStartSec);
+        if (mx < trackX0 - 8.0f || mx > trackX1 + 8.0f) continue;
+        const ImU32 mCol = markerColorU32(mk.colorIndex);
+        dl->AddLine(ImVec2(mx, winPos.y + kRulerH), ImVec2(mx, winPos.y + contentH),
+                    (mCol & 0x00FFFFFFu) | (0x48u << 24), 1.0f);
+        dl->AddTriangleFilled(ImVec2(mx - 5.0f, winPos.y + 10.0f),
+                              ImVec2(mx + 5.0f, winPos.y + 10.0f),
+                              ImVec2(mx, winPos.y + kRulerH),
+                              mCol);
+        if (!mk.label.empty()) {
+          dl->AddText(ImVec2(mx + 6.0f, winPos.y + 8.0f), mCol, mk.label.c_str());
+        }
+      }
+      dl->PopClipRect();
+
+      for (int mi = 0; mi < static_cast<int>(project.metadata.markers.size()); ++mi) {
+        const auto& mk = project.metadata.markers[static_cast<size_t>(mi)];
+        const float mx = secToX(mk.timeSec - compStartSec);
+        if (mx < trackX0 - 6.0f || mx > trackX1 + 6.0f) continue;
+        ImGui::PushID(40000 + mi);
+        ImGui::SetCursorScreenPos(ImVec2(mx - 6.0f, winPos.y + 8.0f));
+        ImGui::SetNextItemAllowOverlap();
+        ImGui::InvisibleButton("##mk_hit", ImVec2(12.0f, kRulerH - 8.0f));
+        if (ImGui::IsItemHovered()) {
+          ImGui::SetTooltip("%s @ %.3fs\nDrag to move, double-click or right-click to edit",
+                            mk.label.empty() ? "Marker" : mk.label.c_str(), mk.timeSec);
+        }
+        if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
+          state.openMarkerEditPopup = true;
+          state.editMarkerIdx = mi;
+          std::snprintf(state.markerLabelBuf, sizeof(state.markerLabelBuf), "%s", mk.label.c_str());
+          state.markerColorIdx = mk.colorIndex;
+          state.dragKind = TimelinePanelState::DragKind::None;
+        } else if (ImGui::IsItemActivated()) {
+          state.dragKind = TimelinePanelState::DragKind::Marker;
+          state.dragMarkerIdx = mi;
+          state.dragStartMouseX = mousePos.x;
+          state.dragInitMarkerSec = mk.timeSec;
+          state.dragMutated = false;
+        }
+        if (ImGui::IsItemClicked(ImGuiMouseButton_Right)) {
+          state.openMarkerEditPopup = true;
+          state.editMarkerIdx = mi;
+          std::snprintf(state.markerLabelBuf, sizeof(state.markerLabelBuf), "%s", mk.label.c_str());
+          state.markerColorIdx = mk.colorIndex;
+        }
+        ImGui::PopID();
+      }
+    }
+
     // Ruler scrub
     ImGui::SetCursorScreenPos(ImVec2(trackX0, winPos.y));
     ImGui::InvisibleButton("##ruler_scrub", ImVec2(std::max(1.0f, trackW), kRulerH + waveformH));
@@ -1033,13 +1537,17 @@ void renderTimelinePanel(iota::model::Project& project,
       state.dragKind = TimelinePanelState::DragKind::Playhead;
       const double localSec = snapCandidateTime(
           xToSec(mousePos.x), compLocalPosSec, compDurSec, activeComp, -1, state,
-          &project.desktopTracks, false, safeFps);
+          &project.desktopTracks, false, safeFps, &project.metadata.markers, compStartSec);
       const double gTarget = std::clamp(localSec + compStartSec, 0.0,
                                         std::max(0.1, audioDurSec > 0.0 ? audioDurSec : timelineSpanSec));
       actions.requestSeek = true;
       actions.seekTargetSec = gTarget;
       actions.seekCommitResetSim = true;
       state.dragLastSeekSec = gTarget;
+    }
+    if (ImGui::IsItemClicked(ImGuiMouseButton_Right)) {
+      openRulerCtxPopup = true;
+      rulerCtxClickSec = std::max(0.0, xToSec(mousePos.x) + compStartSec);
     }
 
     // Background marquee catch area on track canvas (allows overlapping foreground items)
@@ -1537,17 +2045,24 @@ void renderTimelinePanel(iota::model::Project& project,
       }
     }
 
-    // --- Layer Rows ---
-    for (int ei = 0; ei < nElems; ++ei) {
+    // --- Layer Rows (AE stacking order: top = frontmost) ---
+    int jumpToSubComp = -1;
+    for (int visRow = 0; visRow < static_cast<int>(displayOrder.size()); ++visRow) {
+      const int ei = displayOrder[static_cast<size_t>(visRow)];
       auto& el = activeComp.elements[static_cast<size_t>(ei)];
       const float rowY0 = cursorY;
       layerRowBoundariesY.push_back(rowY0);
+      layerRowInsertIdx.push_back(ei + 1);
       const float rowY1 = rowY0 + kRowH;
       cursorY = rowY1;
 
       const bool selected = hierarchyState.isElementSelected(state.activeCompIdx, ei);
       const bool trimmable = iota::model::elementSupportsTimelineTrim(el.type);
+      const bool isVisual = (el.type != iota::model::ElementType::AudioProvider &&
+                             el.type != iota::model::ElementType::SoundKeys);
       bool vis = el.props.getBool("visible", true);
+      const bool locked = el.props.getBool("locked", false);
+      const bool shy = el.props.getBool("shy", false);
       const auto& trList = elemPropTracks[static_cast<size_t>(ei)];
       const uint64_t ownerKey = makeTimelineOwnerKey(state.activeCompIdx, ei);
       const auto revIt = state.layerReveal.find(ownerKey);
@@ -1556,7 +2071,7 @@ void renderTimelinePanel(iota::model::Project& project,
 
       const ImU32 rowBg = selected
                               ? IM_COL32(42, 62, 90, 140)
-                              : ((ei % 2 == 0) ? IM_COL32(20, 24, 30, 255) : IM_COL32(23, 27, 34, 255));
+                              : ((visRow % 2 == 0) ? IM_COL32(20, 24, 30, 255) : IM_COL32(23, 27, 34, 255));
       dl->AddRectFilled(ImVec2(winPos.x, rowY0), ImVec2(trackX0 - 1.0f, rowY1), rowBg);
       dl->AddRectFilled(ImVec2(trackX0 + 1.0f, rowY0), ImVec2(trackX1, rowY1),
                         selected ? IM_COL32(30, 44, 62, 160) : IM_COL32(18, 21, 27, 255));
@@ -1585,7 +2100,7 @@ void renderTimelinePanel(iota::model::Project& project,
         ImGui::PopStyleVar();
       }
       if (el.type != iota::model::ElementType::AudioProvider) {
-        ImGui::SetCursorScreenPos(ImVec2(winPos.x + 23.0f, rowY0 + 3.0f));
+        ImGui::SetCursorScreenPos(ImVec2(winPos.x + 22.0f, rowY0 + 3.0f));
         ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(2.0f, 1.0f));
         if (ImGui::Checkbox("##vis", &vis)) {
           el.props.setBool("visible", vis, "0_general",
@@ -1595,11 +2110,37 @@ void renderTimelinePanel(iota::model::Project& project,
         }
         ImGui::PopStyleVar();
       }
-      dl->AddCircleFilled(ImVec2(winPos.x + 47.0f, rowY0 + kRowH * 0.5f), 4.0f, dotColorForElement(el.type));
+      if (isVisual) {
+        const bool soloed = iota::model::isElementSoloedInComposition(project, state.activeCompIdx, ei);
+        ImGui::SetCursorScreenPos(ImVec2(winPos.x + 42.0f, rowY0 + 2.0f));
+        ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(3.0f, 1.0f));
+        if (soloed) {
+          ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.86f, 0.62f, 0.14f, 1.0f));
+          ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.08f, 0.08f, 0.08f, 1.0f));
+        } else {
+          ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.14f, 0.17f, 0.22f, 0.7f));
+          ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.55f, 0.62f, 0.72f, 1.0f));
+        }
+        if (ImGui::SmallButton("S##solo")) {
+          if (iota::model::soloElementsInComposition(project, state.activeCompIdx, {ei})) {
+            actions.undoSnapshotNeeded = true;
+            actions.editLabel = soloed ? "Unsolo Layer" : "Solo Layer";
+          }
+        }
+        ImGui::PopStyleColor(2);
+        ImGui::PopStyleVar();
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) {
+          ImGui::SetTooltip("%s", soloed ? "Unsolo layer" : "Solo layer");
+        }
+      }
+      dl->AddCircleFilled(ImVec2(winPos.x + 63.0f, rowY0 + kRowH * 0.5f), 3.8f, dotColorForElement(el.type));
+
+      const float rightColW = totalRightColsW;
+      const float nameX = winPos.x + 71.0f;
 
       if (state.renamingLayer && state.renameElemIdx == ei) {
-        ImGui::SetCursorScreenPos(ImVec2(winPos.x + 56.0f, rowY0 + 1.0f));
-        ImGui::SetNextItemWidth(std::max(60.0f, headerW - 62.0f));
+        ImGui::SetCursorScreenPos(ImVec2(nameX, rowY0 + 1.0f));
+        ImGui::SetNextItemWidth(std::max(60.0f, headerW - 76.0f - rightColW));
         if (state.renameFocusPending) {
           ImGui::SetKeyboardFocusHere();
           state.renameFocusPending = false;
@@ -1618,9 +2159,14 @@ void renderTimelinePanel(iota::model::Project& project,
           state.renameElemIdx = -1;
         }
       } else {
-        ImGui::SetCursorScreenPos(ImVec2(winPos.x + 56.0f, rowY0 + 2.0f));
-        const float lblSelW = std::max(40.0f, headerW - (trList.empty() ? 62.0f : 84.0f));
-        ImGui::Selectable(el.displayName.c_str(), selected, ImGuiSelectableFlags_AllowOverlap, ImVec2(lblSelW, kRowH - 4.0f));
+        ImGui::SetCursorScreenPos(ImVec2(nameX, rowY0 + 2.0f));
+        const float lblSelW = std::max(40.0f, headerW - (trList.empty() ? 78.0f : 94.0f) - rightColW);
+        const int aeLayerNum = nElems - ei;  // 1-based top-down AE layer number
+        char rowLbl[320];
+        std::snprintf(rowLbl, sizeof(rowLbl), "%d  %s%s%s", aeLayerNum, el.displayName.c_str(),
+                      el.effects.empty() ? "" : " [fx]",
+                      locked ? " [L]" : "");
+        ImGui::Selectable(rowLbl, selected, ImGuiSelectableFlags_AllowOverlap, ImVec2(lblSelW, kRowH - 4.0f));
         if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
           state.renamingLayer = true;
           state.renameElemIdx = ei;
@@ -1641,7 +2187,8 @@ void renderTimelinePanel(iota::model::Project& project,
           }
           state.dragKind = TimelinePanelState::DragKind::LayerReorder;
           state.dragReorderElemIdx = ei;
-          state.dragReorderDropIdx = ei;
+          state.dragReorderDropIdx = visRow;
+          state.dragReorderInsertIdx = ei + 1;
           state.layerClickPendingSelect = false;
         }
         if (ImGui::IsItemClicked(ImGuiMouseButton_Right)) {
@@ -1652,12 +2199,179 @@ void renderTimelinePanel(iota::model::Project& project,
           ctxLayerElem = ei;
         }
         if (!trList.empty()) {
-          // Small animated-keyframes dot indicator in header right corner
-          dl->AddQuadFilled(ImVec2(trackX0 - 12.0f, rowY0 + kRowH * 0.5f - 3.5f),
-                            ImVec2(trackX0 - 8.5f, rowY0 + kRowH * 0.5f),
-                            ImVec2(trackX0 - 12.0f, rowY0 + kRowH * 0.5f + 3.5f),
-                            ImVec2(trackX0 - 15.5f, rowY0 + kRowH * 0.5f),
+          const float kfDotX = trackX0 - rightColW - 10.0f;
+          dl->AddQuadFilled(ImVec2(kfDotX, rowY0 + kRowH * 0.5f - 3.5f),
+                            ImVec2(kfDotX + 3.5f, rowY0 + kRowH * 0.5f),
+                            ImVec2(kfDotX, rowY0 + kRowH * 0.5f + 3.5f),
+                            ImVec2(kfDotX - 3.5f, rowY0 + kRowH * 0.5f),
                             IM_COL32(250, 208, 68, 220));
+        }
+      }
+
+      // --- Right-aligned AE Columns: Mode/Switches, Track Matte, Parent ---
+      if (totalRightColsW > 0.0f && (isVisual || el.type == iota::model::ElementType::Null)) {
+        float colX = trackX0 - totalRightColsW + 3.0f;
+        const int myRid = el.runtimeId();
+
+        // 1. Mode / Switches
+        if (showModeSwCol) {
+          if (state.showModesColumn && isVisual && el.type != iota::model::ElementType::Null) {
+            if (const auto* bmEntry = el.props.find("blendMode")) {
+              static constexpr const char* kBlendModes[] = {
+                  "Alpha", "Screen", "Add", "Opaque", "PreMulAlpha", "AddAlpha", "Inverse",
+                  "Multiply", "Overlay", "SoftLight", "HardLight", "ColorDodge",
+                  "Difference", "Exclusion", "Subtract", "Lighten", "Darken"};
+              const std::string curBm = el.props.getString("blendMode", "Alpha");
+              const std::string bmTypeTag = bmEntry->typeTag;
+              const std::string bmGroupTag = bmEntry->groupTag;
+              ImGui::SetCursorScreenPos(ImVec2(colX, rowY0 + 2.0f));
+              ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(3.0f, 1.0f));
+              ImGui::SetNextItemWidth(modeSwColW - 6.0f);
+              if (ImGui::BeginCombo("##bm_col", curBm.c_str(), ImGuiComboFlags_NoArrowButton)) {
+                for (const char* bmName : kBlendModes) {
+                  const bool isCur = eqCI(curBm, bmName);
+                  if (ImGui::Selectable(bmName, isCur)) {
+                    el.props.setString("blendMode", bmName, bmTypeTag, bmGroupTag);
+                    actions.undoSnapshotNeeded = true;
+                    actions.editLabel = "Change Blend Mode";
+                  }
+                }
+                ImGui::EndCombo();
+              }
+              ImGui::PopStyleVar();
+            }
+          } else if (!state.showModesColumn) {
+            ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(4.0f, 1.0f));
+            ImGui::SetCursorScreenPos(ImVec2(colX + 4.0f, rowY0 + 2.0f));
+            if (locked) ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.75f, 0.30f, 0.30f, 1.0f));
+            if (ImGui::SmallButton("L##lock")) {
+              el.props.setBool("locked", !locked, "9_timeline");
+              actions.undoSnapshotNeeded = true;
+              actions.editLabel = locked ? "Unlock Layer" : "Lock Layer";
+            }
+            if (locked) ImGui::PopStyleColor();
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) {
+              ImGui::SetTooltip("%s", locked ? "Unlock layer" : "Lock layer (prevents accidental drags/trims)");
+            }
+
+            ImGui::SetCursorScreenPos(ImVec2(colX + 34.0f, rowY0 + 2.0f));
+            if (shy) ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.20f, 0.52f, 0.76f, 1.0f));
+            if (ImGui::SmallButton("H##shy")) {
+              el.props.setBool("shy", !shy, "9_timeline");
+              actions.undoSnapshotNeeded = true;
+              actions.editLabel = shy ? "Unmark Shy Layer" : "Mark Shy Layer";
+            }
+            if (shy) ImGui::PopStyleColor();
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) {
+              ImGui::SetTooltip("%s", shy ? "Unmark Shy" : "Mark as Shy (hidden when master Shy toggle is active)");
+            }
+            ImGui::PopStyleVar();
+          }
+          colX += modeSwColW;
+        }
+
+        // 2. Track Matte (TrkMat)
+        if (showMatteCol && isVisual && el.type != iota::model::ElementType::Null) {
+          const int curTmId = el.props.getInt("trackMatteLayerId", -1);
+          const std::string curTmMode = el.props.getString("trackMatteMode", "None");
+          std::string tmPreview = "None";
+          if (curTmId >= 0 && !eqCI(curTmMode, "None")) {
+            std::string mName = "#" + std::to_string(curTmId);
+            for (int mi = 0; mi < nElems; ++mi) {
+              if (activeComp.elements[static_cast<size_t>(mi)].runtimeId() == curTmId) {
+                mName = std::to_string(nElems - mi) + "." + activeComp.elements[static_cast<size_t>(mi)].displayName;
+                break;
+              }
+            }
+            tmPreview = (eqCI(curTmMode, "Alpha") ? "A:" :
+                         eqCI(curTmMode, "AlphaInverted") ? "!A:" :
+                         eqCI(curTmMode, "Luma") ? "L:" : "!L:") + mName;
+          }
+          ImGui::SetCursorScreenPos(ImVec2(colX, rowY0 + 2.0f));
+          ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(3.0f, 1.0f));
+          ImGui::SetNextItemWidth(matteColW - 6.0f);
+          if (ImGui::BeginCombo("##tm_col", tmPreview.c_str(), ImGuiComboFlags_NoArrowButton)) {
+            if (ImGui::Selectable("None", curTmId < 0 || eqCI(curTmMode, "None"))) {
+              el.props.setInt("trackMatteLayerId", -1, -1, 1000000, "0_general", "ih");
+              el.props.setString("trackMatteMode", "None", "sel None Alpha AlphaInverted Luma LumaInverted", "0_general");
+              actions.undoSnapshotNeeded = true;
+              actions.editLabel = "Clear Track Matte";
+            }
+            ImGui::Separator();
+            static constexpr const char* kTmModes[] = {"Alpha", "AlphaInverted", "Luma", "LumaInverted"};
+            for (int mi = nElems - 1; mi >= 0; --mi) {
+              if (mi == ei) continue;
+              const auto& cand = activeComp.elements[static_cast<size_t>(mi)];
+              if (cand.type == iota::model::ElementType::AudioProvider ||
+                  cand.type == iota::model::ElementType::SoundKeys ||
+                  cand.type == iota::model::ElementType::Null) {
+                continue;
+              }
+              const int candRid = cand.runtimeId();
+              if (candRid < 0) continue;
+              const std::string candLbl = std::to_string(nElems - mi) + ". " + cand.displayName;
+              if (ImGui::BeginMenu(candLbl.c_str())) {
+                for (const char* mMode : kTmModes) {
+                  const bool isCur = (curTmId == candRid && eqCI(curTmMode, mMode));
+                  if (ImGui::MenuItem(mMode, nullptr, isCur)) {
+                    el.props.setInt("trackMatteLayerId", candRid, -1, 1000000, "0_general", "ih");
+                    el.props.setString("trackMatteMode", mMode, "sel None Alpha AlphaInverted Luma LumaInverted", "0_general");
+                    actions.undoSnapshotNeeded = true;
+                    actions.editLabel = "Set Track Matte";
+                  }
+                }
+                ImGui::EndMenu();
+              }
+            }
+            ImGui::EndCombo();
+          }
+          ImGui::PopStyleVar();
+          colX += matteColW;
+        } else if (showMatteCol) {
+          colX += matteColW;
+        }
+
+        // 3. Parent & Link
+        if (showParentCol) {
+          const int curPid = el.props.getInt("parentId", -1);
+          std::string pPreview = "None";
+          if (curPid >= 0) {
+            for (int pi = 0; pi < nElems; ++pi) {
+              if (activeComp.elements[static_cast<size_t>(pi)].runtimeId() == curPid) {
+                pPreview = std::to_string(nElems - pi) + ". " + activeComp.elements[static_cast<size_t>(pi)].displayName;
+                break;
+              }
+            }
+          }
+          ImGui::SetCursorScreenPos(ImVec2(colX, rowY0 + 2.0f));
+          ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(3.0f, 1.0f));
+          ImGui::SetNextItemWidth(parentColW - 6.0f);
+          if (ImGui::BeginCombo("##par_col", pPreview.c_str(), ImGuiComboFlags_NoArrowButton)) {
+            if (ImGui::Selectable("None", curPid < 0)) {
+              el.props.setInt("parentId", -1, -1, 1000000, "0_general", "ih");
+              actions.undoSnapshotNeeded = true;
+              actions.editLabel = "Unparent Layer";
+            }
+            ImGui::Separator();
+            for (int pi = nElems - 1; pi >= 0; --pi) {
+              if (pi == ei) continue;
+              const auto& cand = activeComp.elements[static_cast<size_t>(pi)];
+              if (cand.type == iota::model::ElementType::AudioProvider ||
+                  cand.type == iota::model::ElementType::SoundKeys) {
+                continue;
+              }
+              const int candRid = cand.runtimeId();
+              if (candRid < 0 || candRid == myRid) continue;
+              const std::string candLbl = std::to_string(nElems - pi) + ". " + cand.displayName;
+              if (ImGui::Selectable(candLbl.c_str(), curPid == candRid)) {
+                el.props.setInt("parentId", candRid, -1, 1000000, "0_general", "ih");
+                actions.undoSnapshotNeeded = true;
+                actions.editLabel = "Set Parent Layer";
+              }
+            }
+            ImGui::EndCombo();
+          }
+          ImGui::PopStyleVar();
         }
       }
 
@@ -1829,7 +2543,7 @@ void renderTimelinePanel(iota::model::Project& project,
                   (state.dragKind == TimelinePanelState::DragKind::TrimLeft && state.dragElemIdx == ei)) {
                 ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeEW);
               }
-              if (ImGui::IsItemActivated()) {
+              if (!locked && ImGui::IsItemActivated()) {
                 state.dragKind = TimelinePanelState::DragKind::TrimLeft;
                 state.dragCompIdx = state.activeCompIdx;
                 state.dragElemIdx = ei;
@@ -1851,12 +2565,12 @@ void renderTimelinePanel(iota::model::Project& project,
                   (state.dragKind == TimelinePanelState::DragKind::TrimRight && state.dragElemIdx == ei)) {
                 ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeEW);
               }
-              if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
+              if (!locked && ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
                 el.props.setFloat("outPointSec", -1.0f, -1.0f, 3600.0f, "9_timeline");
                 actions.undoSnapshotNeeded = true;
                 actions.editLabel = "Reset Out-Point (Full Track)";
                 state.dragKind = TimelinePanelState::DragKind::None;
-              } else if (ImGui::IsItemActivated()) {
+              } else if (!locked && ImGui::IsItemActivated()) {
                 state.dragKind = TimelinePanelState::DragKind::TrimRight;
                 state.dragCompIdx = state.activeCompIdx;
                 state.dragElemIdx = ei;
@@ -1875,7 +2589,12 @@ void renderTimelinePanel(iota::model::Project& project,
               ImGui::SetCursorScreenPos(ImVec2(bxStart, barY0));
               ImGui::SetNextItemAllowOverlap();
               ImGui::InvisibleButton("##clip_body", ImVec2(bxEnd - bxStart, barY1 - barY0));
-              if (ImGui::IsItemActivated()) {
+              if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
+                if (auto refC = findReferencedSubComp(project, el)) {
+                  jumpToSubComp = *refC;
+                  state.dragKind = TimelinePanelState::DragKind::None;
+                }
+              } else if (!locked && ImGui::IsItemActivated()) {
                 state.dragKind = TimelinePanelState::DragKind::ClipBody;
                 state.dragCompIdx = state.activeCompIdx;
                 state.dragElemIdx = ei;
@@ -1952,6 +2671,17 @@ void renderTimelinePanel(iota::model::Project& project,
       }
     }
     layerRowBoundariesY.push_back(cursorY);
+    layerRowInsertIdx.push_back(displayOrder.empty() ? 0 : displayOrder.back());
+
+    if (jumpToSubComp >= 0 && jumpToSubComp < curNumComps && jumpToSubComp != state.activeCompIdx) {
+      if (state.activeCompIdx >= 0 && state.activeCompIdx < curNumComps) {
+        state.compNavHistory.push_back(project.compositions[static_cast<size_t>(state.activeCompIdx)].id);
+      }
+      state.activeCompIdx = jumpToSubComp;
+      hierarchyState.selectComposition(jumpToSubComp);
+      state.lastSyncedSelectedCompIdx = jumpToSubComp;
+      actions.selectionChanged = true;
+    }
 
     // Finalize deferred layer click selection (only if didn't transition into LayerReorder)
     if (state.layerClickPendingSelect && ImGui::IsMouseReleased(ImGuiMouseButton_Left) &&
@@ -2010,6 +2740,22 @@ void renderTimelinePanel(iota::model::Project& project,
           std::snprintf(state.renameBuf, sizeof(state.renameBuf), "%s", cel.displayName.c_str());
         }
         if (ImGui::MenuItem("Delete\tDel")) actions.requestDelete = true;
+
+        if (isVisual && cel.type != iota::model::ElementType::Null) {
+          ImGui::Separator();
+          if (ImGui::BeginMenu("Add Effect")) {
+            for (iota::model::ElementType fxType : iota::model::addableEffectTypes()) {
+              const std::string fxName(iota::model::elementTypeToString(fxType));
+              if (ImGui::MenuItem(fxName.c_str())) {
+                cel.effects.push_back(makeInlineEffect(fxType));
+                actions.undoSnapshotNeeded = true;
+                actions.editLabel = "Add Layer Effect: " + fxName;
+                actions.statusMessage = "Added " + fxName + " to " + cel.displayName;
+              }
+            }
+            ImGui::EndMenu();
+          }
+        }
 
         ImGui::Separator();
         if (isTrimmable) {
@@ -2117,8 +2863,8 @@ void renderTimelinePanel(iota::model::Project& project,
 
         ImGui::Separator();
         if (ImGui::BeginMenu("Order")) {
-          if (ImGui::MenuItem("Move Up\tCtrl+Up", nullptr, false, ce > 0 || hierarchyState.selectedElements.size() > 1)) {
-            auto moved = iota::model::nudgeElements(project, hierarchyState.selectedElements, -1);
+          if (ImGui::MenuItem("Move Up (Bring Forward)\tCtrl+Up", nullptr, false, ce + 1 < nElems || hierarchyState.selectedElements.size() > 1)) {
+            auto moved = iota::model::nudgeElements(project, hierarchyState.selectedElements, +1);
             if (!moved.empty()) {
               hierarchyState.setSelection(moved, state.activeCompIdx);
               actions.selectionChanged = true;
@@ -2126,8 +2872,8 @@ void renderTimelinePanel(iota::model::Project& project,
               actions.editLabel = "Move Layer Up";
             }
           }
-          if (ImGui::MenuItem("Move Down\tCtrl+Down", nullptr, false, ce + 1 < nElems || hierarchyState.selectedElements.size() > 1)) {
-            auto moved = iota::model::nudgeElements(project, hierarchyState.selectedElements, +1);
+          if (ImGui::MenuItem("Move Down (Send Backward)\tCtrl+Down", nullptr, false, ce > 0 || hierarchyState.selectedElements.size() > 1)) {
+            auto moved = iota::model::nudgeElements(project, hierarchyState.selectedElements, -1);
             if (!moved.empty()) {
               hierarchyState.setSelection(moved, state.activeCompIdx);
               actions.selectionChanged = true;
@@ -2135,8 +2881,8 @@ void renderTimelinePanel(iota::model::Project& project,
               actions.editLabel = "Move Layer Down";
             }
           }
-          if (ImGui::MenuItem("Move to Top\tCtrl+Shift+Up")) {
-            auto moved = iota::model::moveElementsToBoundary(project, hierarchyState.selectedElements, true);
+          if (ImGui::MenuItem("Move to Top (Bring to Front)\tCtrl+Shift+Up")) {
+            auto moved = iota::model::moveElementsToBoundary(project, hierarchyState.selectedElements, false);
             if (!moved.empty()) {
               hierarchyState.setSelection(moved, state.activeCompIdx);
               actions.selectionChanged = true;
@@ -2144,8 +2890,8 @@ void renderTimelinePanel(iota::model::Project& project,
               actions.editLabel = "Move Layer to Top";
             }
           }
-          if (ImGui::MenuItem("Move to Bottom\tCtrl+Shift+Down")) {
-            auto moved = iota::model::moveElementsToBoundary(project, hierarchyState.selectedElements, false);
+          if (ImGui::MenuItem("Move to Bottom (Send to Back)\tCtrl+Shift+Down")) {
+            auto moved = iota::model::moveElementsToBoundary(project, hierarchyState.selectedElements, true);
             if (!moved.empty()) {
               hierarchyState.setSelection(moved, state.activeCompIdx);
               actions.selectionChanged = true;
@@ -2210,7 +2956,7 @@ void renderTimelinePanel(iota::model::Project& project,
           }
         }
 
-        if (auto refComp = findReferencedSubComp(cel, numComps)) {
+        if (auto refComp = findReferencedSubComp(project, cel)) {
           ImGui::Separator();
           char syncLabel[96];
           std::snprintf(syncLabel, sizeof(syncLabel), "Sync Comp %d Start to In-Point (%.2fs)", *refComp, curIn);
@@ -2535,7 +3281,7 @@ void renderTimelinePanel(iota::model::Project& project,
         if (ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
           state.headerWidth = std::clamp(
               state.dragInitHeaderWidth + (mousePos.x - state.dragStartMouseX),
-              220.0f, std::min(520.0f, totalW - 140.0f));
+              220.0f, std::min(640.0f, totalW - 140.0f));
         } else {
           state.dragKind = TimelinePanelState::DragKind::None;
         }
@@ -2598,14 +3344,22 @@ void renderTimelinePanel(iota::model::Project& project,
               dropIdx = bi;
             }
           }
-          state.dragReorderDropIdx = std::clamp(dropIdx, 0, nElems);
-          const float lineY = layerRowBoundariesY[static_cast<size_t>(state.dragReorderDropIdx)];
-          dl->AddLine(ImVec2(winPos.x, lineY), ImVec2(trackX1, lineY), IM_COL32(85, 210, 255, 255), 2.2f);
+          const int maxBi = std::max(0, static_cast<int>(layerRowBoundariesY.size()) - 1);
+          state.dragReorderDropIdx = std::clamp(dropIdx, 0, maxBi);
+          state.dragReorderInsertIdx =
+              (state.dragReorderDropIdx < static_cast<int>(layerRowInsertIdx.size()))
+                  ? layerRowInsertIdx[static_cast<size_t>(state.dragReorderDropIdx)]
+                  : 0;
+          if (!layerRowBoundariesY.empty()) {
+            const float lineY = layerRowBoundariesY[static_cast<size_t>(state.dragReorderDropIdx)];
+            dl->AddLine(ImVec2(winPos.x, lineY), ImVec2(trackX1, lineY), IM_COL32(85, 210, 255, 255), 2.2f);
+          }
         } else {
           const auto refs = hierarchyState.selectedElements.empty()
                                 ? std::vector<iota::model::ElementRef>{{state.activeCompIdx, state.dragReorderElemIdx}}
                                 : hierarchyState.selectedElements;
-          auto moved = iota::model::moveElements(project, refs, state.activeCompIdx, state.dragReorderDropIdx);
+          const int insertIdx = std::clamp(state.dragReorderInsertIdx, 0, nElems);
+          auto moved = iota::model::moveElements(project, refs, state.activeCompIdx, insertIdx);
           if (!moved.empty()) {
             hierarchyState.setSelection(moved, state.activeCompIdx);
             actions.selectionChanged = true;
@@ -2613,6 +3367,56 @@ void renderTimelinePanel(iota::model::Project& project,
             actions.editLabel = "Reorder Timeline Layer";
           }
           state.dragKind = TimelinePanelState::DragKind::None;
+        }
+      } else if (state.dragKind == TimelinePanelState::DragKind::WorkAreaLeft ||
+                 state.dragKind == TimelinePanelState::DragKind::WorkAreaRight) {
+        if (ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
+          const double localSec = snapCandidateTime(
+              xToSec(mousePos.x), compLocalPosSec, compDurSec, activeComp, -1, state,
+              &project.desktopTracks, false, safeFps, &project.metadata.markers, compStartSec);
+          const double gSec = std::max(0.0, localSec + compStartSec);
+          const double maxSpan = std::max(0.2, audioDurSec > 0.0 ? audioDurSec : timelineSpanSec);
+          if (state.dragKind == TimelinePanelState::DragKind::WorkAreaLeft) {
+            const double curEnd = (project.metadata.workAreaEndSec >= 0.0) ? project.metadata.workAreaEndSec : maxSpan;
+            project.metadata.workAreaStartSec = std::clamp(gSec, 0.0, std::max(0.0, curEnd - 0.1));
+          } else {
+            const double curStart = (project.metadata.workAreaStartSec >= 0.0) ? project.metadata.workAreaStartSec : 0.0;
+            project.metadata.workAreaEndSec = std::clamp(gSec, curStart + 0.1, maxSpan);
+          }
+          state.dragMutated = true;
+        } else {
+          if (state.dragMutated) {
+            actions.undoSnapshotNeeded = true;
+            actions.editLabel = "Adjust Work Area";
+          }
+          state.dragKind = TimelinePanelState::DragKind::None;
+        }
+      } else if (state.dragKind == TimelinePanelState::DragKind::Marker) {
+        if (ImGui::IsMouseDown(ImGuiMouseButton_Left) &&
+            state.dragMarkerIdx >= 0 &&
+            state.dragMarkerIdx < static_cast<int>(project.metadata.markers.size())) {
+          const double localSec = snapCandidateTime(
+              xToSec(mousePos.x), compLocalPosSec, compDurSec, activeComp, -1, state,
+              &project.desktopTracks, false, safeFps);
+          const double gSec = std::max(0.0, localSec + compStartSec);
+          if (std::abs(gSec - project.metadata.markers[static_cast<size_t>(state.dragMarkerIdx)].timeSec) > 1e-4) {
+            project.metadata.markers[static_cast<size_t>(state.dragMarkerIdx)].timeSec = gSec;
+            state.dragMutated = true;
+          }
+        } else {
+          if (state.dragMutated) {
+            std::sort(project.metadata.markers.begin(), project.metadata.markers.end(),
+                      [](const auto& a, const auto& b) { return a.timeSec < b.timeSec; });
+            actions.undoSnapshotNeeded = true;
+            actions.editLabel = "Move Timeline Marker";
+          } else if (state.dragMarkerIdx >= 0 &&
+                     state.dragMarkerIdx < static_cast<int>(project.metadata.markers.size())) {
+            actions.requestSeek = true;
+            actions.seekTargetSec = project.metadata.markers[static_cast<size_t>(state.dragMarkerIdx)].timeSec;
+            actions.seekCommitResetSim = true;
+          }
+          state.dragKind = TimelinePanelState::DragKind::None;
+          state.dragMarkerIdx = -1;
         }
       } else if (state.dragKind == TimelinePanelState::DragKind::Keyframe ||
                  state.dragKind == TimelinePanelState::DragKind::KeyframeStretch) {
@@ -2761,8 +3565,99 @@ void renderTimelinePanel(iota::model::Project& project,
     }
     dl->PopClipRect();
 
+    if (openRulerCtxPopup) {
+      ImGui::OpenPopup("##tl_ruler_ctx");
+    }
+    if (ImGui::BeginPopup("##tl_ruler_ctx")) {
+      if (ImGui::MenuItem("Add Marker Here\tM")) {
+        iota::model::TimelineMarker mk;
+        mk.timeSec = std::max(0.0, rulerCtxClickSec);
+        mk.label = "Marker " + std::to_string(project.metadata.markers.size() + 1);
+        project.metadata.markers.push_back(std::move(mk));
+        std::sort(project.metadata.markers.begin(), project.metadata.markers.end(),
+                  [](const auto& a, const auto& b) { return a.timeSec < b.timeSec; });
+        actions.undoSnapshotNeeded = true;
+        actions.editLabel = "Add Timeline Marker";
+      }
+      ImGui::Separator();
+      if (ImGui::MenuItem("Set Work Area Start Here\tB")) {
+        const double maxSpan = std::max(0.2, audioDurSec > 0.0 ? audioDurSec : timelineSpanSec);
+        const double curEnd = (project.metadata.workAreaEndSec >= 0.0) ? project.metadata.workAreaEndSec : maxSpan;
+        project.metadata.workAreaStartSec = std::clamp(rulerCtxClickSec, 0.0, std::max(0.0, curEnd - 0.1));
+        if (project.metadata.workAreaEndSec < 0.0) project.metadata.workAreaEndSec = maxSpan;
+        actions.undoSnapshotNeeded = true;
+        actions.editLabel = "Set Work Area Start";
+      }
+      if (ImGui::MenuItem("Set Work Area End Here\tN")) {
+        const double curStart = (project.metadata.workAreaStartSec >= 0.0) ? project.metadata.workAreaStartSec : 0.0;
+        if (project.metadata.workAreaStartSec < 0.0) project.metadata.workAreaStartSec = 0.0;
+        project.metadata.workAreaEndSec = std::max(curStart + 0.1, rulerCtxClickSec);
+        actions.undoSnapshotNeeded = true;
+        actions.editLabel = "Set Work Area End";
+      }
+      if (ImGui::MenuItem("Reset Work Area")) {
+        project.metadata.workAreaStartSec = -1.0;
+        project.metadata.workAreaEndSec = -1.0;
+        actions.undoSnapshotNeeded = true;
+        actions.editLabel = "Reset Work Area";
+      }
+      ImGui::EndPopup();
+    }
+
+    if (state.openMarkerEditPopup) {
+      ImGui::OpenPopup("##tl_marker_edit");
+      state.openMarkerEditPopup = false;
+    }
+    if (ImGui::BeginPopup("##tl_marker_edit")) {
+      if (state.editMarkerIdx >= 0 && state.editMarkerIdx < static_cast<int>(project.metadata.markers.size())) {
+        auto& mk = project.metadata.markers[static_cast<size_t>(state.editMarkerIdx)];
+        ImGui::Text("Edit Marker @ %.3fs", mk.timeSec);
+        ImGui::SetNextItemWidth(190.0f);
+        const bool enter = ImGui::InputText("##mk_lbl", state.markerLabelBuf, sizeof(state.markerLabelBuf),
+                                            ImGuiInputTextFlags_EnterReturnsTrue);
+        static constexpr const char* kMkColors[] = {"Cyan", "Amber", "Green", "Rose", "Violet"};
+        ImGui::SetNextItemWidth(120.0f);
+        ImGui::Combo("Color", &state.markerColorIdx, kMkColors, 5);
+        if (ImGui::Button("Apply") || enter) {
+          mk.label = state.markerLabelBuf;
+          mk.colorIndex = std::clamp(state.markerColorIdx, 0, 4);
+          actions.undoSnapshotNeeded = true;
+          actions.editLabel = "Edit Timeline Marker";
+          ImGui::CloseCurrentPopup();
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Delete")) {
+          project.metadata.markers.erase(project.metadata.markers.begin() + state.editMarkerIdx);
+          state.editMarkerIdx = -1;
+          actions.undoSnapshotNeeded = true;
+          actions.editLabel = "Delete Timeline Marker";
+          ImGui::CloseCurrentPopup();
+        }
+      } else {
+        ImGui::CloseCurrentPopup();
+      }
+      ImGui::EndPopup();
+    }
+
     ImGui::SetCursorScreenPos(ImVec2(winPos.x, winPos.y));
     ImGui::Dummy(ImVec2(totalW, contentH));
+    if (ImGui::BeginDragDropTarget()) {
+      if (const ImGuiPayload* pl = ImGui::AcceptDragDropPayload(kAssetDragDropPayload)) {
+        if (pl->Data != nullptr && pl->DataSize > 1) {
+          const std::string uri(static_cast<const char*>(pl->Data));
+          const int inserted = instantiateAssetIntoComp(project, state.activeCompIdx, uri);
+          if (inserted >= 0) {
+            hierarchyState.selectSingleElement(state.activeCompIdx, inserted);
+            state.lastSyncedSelectedCompIdx = state.activeCompIdx;
+            actions.selectionChanged = true;
+            actions.undoSnapshotNeeded = true;
+            actions.editLabel = "Drop Asset into Timeline";
+            actions.statusMessage = "Added layer from Project";
+          }
+        }
+      }
+      ImGui::EndDragDropTarget();
+    }
   }
   ImGui::EndChild();
 

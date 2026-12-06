@@ -77,7 +77,7 @@ struct TimelinePanelState {
   int lastSyncedSelectedCompIdx = 0;
   bool followHierarchyComp = true;
 
-  float headerWidth = 310.0f;
+  float headerWidth = 430.0f;
   double viewStartSec = 0.0;
   double pixelsPerSec = 40.0;
   TimecodeFormat timecodeFormat = TimecodeFormat::Smpte;
@@ -88,6 +88,9 @@ struct TimelinePanelState {
   float beatOffsetSec = 0.0f;
   bool showSpectrumMeter = false;
   bool graphEditorActive = false;
+  bool showModesColumn = true;   // F4 toggle: true = Blend Modes, false = Switches (Lock/Shy)
+  bool hideShyLayers = false;    // Master Shy switch (hides layers with shy=true)
+  char layerSearchFilter[128]{}; // Filter layers in active composition
   bool windowFocused = false;
   bool windowHovered = false;
 
@@ -113,6 +116,9 @@ struct TimelinePanelState {
     LayerReorder,
     BezierHandle1,
     BezierHandle2,
+    WorkAreaLeft,
+    WorkAreaRight,
+    Marker,
   };
 
   DragKind dragKind = DragKind::None;
@@ -145,8 +151,27 @@ struct TimelinePanelState {
   // Layer drag-to-reorder
   int dragReorderElemIdx = -1;
   int dragReorderDropIdx = -1;
+  int dragReorderInsertIdx = -1;
   bool layerClickPendingSelect = false;
   int layerClickElemIdx = -1;
+
+  // Work area & marker editing
+  int dragMarkerIdx = -1;
+  double dragInitMarkerSec = 0.0;
+  bool openMarkerEditPopup = false;
+  int editMarkerIdx = -1;
+  char markerLabelBuf[128]{};
+  int markerColorIdx = 0;
+
+  // Comp tab rename, navigation history & safe delete confirm
+  bool openRenameCompPopup = false;
+  int renameCompIdx = -1;
+  char renameCompBuf[256]{};
+  std::vector<std::string> compNavHistory;  // Parent comp IDs pushed when stepping into nested comps
+  bool openDeleteCompConfirm = false;
+  std::string deleteCompId;
+  std::string deleteCompName;
+  int deleteCompRefCount = 0;
 
   // Inline layer rename in timeline header
   bool renamingLayer = false;

@@ -21,6 +21,7 @@
 #include <cstdlib>
 #include <map>
 #include <optional>
+#include <unordered_set>
 #include <utility>
 
 #include "iota/core/utf8_path.hpp"
@@ -446,9 +447,31 @@ std::optional<ElementRef> deleteElements(Project& project, const std::vector<Ele
                      }),
       tracks.end());
 
+  std::unordered_set<int> deletedIds;
+  for (const auto& r : valid) {
+    const int rid = project.compositions[static_cast<size_t>(r.compIdx)]
+                        .elements[static_cast<size_t>(r.elemIdx)]
+                        .runtimeId();
+    if (rid >= 0) deletedIds.insert(rid);
+  }
+
   for (auto it = valid.rbegin(); it != valid.rend(); ++it) {
     auto& elems = project.compositions[static_cast<size_t>(it->compIdx)].elements;
     elems.erase(elems.begin() + it->elemIdx);
+  }
+
+  if (!deletedIds.empty()) {
+    for (auto& comp : project.compositions) {
+      for (auto& el : comp.elements) {
+        if (const int pid = el.props.getInt("parentId", -1); pid >= 0 && deletedIds.count(pid) > 0) {
+          el.props.setInt("parentId", -1, -1, 1000000, "0_general", "ih");
+        }
+        if (const int mid = el.props.getInt("trackMatteLayerId", -1); mid >= 0 && deletedIds.count(mid) > 0) {
+          el.props.setInt("trackMatteLayerId", -1, -1, 1000000, "0_general", "ih");
+          el.props.setString("trackMatteMode", "None", "sel None Alpha AlphaInverted Luma LumaInverted", "0_general");
+        }
+      }
+    }
   }
 
   const int remaining =
@@ -478,6 +501,7 @@ std::vector<ElementRef> pasteClipboard(Project& project,
   if (clip.kind == HierarchyClipboard::Kind::Composition) {
     Composition copyComp = clip.composition;
     const int newCompIdx = static_cast<int>(project.compositions.size());
+    copyComp.id = allocateFreshCompositionId(project);
     if (copyComp.displayName.empty()) {
       copyComp.displayName = "Composition " + std::to_string(newCompIdx);
     } else if (appendCopySuffix || projectHasCompName(project, copyComp.displayName)) {
@@ -734,10 +758,14 @@ bool soloElementsInComposition(Project& project, int compIdx, const std::vector<
 int addComposition(Project& project, std::string_view name) {
   const int nextIdx = static_cast<int>(project.compositions.size());
   Composition comp = createDefaultComposition(nextIdx);
+  comp.id = allocateFreshCompositionId(project);
   if (!name.empty()) {
     comp.displayName = iota::core::sanitizeUtf8(name);
   }
   project.compositions.push_back(std::move(comp));
+  if (project.metadata.mainCompositionId.empty()) {
+    project.metadata.mainCompositionId = project.compositions.front().id;
+  }
   return nextIdx;
 }
 
@@ -801,11 +829,127 @@ bool moveComposition(Project& project, int fromCompIdx, int toCompIdx) {
   return true;
 }
 
+namespace {
+
+bool clearCompIdInEntry(PropertyEntry& entry, std::string_view targetUri) {
+  bool changed = false;
+  if (auto* s = std::get_if<std::string>(&entry.value); s != nullptr && *s == targetUri) {
+    s->clear();
+    changed = true;
+  }
+  for (auto& ch : entry.children) {
+    if (clearCompIdInEntry(ch.entry, targetUri)) changed = true;
+  }
+  return changed;
+}
+
+void collectCompRefsInElement(const Project& project,
+                              const Element& el,
+                              int compCount,
+                              std::vector<int>& outDeps) {
+  if (el.type == ElementType::BlurEffect) {
+    const int srcIdx = el.props.getInt("sourceCompositionIndex", 1);
+    if (srcIdx > 0 && srcIdx < compCount) {
+      outDeps.push_back(srcIdx);
+    }
+  }
+  for (const auto& item : el.props.items()) {
+    if (const auto* s = std::get_if<std::string>(&item.entry.value)) {
+      const int idx = resolveCompositionRefIndex(project, *s);
+      if (idx >= 0 && idx < compCount) {
+        outDeps.push_back(idx);
+      }
+    }
+  }
+}
+
+}  // namespace
+
+int countCompositionReferences(const Project& project, std::string_view compId) noexcept {
+  const int targetIdx = findCompositionIndexById(project, compId);
+  if (targetIdx < 0) return 0;
+  const int n = static_cast<int>(project.compositions.size());
+  int count = 0;
+  std::vector<int> deps;
+  for (int ci = 0; ci < n; ++ci) {
+    if (ci == targetIdx) continue;
+    for (const auto& el : project.compositions[static_cast<size_t>(ci)].elements) {
+      deps.clear();
+      collectCompRefsInElement(project, el, n, deps);
+      for (int d : deps) {
+        if (d == targetIdx) ++count;
+      }
+    }
+  }
+  return count;
+}
+
+std::vector<int> findReferencingCompositions(const Project& project, std::string_view compId) {
+  std::vector<int> result;
+  const int targetIdx = findCompositionIndexById(project, compId);
+  if (targetIdx < 0) return result;
+  const int n = static_cast<int>(project.compositions.size());
+  std::vector<int> deps;
+  for (int ci = 0; ci < n; ++ci) {
+    if (ci == targetIdx) continue;
+    bool refsTarget = false;
+    for (const auto& el : project.compositions[static_cast<size_t>(ci)].elements) {
+      deps.clear();
+      collectCompRefsInElement(project, el, n, deps);
+      if (std::find(deps.begin(), deps.end(), targetIdx) != deps.end()) {
+        refsTarget = true;
+        break;
+      }
+    }
+    if (refsTarget) result.push_back(ci);
+  }
+  return result;
+}
+
+bool wouldCreateCompositionCycle(const Project& project, int parentCompIdx, int childCompIdx) noexcept {
+  const int n = static_cast<int>(project.compositions.size());
+  if (parentCompIdx < 0 || parentCompIdx >= n || childCompIdx < 0 || childCompIdx >= n) {
+    return false;
+  }
+  if (parentCompIdx == childCompIdx) return true;
+
+  std::vector<bool> visited(static_cast<size_t>(n), false);
+  std::vector<int> stack{childCompIdx};
+  std::vector<int> deps;
+  while (!stack.empty()) {
+    const int cur = stack.back();
+    stack.pop_back();
+    if (cur == parentCompIdx) return true;
+    if (visited[static_cast<size_t>(cur)]) continue;
+    visited[static_cast<size_t>(cur)] = true;
+    for (const auto& el : project.compositions[static_cast<size_t>(cur)].elements) {
+      deps.clear();
+      collectCompRefsInElement(project, el, n, deps);
+      for (int d : deps) {
+        if (d == parentCompIdx) return true;
+        if (!visited[static_cast<size_t>(d)]) stack.push_back(d);
+      }
+    }
+  }
+  return false;
+}
+
 bool deleteComposition(Project& project, int compIdx) {
   const int n = static_cast<int>(project.compositions.size());
   if (compIdx < 1 || compIdx >= n) {
     return false;
   }
+  return deleteCompositionById(project, project.compositions[static_cast<size_t>(compIdx)].id);
+}
+
+bool deleteCompositionById(Project& project, std::string_view compId) {
+  const int n = static_cast<int>(project.compositions.size());
+  if (n <= 1) return false;
+  const int compIdx = findCompositionIndexById(project, compId);
+  if (compIdx < 0 || compIdx >= n) return false;
+
+  const std::string deletedId = project.compositions[static_cast<size_t>(compIdx)].id;
+  const std::string deletedUri = formatCompIdUri(deletedId);
 
   std::vector<int> oldToNew(static_cast<size_t>(n), 0);
   for (int i = 0; i < n; ++i) {
@@ -816,6 +960,17 @@ bool deleteComposition(Project& project, int compIdx) {
 
   project.compositions.erase(project.compositions.begin() + compIdx);
   remapCompositionReferences(project, oldToNew);
+
+  for (auto& comp : project.compositions) {
+    for (auto& el : comp.elements) {
+      for (auto& item : el.props.items()) {
+        clearCompIdInEntry(item.entry, deletedUri);
+      }
+    }
+  }
+  if (project.metadata.mainCompositionId == deletedId && !project.compositions.empty()) {
+    project.metadata.mainCompositionId = project.compositions[0].id;
+  }
   return true;
 }
 
@@ -858,7 +1013,7 @@ PrecomposeResult precomposeElements(Project& project,
   assignFreshElementId(project, host);
   host.displayName = project.compositions[static_cast<size_t>(newCompIdx)].displayName;
   host.props.setString("customImage",
-                       "composition:" + std::to_string(newCompIdx),
+                       formatCompIdUri(project.compositions[static_cast<size_t>(newCompIdx)].id),
                        "img composition:0",
                        "1_image");
   host.props.setBool("keepAspectRatio", false, "1_image", "b");

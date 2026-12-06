@@ -49,6 +49,21 @@ struct AssetBrowserState {
 
   bool openNewFolderPopup = false;
   char newFolderBuf[128]{};
+
+  bool openRenameCompPopup = false;
+  int renameCompIdx = -1;
+  char renameCompBuf[256]{};
+
+  bool openCompSettingsPopup = false;
+  int settingsCompIdx = -1;
+  int settingsCompW = 0;
+  int settingsCompH = 0;
+  int settingsCompFps = 0;
+
+  bool openDeleteCompConfirm = false;
+  std::string deleteCompId;
+  std::string deleteCompName;
+  int deleteCompRefCount = 0;
 };
 
 struct AssetBrowserActions {

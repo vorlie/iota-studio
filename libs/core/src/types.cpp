@@ -30,6 +30,16 @@ BlendMode blendModeFromString(std::string_view name, BlendMode fallback) noexcep
   if (name == "PreMulAlpha" || name == "4") return BlendMode::PreMulAlpha;
   if (name == "AddAlpha" || name == "5") return BlendMode::AddAlpha;
   if (name == "6" || name == "Inverse") return BlendMode::Inverse;
+  if (name == "Multiply") return BlendMode::Multiply;
+  if (name == "Overlay") return BlendMode::Overlay;
+  if (name == "SoftLight") return BlendMode::SoftLight;
+  if (name == "HardLight") return BlendMode::HardLight;
+  if (name == "ColorDodge") return BlendMode::ColorDodge;
+  if (name == "Difference") return BlendMode::Difference;
+  if (name == "Exclusion") return BlendMode::Exclusion;
+  if (name == "Subtract") return BlendMode::Subtract;
+  if (name == "Lighten") return BlendMode::Lighten;
+  if (name == "Darken") return BlendMode::Darken;
   return fallback;
 }
 
@@ -42,6 +52,16 @@ std::string_view blendModeToString(BlendMode mode) noexcept {
     case BlendMode::PreMulAlpha: return "PreMulAlpha";
     case BlendMode::AddAlpha: return "AddAlpha";
     case BlendMode::Inverse: return "6";
+    case BlendMode::Multiply: return "Multiply";
+    case BlendMode::Overlay: return "Overlay";
+    case BlendMode::SoftLight: return "SoftLight";
+    case BlendMode::HardLight: return "HardLight";
+    case BlendMode::ColorDodge: return "ColorDodge";
+    case BlendMode::Difference: return "Difference";
+    case BlendMode::Exclusion: return "Exclusion";
+    case BlendMode::Subtract: return "Subtract";
+    case BlendMode::Lighten: return "Lighten";
+    case BlendMode::Darken: return "Darken";
   }
   return "Alpha";
 }

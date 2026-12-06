@@ -1533,6 +1533,7 @@ bool VideoExportSession::stepFrame(iota::rhi::IRenderDevice& device,
   timing.visOffsetMs = impl_->cfg.visOffsetMs;
   timing.fxaaEnabled = impl_->cfg.fxaa;
   timing.fpsStat = static_cast<float>(impl_->cfg.fps);
+  timing.targetCompositionId = impl_->cfg.targetCompositionId;
 
   const auto rt = renderer.renderFrame(project,
                                        audio,

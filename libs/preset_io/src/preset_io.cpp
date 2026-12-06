@@ -114,9 +114,15 @@ iota::model::Element parseElement(const Json& j) {
     el.displayName = el.typeName;
   }
 
+  if (auto it = j.find("effects"); it != j.end() && it->is_array()) {
+    for (const auto& fxJson : *it) {
+      if (fxJson.is_object()) el.effects.push_back(parseElement(fxJson));
+    }
+  }
+
   for (auto it = j.begin(); it != j.end(); ++it) {
     const auto& k = it.key();
-    if (k == "v" || k == "objType" || k == "ver" || k == "_name") continue;
+    if (k == "v" || k == "objType" || k == "ver" || k == "_name" || k == "effects") continue;
     el.props.items().push_back({k, parsePropertyEntry(it.value())});
   }
   return el;
@@ -136,25 +142,55 @@ Json serializeElement(const iota::model::Element& el) {
   for (const auto& item : el.props.items()) {
     j[item.key] = serializePropertyEntry(item.entry);
   }
+  if (!el.effects.empty()) {
+    Json fxs = Json::array();
+    for (const auto& fx : el.effects) {
+      fxs.push_back(serializeElement(fx));
+    }
+    j["effects"] = std::move(fxs);
+  }
   return j;
 }
 
 iota::model::Composition parseComposition(const Json& j) {
   iota::model::Composition comp;
+  if (auto it = j.find("_id"); it != j.end() && it->is_string()) {
+    comp.id = it->get<std::string>();
+  }
   if (auto it = j.find("ver"); it != j.end() && it->is_string()) {
     comp.version = it->get<std::string>();
   }
   if (auto it = j.find("_name"); it != j.end() && it->is_string()) {
     comp.displayName = it->get<std::string>();
   }
+  if (auto it = j.find("_width"); it != j.end() && it->is_number_integer()) {
+    const int w = it->get<int>();
+    comp.width = (w >= 16) ? w : 0;
+  }
+  if (auto it = j.find("_height"); it != j.end() && it->is_number_integer()) {
+    const int h = it->get<int>();
+    comp.height = (h >= 16) ? h : 0;
+  }
+  if (auto it = j.find("_fps"); it != j.end() && it->is_number_integer()) {
+    const int f = it->get<int>();
+    comp.fps = (f >= 1) ? std::clamp(f, 1, 240) : 0;
+  }
   if (auto it = j.find("elements"); it != j.end() && it->is_array()) {
     for (const auto& elJson : *it) {
       if (elJson.is_object()) comp.elements.push_back(parseElement(elJson));
     }
   }
+  if (auto it = j.find("effects"); it != j.end() && it->is_array()) {
+    for (const auto& fxJson : *it) {
+      if (fxJson.is_object()) comp.effects.push_back(parseElement(fxJson));
+    }
+  }
   for (auto it = j.begin(); it != j.end(); ++it) {
     const auto& k = it.key();
-    if (k == "v" || k == "objType" || k == "ver" || k == "_name" || k == "elements") continue;
+    if (k == "v" || k == "objType" || k == "ver" || k == "_name" || k == "_id" ||
+        k == "_width" || k == "_height" || k == "_fps" || k == "elements" || k == "effects") {
+      continue;
+    }
     comp.props.items().push_back({k, parsePropertyEntry(it.value())});
   }
   return comp;
@@ -166,12 +202,24 @@ Json serializeComposition(const iota::model::Composition& comp) {
   j["objType"] = "Composition";
   j["ver"] = comp.version.empty() ? "10" : comp.version;
   j["_name"] = comp.displayName;
+  if (!comp.id.empty()) j["_id"] = comp.id;
+  if (comp.width >= 16) j["_width"] = comp.width;
+  if (comp.height >= 16) j["_height"] = comp.height;
+  if (comp.fps >= 1) j["_fps"] = std::clamp(comp.fps, 1, 240);
 
   Json elems = Json::array();
   for (const auto& el : comp.elements) {
     elems.push_back(serializeElement(el));
   }
   j["elements"] = std::move(elems);
+
+  if (!comp.effects.empty()) {
+    Json fxs = Json::array();
+    for (const auto& fx : comp.effects) {
+      fxs.push_back(serializeElement(fx));
+    }
+    j["effects"] = std::move(fxs);
+  }
 
   for (const auto& item : comp.props.items()) {
     j[item.key] = serializePropertyEntry(item.entry);
@@ -380,7 +428,10 @@ iota::model::KeyframeTrack parseKeyframeTrack(const Json& tj) {
 bool hasNonDefaultMetadata(const iota::model::ProjectMetadata& m) noexcept {
   return m.name != "Untitled Project" || !m.notes.empty() || !m.audioPath.empty() ||
          m.previewWidth != 1280 || m.previewHeight != 720 || m.targetFps != 60 ||
-         !m.assetFolders.empty() || !m.customFolders.empty() || !m.audioAssets.empty();
+         !m.mainCompositionId.empty() ||
+         !m.assetFolders.empty() || !m.customFolders.empty() || !m.audioAssets.empty() ||
+         m.workAreaStartSec >= 0.0 || m.workAreaEndSec >= 0.0 || !m.workAreaLoop ||
+         !m.markers.empty();
 }
 
 } // namespace
@@ -442,6 +493,7 @@ std::optional<iota::model::Project> parseProjectJsonString(
         pm.previewWidth = std::max(16, metaIt->value("width", pm.previewWidth));
         pm.previewHeight = std::max(16, metaIt->value("height", pm.previewHeight));
         pm.targetFps = std::clamp(metaIt->value("fps", pm.targetFps), 1, 240);
+        pm.mainCompositionId = metaIt->value("mainCompositionId", pm.mainCompositionId);
         if (auto afIt = metaIt->find("assetFolders"); afIt != metaIt->end() && afIt->is_object()) {
           for (auto fIt = afIt->begin(); fIt != afIt->end(); ++fIt) {
             if (fIt.value().is_string()) {
@@ -463,6 +515,21 @@ std::optional<iota::model::Project> parseProjectJsonString(
             }
           }
         }
+        pm.workAreaStartSec = metaIt->value("workAreaStartSec", pm.workAreaStartSec);
+        pm.workAreaEndSec = metaIt->value("workAreaEndSec", pm.workAreaEndSec);
+        pm.workAreaLoop = metaIt->value("workAreaLoop", pm.workAreaLoop);
+        if (auto mkIt = metaIt->find("markers"); mkIt != metaIt->end() && mkIt->is_array()) {
+          for (const auto& mj : *mkIt) {
+            if (!mj.is_object()) continue;
+            iota::model::TimelineMarker mk;
+            mk.timeSec = std::max(0.0, mj.value("t", 0.0));
+            mk.label = mj.value("label", std::string{});
+            mk.colorIndex = std::clamp(mj.value("color", 0), 0, 4);
+            pm.markers.push_back(std::move(mk));
+          }
+          std::sort(pm.markers.begin(), pm.markers.end(),
+                    [](const auto& a, const auto& b) { return a.timeSec < b.timeSec; });
+        }
       }
     }
   } catch (const std::exception& ex) {
@@ -470,6 +537,7 @@ std::optional<iota::model::Project> parseProjectJsonString(
     return std::nullopt;
   }
 
+  iota::model::ensureCompositionIds(proj);
   return proj;
 }
 
@@ -503,9 +571,24 @@ std::string serializeProjectToJsonString(const iota::model::Project& project, in
       meta["width"] = pm.previewWidth;
       meta["height"] = pm.previewHeight;
       meta["fps"] = pm.targetFps;
+      if (!pm.mainCompositionId.empty()) meta["mainCompositionId"] = pm.mainCompositionId;
       if (!pm.assetFolders.empty()) meta["assetFolders"] = pm.assetFolders;
       if (!pm.customFolders.empty()) meta["customFolders"] = pm.customFolders;
       if (!pm.audioAssets.empty()) meta["audioAssets"] = pm.audioAssets;
+      if (pm.workAreaStartSec >= 0.0) meta["workAreaStartSec"] = pm.workAreaStartSec;
+      if (pm.workAreaEndSec >= 0.0) meta["workAreaEndSec"] = pm.workAreaEndSec;
+      if (!pm.workAreaLoop) meta["workAreaLoop"] = pm.workAreaLoop;
+      if (!pm.markers.empty()) {
+        Json markersArr = Json::array();
+        for (const auto& mk : pm.markers) {
+          Json mj = Json::object();
+          mj["t"] = mk.timeSec;
+          if (!mk.label.empty()) mj["label"] = mk.label;
+          if (mk.colorIndex != 0) mj["color"] = mk.colorIndex;
+          markersArr.push_back(std::move(mj));
+        }
+        meta["markers"] = std::move(markersArr);
+      }
       ext["projectMeta"] = std::move(meta);
     }
     root["_desktopExt"] = std::move(ext);

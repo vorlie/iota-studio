@@ -1145,3 +1145,109 @@ TEST_CASE("Phase 2 per-keyframe tangent model, speed evaluation, Auto-Bezier, ov
   CHECK(reloaded->desktopTracks[1].keyframes[0].hasTangents == false);
   CHECK(reloaded->desktopTracks[1].keyframes[0].easing == KeyframeEasing::EaseOut);
 }
+
+TEST_CASE("PresetIO: Work Area and Timeline Markers round-trip") {
+  using namespace iota::model;
+  Project proj = createStarterProject();
+  proj.metadata.workAreaStartSec = 4.1;
+  proj.metadata.workAreaEndSec = 18.5;
+  proj.metadata.workAreaLoop = false;
+  proj.metadata.markers = {
+      {12.0, "Drop", 1},
+      {4.1, "Intro End", 2},
+  };
+
+  std::string err;
+  const std::string saved = iota::preset_io::serializeProjectToJsonString(proj, 2);
+  auto reloaded = iota::preset_io::parseProjectJsonString(saved, &err);
+  REQUIRE_MESSAGE(reloaded.has_value(), err);
+  CHECK(reloaded->metadata.workAreaStartSec == doctest::Approx(4.1));
+  CHECK(reloaded->metadata.workAreaEndSec == doctest::Approx(18.5));
+  CHECK(reloaded->metadata.workAreaLoop == false);
+  REQUIRE(reloaded->metadata.markers.size() == 2);
+  // Markers are sorted by time on load
+  CHECK(reloaded->metadata.markers[0].timeSec == doctest::Approx(4.1));
+  CHECK(reloaded->metadata.markers[0].label == "Intro End");
+  CHECK(reloaded->metadata.markers[0].colorIndex == 2);
+  CHECK(reloaded->metadata.markers[1].timeSec == doctest::Approx(12.0));
+  CHECK(reloaded->metadata.markers[1].label == "Drop");
+  CHECK(reloaded->metadata.markers[1].colorIndex == 1);
+}
+
+TEST_CASE("Multi-Composition: stable IDs, per-comp settings, cycle detection, safe delete, and legacy migration") {
+  using namespace iota::model;
+
+  // 1. Legacy project JSON without _id migrates cleanly
+  const std::string legacyJson = R"json({
+    "ver": "10",
+    "template": 0,
+    "compositions": [
+      {"v": "Composition", "objType": "Composition", "_name": "Main", "elements": []},
+      {"v": "Composition", "objType": "Composition", "_name": "Sub", "elements": []}
+    ]
+  })json";
+  std::string err;
+  auto migrated = iota::preset_io::parseProjectJsonString(legacyJson, &err);
+  REQUIRE_MESSAGE(migrated.has_value(), err);
+  REQUIRE(migrated->compositions.size() == 2);
+  CHECK(migrated->compositions[0].id == "comp_0");
+  CHECK(migrated->compositions[1].id == "comp_1");
+  CHECK(migrated->metadata.mainCompositionId == "comp_0");
+
+  // 2. Stable IDs survive rename, reorder, and duplicate; per-comp dims/fps round-trip
+  Project proj = createStarterProject();
+  const int c1 = addComposition(proj, "Inner");
+  const int c2 = addComposition(proj, "Outer");
+  proj.compositions[static_cast<size_t>(c1)].width = 640;
+  proj.compositions[static_cast<size_t>(c1)].height = 360;
+  proj.compositions[static_cast<size_t>(c1)].fps = 24;
+  const std::string id1 = proj.compositions[static_cast<size_t>(c1)].id;
+  const std::string id2 = proj.compositions[static_cast<size_t>(c2)].id;
+  CHECK(id1 != id2);
+
+  // Nest c1 inside c2 via stable comp:<id> URI
+  Element nestedLayer = createDefaultElement(ElementType::Image);
+  nestedLayer.props.setString("customImage", formatCompIdUri(id1), "img", "1_image");
+  proj.compositions[static_cast<size_t>(c2)].elements.push_back(std::move(nestedLayer));
+
+  CHECK(countCompositionReferences(proj, id1) == 1);
+  CHECK(findReferencingCompositions(proj, id1) == std::vector<int>{c2});
+  CHECK(wouldCreateCompositionCycle(proj, c1, c2));   // nesting c2 inside c1 would cycle
+  CHECK_FALSE(wouldCreateCompositionCycle(proj, 0, c2));
+
+  // Rename & reorder must not break stable reference
+  REQUIRE(renameComposition(proj, c1, "Renamed Inner"));
+  REQUIRE(moveComposition(proj, c1, c2));
+  const int newIdx1 = findCompositionIndexById(proj, id1);
+  const int newIdx2 = findCompositionIndexById(proj, id2);
+  REQUIRE(newIdx1 >= 0);
+  REQUIRE(newIdx2 >= 0);
+  CHECK(resolveCompositionRefIndex(proj, proj.compositions[static_cast<size_t>(newIdx2)].elements[0].props.getString("customImage")) == newIdx1);
+
+  // Duplicate produces fresh unique ID
+  const int dupIdx = duplicateComposition(proj, newIdx1);
+  REQUIRE(dupIdx >= 0);
+  CHECK(proj.compositions[static_cast<size_t>(dupIdx)].id != id1);
+
+  // Round-trip serialization preserves _id, _width, _height, _fps, mainCompositionId
+  proj.metadata.mainCompositionId = id2;
+  const std::string saved = iota::preset_io::serializeProjectToJsonString(proj, 2);
+  auto reloaded = iota::preset_io::parseProjectJsonString(saved, &err);
+  REQUIRE_MESSAGE(reloaded.has_value(), err);
+  CHECK(reloaded->metadata.mainCompositionId == id2);
+  const int rIdx1 = findCompositionIndexById(*reloaded, id1);
+  REQUIRE(rIdx1 >= 0);
+  CHECK(reloaded->compositions[static_cast<size_t>(rIdx1)].width == 640);
+  CHECK(reloaded->compositions[static_cast<size_t>(rIdx1)].height == 360);
+  CHECK(reloaded->compositions[static_cast<size_t>(rIdx1)].fps == 24);
+
+  // Safe delete clears incoming stable references and updates mainCompositionId
+  REQUIRE(deleteCompositionById(*reloaded, id1));
+  CHECK(findCompositionIndexById(*reloaded, id1) < 0);
+  const int rIdx2 = findCompositionIndexById(*reloaded, id2);
+  REQUIRE(rIdx2 >= 0);
+  CHECK(reloaded->compositions[static_cast<size_t>(rIdx2)].elements[0].props.getString("customImage").empty());
+  REQUIRE(deleteCompositionById(*reloaded, id2));
+  CHECK(reloaded->metadata.mainCompositionId != id2);
+  CHECK(findCompositionIndexById(*reloaded, reloaded->metadata.mainCompositionId) >= 0);
+}

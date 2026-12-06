@@ -19,6 +19,7 @@
 #include "iota/core/utf8_path.hpp"
 #include "iota/engine/builtin_shader_library.hpp"
 #include "iota/engine/shader_params.hpp"
+#include "iota/model/hierarchy_ops.hpp"
 
 #include "imgui.h"
 
@@ -282,7 +283,7 @@ void renderAssetBrowserPanel(iota::model::Project& project,
   if (!openWindow) {
     return;
   }
-  if (!ImGui::Begin("Assets", &openWindow)) {
+  if (!ImGui::Begin("Project", &openWindow)) {
     ImGui::End();
     return;
   }
@@ -461,6 +462,18 @@ void renderAssetBrowserPanel(iota::model::Project& project,
     ImGui::EndPopup();
   }
   ImGui::SameLine();
+  if (ImGui::SmallButton("+ Comp")) {
+    const int newIdx = iota::model::addComposition(project);
+    actions.selectCompIdx = newIdx;
+    actions.selectElemIdx = -1;
+    actions.modified = true;
+    actions.undoSnapshotNeeded = true;
+    actions.editLabel = "Add Composition";
+  }
+  if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) {
+    ImGui::SetTooltip("Create a new offscreen composition");
+  }
+  ImGui::SameLine();
   if (ImGui::SmallButton("+ Bin")) {
     state.newFolderBuf[0] = '\0';
     state.openNewFolderPopup = true;
@@ -556,6 +569,108 @@ void renderAssetBrowserPanel(iota::model::Project& project,
     }
     ImGui::SameLine();
     if (ImGui::Button("Cancel")) ImGui::CloseCurrentPopup();
+    ImGui::EndPopup();
+  }
+
+  if (state.openRenameCompPopup) {
+    ImGui::OpenPopup("RenameCompPopup");
+    state.openRenameCompPopup = false;
+  }
+  if (ImGui::BeginPopup("RenameCompPopup")) {
+    const bool validComp = state.renameCompIdx >= 0 &&
+                           state.renameCompIdx < static_cast<int>(project.compositions.size());
+    if (!validComp) {
+      ImGui::CloseCurrentPopup();
+    } else {
+      ImGui::Text("Rename Composition [%d]", state.renameCompIdx);
+      ImGui::SetNextItemWidth(220.0f);
+      const bool enter = ImGui::InputText("##rename_comp_val", state.renameCompBuf, sizeof(state.renameCompBuf),
+                                          ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_AutoSelectAll);
+      if (ImGui::Button("Rename") || enter) {
+        if (iota::model::renameComposition(project, state.renameCompIdx, state.renameCompBuf)) {
+          actions.modified = true;
+          actions.undoSnapshotNeeded = true;
+          actions.editLabel = "Rename Composition";
+        }
+        ImGui::CloseCurrentPopup();
+      }
+      ImGui::SameLine();
+      if (ImGui::Button("Cancel")) ImGui::CloseCurrentPopup();
+    }
+    ImGui::EndPopup();
+  }
+
+  if (state.openCompSettingsPopup) {
+    ImGui::OpenPopup("CompSettingsPopup");
+    state.openCompSettingsPopup = false;
+  }
+  if (ImGui::BeginPopup("CompSettingsPopup")) {
+    const bool validComp = state.settingsCompIdx >= 0 &&
+                           state.settingsCompIdx < static_cast<int>(project.compositions.size());
+    if (!validComp) {
+      ImGui::CloseCurrentPopup();
+    } else {
+      auto& c = project.compositions[static_cast<size_t>(state.settingsCompIdx)];
+      ImGui::Text("Composition Settings: %s", c.displayName.c_str());
+      ImGui::TextDisabled("ID: %s  (0 = inherit project defaults)", c.id.c_str());
+      ImGui::Separator();
+      ImGui::SetNextItemWidth(140.0f);
+      ImGui::InputInt("Width (px)", &state.settingsCompW, 16, 128);
+      ImGui::SetNextItemWidth(140.0f);
+      ImGui::InputInt("Height (px)", &state.settingsCompH, 16, 128);
+      ImGui::SetNextItemWidth(140.0f);
+      ImGui::InputInt("Frame Rate (fps)", &state.settingsCompFps, 1, 10);
+      if (ImGui::Button("Apply")) {
+        c.width = (state.settingsCompW >= 16) ? std::clamp(state.settingsCompW, 16, 7680) : 0;
+        c.height = (state.settingsCompH >= 16) ? std::clamp(state.settingsCompH, 16, 4320) : 0;
+        c.fps = (state.settingsCompFps >= 1) ? std::clamp(state.settingsCompFps, 1, 240) : 0;
+        actions.modified = true;
+        actions.undoSnapshotNeeded = true;
+        actions.editLabel = "Edit Composition Settings";
+        ImGui::CloseCurrentPopup();
+      }
+      ImGui::SameLine();
+      if (ImGui::Button("Inherit Project")) {
+        c.width = 0;
+        c.height = 0;
+        c.fps = 0;
+        actions.modified = true;
+        actions.undoSnapshotNeeded = true;
+        actions.editLabel = "Reset Composition Settings";
+        ImGui::CloseCurrentPopup();
+      }
+      ImGui::SameLine();
+      if (ImGui::Button("Cancel")) ImGui::CloseCurrentPopup();
+    }
+    ImGui::EndPopup();
+  }
+
+  if (state.openDeleteCompConfirm) {
+    ImGui::OpenPopup("ConfirmDeleteCompPopup");
+    state.openDeleteCompConfirm = false;
+  }
+  if (ImGui::BeginPopupModal("ConfirmDeleteCompPopup", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+    ImGui::Text("Delete composition \"%s\"?", state.deleteCompName.c_str());
+    ImGui::TextColored(ImVec4(1.0f, 0.78f, 0.35f, 1.0f),
+                       "Referenced %d time(s) in other compositions.", state.deleteCompRefCount);
+    ImGui::TextDisabled("All references to this composition will be safely cleared.");
+    ImGui::Spacing();
+    if (ImGui::Button("Delete & Clear References", ImVec2(190.0f, 0.0f))) {
+      if (iota::model::deleteCompositionById(project, state.deleteCompId)) {
+        const int fallbackComp = std::clamp(selectedCompIdx, 0,
+                                            std::max(0, static_cast<int>(project.compositions.size()) - 1));
+        actions.selectCompIdx = fallbackComp;
+        actions.selectElemIdx = -1;
+        actions.modified = true;
+        actions.undoSnapshotNeeded = true;
+        actions.editLabel = "Delete Composition";
+      }
+      ImGui::CloseCurrentPopup();
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Cancel", ImVec2(90.0f, 0.0f)) || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+      ImGui::CloseCurrentPopup();
+    }
     ImGui::EndPopup();
   }
 
@@ -789,31 +904,113 @@ void renderAssetBrowserPanel(iota::model::Project& project,
   } else {
     // --- Tree / List View ---
     if (showComps && ImGui::TreeNodeEx("Compositions", ImGuiTreeNodeFlags_DefaultOpen)) {
+      int compToDup = -1;
+      int compToDel = -1;
+      int compToNest = -1;
+      int compToSetMain = -1;
       for (int ci = 0; ci < static_cast<int>(project.compositions.size()); ++ci) {
         const auto& c = project.compositions[static_cast<size_t>(ci)];
         if (!matchesSearch(c.displayName, state.searchFilter)) continue;
-        const std::string uri = "composition:" + std::to_string(ci);
+        const std::string stableUri = iota::model::formatCompIdUri(c.id);
+        const std::string thumbUri = (ci > 0) ? ("composition:" + std::to_string(ci)) : stableUri;
         ImGui::PushID(ci);
         if (ci > 0) {
-          drawFittedThumbnailBox(device, renderer, project, uri, 18.0f, true);
+          drawFittedThumbnailBox(device, renderer, project, thumbUri, 18.0f, true);
           ImGui::SameLine();
         }
-        const bool selected = (state.selectedKind == BrowserItemKind::CompositionRef && state.selectedUri == uri);
+        const bool isActiveComp = (ci == selectedCompIdx);
+        const bool isMainComp = (c.id == project.metadata.mainCompositionId);
+        const bool selected = (state.selectedKind == BrowserItemKind::CompositionRef && state.selectedUri == stableUri);
         const std::string rowLabel = "[" + std::to_string(ci) + "] " + c.displayName +
-                                     " (" + std::to_string(c.elements.size()) + ")";
+                                     " (" + std::to_string(c.elements.size()) + ")" +
+                                     (isMainComp ? " [Main]" : "") +
+                                     (isActiveComp ? " *" : "");
         if (ImGui::Selectable(rowLabel.c_str(), selected, ImGuiSelectableFlags_AllowDoubleClick)) {
           state.selectedKind = BrowserItemKind::CompositionRef;
-          state.selectedUri = uri;
+          state.selectedUri = stableUri;
           state.selectedLabel = c.displayName;
           if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
             actions.selectCompIdx = ci;
             actions.selectElemIdx = -1;
           }
         }
-        if (ci > 0) {
-          pushAssetDragSource(uri, c.displayName, device, renderer, project);
+        pushAssetDragSource(stableUri, c.displayName, device, renderer, project);
+        if (ImGui::BeginPopupContextItem()) {
+          if (ImGui::MenuItem("Open in Timeline")) {
+            actions.selectCompIdx = ci;
+            actions.selectElemIdx = -1;
+          }
+          const bool canNest = (ci != selectedCompIdx) &&
+                               !iota::model::wouldCreateCompositionCycle(project, selectedCompIdx, ci);
+          if (ImGui::MenuItem("Nest into Active Comp", nullptr, false, canNest)) {
+            compToNest = ci;
+          }
+          if (!isMainComp && ImGui::MenuItem("Set as Main Composition")) {
+            compToSetMain = ci;
+          }
+          if (ImGui::MenuItem("Composition Settings...")) {
+            state.openCompSettingsPopup = true;
+            state.settingsCompIdx = ci;
+            state.settingsCompW = c.width;
+            state.settingsCompH = c.height;
+            state.settingsCompFps = c.fps;
+          }
+          ImGui::Separator();
+          if (ImGui::MenuItem("Rename...")) {
+            state.openRenameCompPopup = true;
+            state.renameCompIdx = ci;
+            std::snprintf(state.renameCompBuf, sizeof(state.renameCompBuf), "%s", c.displayName.c_str());
+          }
+          if (ImGui::MenuItem("Duplicate Composition")) {
+            compToDup = ci;
+          }
+          if (project.compositions.size() > 1) {
+            ImGui::Separator();
+            if (ImGui::MenuItem("Delete Composition")) {
+              compToDel = ci;
+            }
+          }
+          ImGui::EndPopup();
         }
         ImGui::PopID();
+      }
+      if (compToSetMain >= 0 && compToSetMain < static_cast<int>(project.compositions.size())) {
+        project.metadata.mainCompositionId = project.compositions[static_cast<size_t>(compToSetMain)].id;
+        actions.modified = true;
+        actions.undoSnapshotNeeded = true;
+        actions.editLabel = "Set Main Composition";
+      } else if (compToNest >= 0 && compToNest < static_cast<int>(project.compositions.size())) {
+        const auto& targetComp = project.compositions[static_cast<size_t>(compToNest)];
+        addImageLayerWithAsset(project, selectedCompIdx,
+                               iota::model::formatCompIdUri(targetComp.id),
+                               targetComp.displayName, actions);
+      } else if (compToDup >= 0 && compToDup < static_cast<int>(project.compositions.size())) {
+        const int dupIdx = iota::model::duplicateComposition(project, compToDup);
+        if (dupIdx >= 0) {
+          actions.selectCompIdx = dupIdx;
+          actions.selectElemIdx = -1;
+          actions.modified = true;
+          actions.undoSnapshotNeeded = true;
+          actions.editLabel = "Duplicate Composition";
+        }
+      } else if (compToDel >= 0 && compToDel < static_cast<int>(project.compositions.size()) &&
+                 project.compositions.size() > 1) {
+        const auto& dc = project.compositions[static_cast<size_t>(compToDel)];
+        const int refCount = iota::model::countCompositionReferences(project, dc.id);
+        if (refCount > 0) {
+          state.openDeleteCompConfirm = true;
+          state.deleteCompId = dc.id;
+          state.deleteCompName = dc.displayName;
+          state.deleteCompRefCount = refCount;
+        } else if (iota::model::deleteCompositionById(project, dc.id)) {
+          const int fallbackComp = std::clamp(selectedCompIdx, 0,
+                                              std::max(0, static_cast<int>(project.compositions.size()) - 1));
+          actions.selectCompIdx = fallbackComp;
+          actions.selectElemIdx = -1;
+          actions.modified = true;
+          actions.undoSnapshotNeeded = true;
+          actions.editLabel = "Delete Composition";
+        }
       }
       ImGui::TreePop();
     }

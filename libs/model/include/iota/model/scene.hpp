@@ -51,12 +51,14 @@ enum class ElementType {
   ShakeEffect,
   TwitchEffect,
   Video,
-  Shape
+  Shape,
+  Null
 };
 
 ElementType elementTypeFromString(std::string_view name) noexcept;
 std::string_view elementTypeToString(ElementType type) noexcept;
 const std::vector<ElementType>& addableElementTypes() noexcept;
+const std::vector<ElementType>& addableEffectTypes() noexcept;
 
 [[nodiscard]] constexpr bool elementSupportsTimelineTrim(ElementType type) noexcept {
   return type != ElementType::Unknown &&
@@ -72,15 +74,27 @@ struct Element {
   std::string version = "10";
   std::string displayName;
   PropertyBag props;
+  std::vector<Element> effects;  // AE-style per-layer inline effect stack
 
   int runtimeId() const noexcept { return props.getInt("_id", -1); }
 };
 
 struct Composition {
+  std::string id;  // Stable unique identifier independent of displayName or index
   std::string version = "10";
   std::string displayName = "Composition";
+  int width = 0;   // 0 = inherit ProjectMetadata::previewWidth
+  int height = 0;  // 0 = inherit ProjectMetadata::previewHeight
+  int fps = 0;     // 0 = inherit ProjectMetadata::targetFps
   PropertyBag props;
   std::vector<Element> elements;
+  std::vector<Element> effects;  // AE-style inline effect stack applied directly to this composition's output
+};
+
+struct TimelineMarker {
+  double timeSec = 0.0;
+  std::string label;
+  int colorIndex = 0;  // 0=Cyan, 1=Amber, 2=Green, 3=Rose, 4=Violet
 };
 
 struct ProjectMetadata {
@@ -90,9 +104,14 @@ struct ProjectMetadata {
   int previewWidth = 1280;
   int previewHeight = 720;
   int targetFps = 60;
+  std::string mainCompositionId;                    // Default output/main composition stable ID
   std::map<std::string, std::string> assetFolders;  // localAsset filename -> virtual folder
   std::vector<std::string> customFolders;           // user-created empty/active bins
   std::map<std::string, std::string> audioAssets;   // audio asset label -> file path
+  double workAreaStartSec = -1.0;                   // < 0 = unset (0.0)
+  double workAreaEndSec = -1.0;                     // < 0 = unset (full comp/audio duration)
+  bool workAreaLoop = true;                         // loop playback inside active work area
+  std::vector<TimelineMarker> markers;              // timeline beat/section markers
 };
 
 // Immutable copy-on-write byte buffer so Project snapshots in CommandStack share unchanged assets in O(1).
@@ -179,6 +198,20 @@ struct Project {
 Element createDefaultElement(ElementType type);
 Composition createDefaultComposition(int index);
 Project createStarterProject();
+
+// Stable composition ID & nested reference helpers
+[[nodiscard]] std::string allocateFreshCompositionId(const Project& project);
+void ensureCompositionIds(Project& project);
+[[nodiscard]] std::string formatCompIdUri(std::string_view compId);
+[[nodiscard]] std::optional<std::string_view> parseCompIdUri(std::string_view uri) noexcept;
+[[nodiscard]] int findCompositionIndexById(const Project& project, std::string_view compId) noexcept;
+/// Resolves both stable "comp:<id>" and legacy "composition:<N>" (N > 0) URIs to a composition index,
+/// returning -1 for "composition:0" (canvas-below capture) or missing/invalid references.
+[[nodiscard]] int resolveCompositionRefIndex(const Project& project, std::string_view uri) noexcept;
+[[nodiscard]] int resolveMainCompositionIndex(const Project& project) noexcept;
+[[nodiscard]] int effectiveCompositionWidth(const Project& project, int compIdx) noexcept;
+[[nodiscard]] int effectiveCompositionHeight(const Project& project, int compIdx) noexcept;
+[[nodiscard]] int effectiveCompositionFps(const Project& project, int compIdx) noexcept;
 
 // UI-independent project asset inspection & management helpers
 int countAssetReferences(const Project& project, std::string_view assetUri) noexcept;

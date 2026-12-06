@@ -283,7 +283,8 @@ TEST_CASE("Hierarchy precomposeElements and soloElementsInComposition behave lik
   const auto& host = proj.compositions[0].elements[1];
   CHECK(host.type == ElementType::Image);
   CHECK(host.displayName == "Spectrum Group");
-  CHECK(host.props.getString("customImage") == "composition:2");
+  CHECK(resolveCompositionRefIndex(proj, host.props.getString("customImage")) == 2);
+  CHECK(parseCompIdUri(host.props.getString("customImage")).has_value());
   CHECK_FALSE(host.props.getBool("keepAspectRatio", true));
   CHECK(proj.compositions[0].elements[2].displayName == "LayerC");
 

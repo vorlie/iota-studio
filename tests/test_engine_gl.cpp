@@ -2368,6 +2368,364 @@ TEST_CASE("GL45 HDR additive alpha clamp, CustomShader error persistence, and GL
     CHECK(lumaHalf > lumaZero + 150000);
   }
 
+  SUBCASE("Phase 3 & 4: Parenting, Inline Track Matte, Programmable Blend, and Feedback CustomShader") {
+    auto readRgba = [&]() -> std::vector<uint8_t> {
+      std::vector<uint8_t> rgba(static_cast<size_t>(kW * kH * 4), 0);
+      int rw = 0, rh = 0;
+      REQUIRE(device.readRenderTargetRgba(renderer.finalRenderTarget(), rw, rh, rgba));
+      REQUIRE(rw == kW);
+      REQUIRE(rh == kH);
+      return rgba;
+    };
+    auto pixelAt = [&](const std::vector<uint8_t>& px, int x, int y) -> std::array<int, 3> {
+      const size_t idx = static_cast<size_t>((y * kW + x) * 4);
+      return {px[idx], px[idx + 1], px[idx + 2]};
+    };
+
+    // 1. Parenting to Null Object shifts child image to right half of frame
+    {
+      iota::model::Project p;
+      p.version = "10";
+      p.compositions.push_back(iota::model::createDefaultComposition(0));
+      p.compositions[0].props.getOrAdd("hdrPipeline").value = false;
+
+      auto nullEl = iota::model::createDefaultElement(iota::model::ElementType::Null);
+      nullEl.props.setInt("_id", 101, 0, 0, "", "ih");
+      nullEl.props.setVec2("position", {0.75f, 0.5f}, -1.0f, 1.0f, "0_general");
+
+      auto child = iota::model::createDefaultElement(iota::model::ElementType::Image);
+      child.props.setInt("_id", 102, 0, 0, "", "ih");
+      child.props.setInt("parentId", 101, -1, 1000000, "0_general", "ih");
+      child.props.setString("customImage", "internalres:white", "img", "1_image");
+      child.props.setColorHsla("Color", {0.0f, 0.0f, 1.0f, 1.0f}, "2_color");
+      child.props.setVec2("position", {0.5f, 0.5f}, -1.0f, 1.0f, "0_general");
+      child.props.setVec2("scale", {0.25f, 0.25f}, 0.0f, 2.0f, "0_general");
+
+      p.compositions[0].elements.push_back(std::move(nullEl));
+      p.compositions[0].elements.push_back(std::move(child));
+
+      renderer.resetSimulation();
+      REQUIRE(renderer.renderFrame(p, audio, {1.0f / 60.0f, 0.0, 0.0, true, 0.0f, false, 60.0f}, kW, kH));
+      const auto px = readRgba();
+      const auto rightPx = pixelAt(px, (kW * 3) / 4, kH / 2);
+      const auto leftPx = pixelAt(px, kW / 4, kH / 2);
+      CHECK(rightPx[0] > 200);
+      CHECK(leftPx[0] < 30);
+    }
+
+    // 2. Inline Track Matte (Alpha) masks fullscreen white layer to centered matte box
+    {
+      iota::model::Project p;
+      p.version = "10";
+      p.compositions.push_back(iota::model::createDefaultComposition(0));
+      p.compositions[0].props.getOrAdd("hdrPipeline").value = false;
+
+      auto bg = iota::model::createDefaultElement(iota::model::ElementType::Image);
+      bg.props.setInt("_id", 201, 0, 0, "", "ih");
+      bg.props.setInt("trackMatteLayerId", 202, -1, 1000000, "0_general", "ih");
+      bg.props.setString("trackMatteMode", "Alpha", "sel None Alpha AlphaInverted Luma LumaInverted", "0_general");
+      bg.props.setString("customImage", "internalres:white", "img", "1_image");
+      bg.props.setColorHsla("Color", {0.0f, 0.0f, 1.0f, 1.0f}, "2_color");
+      bg.props.setVec2("scale", {1.0f, 1.0f}, 0.0f, 2.0f, "0_general");
+
+      auto matte = iota::model::createDefaultElement(iota::model::ElementType::Image);
+      matte.props.setInt("_id", 202, 0, 0, "", "ih");
+      matte.props.setString("customImage", "internalres:white", "img", "1_image");
+      matte.props.setColorHsla("Color", {0.0f, 0.0f, 1.0f, 1.0f}, "2_color");
+      matte.props.setVec2("position", {0.5f, 0.5f}, -1.0f, 1.0f, "0_general");
+      matte.props.setVec2("scale", {0.25f, 0.25f}, 0.0f, 2.0f, "0_general");
+
+      p.compositions[0].elements.push_back(std::move(bg));
+      p.compositions[0].elements.push_back(std::move(matte));
+
+      renderer.resetSimulation();
+      REQUIRE(renderer.renderFrame(p, audio, {1.0f / 60.0f, 0.0, 0.0, true, 0.0f, false, 60.0f}, kW, kH));
+      const auto px = readRgba();
+      const auto centerPx = pixelAt(px, kW / 2, kH / 2);
+      const auto cornerPx = pixelAt(px, 4, 4);
+      CHECK(centerPx[0] > 200);
+      CHECK(cornerPx[0] < 30);
+    }
+
+    // 3. Programmable Blend Mode (Multiply): pure red over pure cyan -> black
+    {
+      iota::model::Project p;
+      p.version = "10";
+      p.compositions.push_back(iota::model::createDefaultComposition(0));
+      p.compositions[0].props.getOrAdd("hdrPipeline").value = false;
+
+      auto cyanLayer = iota::model::createDefaultElement(iota::model::ElementType::Image);
+      cyanLayer.props.setString("customImage", "internalres:white", "img", "1_image");
+      cyanLayer.props.setColorHsla("Color", {0.5f, 1.0f, 0.5f, 1.0f}, "2_color");  // cyan (0,1,1)
+      cyanLayer.props.setVec2("scale", {1.0f, 1.0f}, 0.0f, 2.0f, "0_general");
+
+      auto redMul = iota::model::createDefaultElement(iota::model::ElementType::Image);
+      redMul.props.setString("blendMode", "Multiply", "_child Multiply", "0_general");
+      redMul.props.setString("customImage", "internalres:white", "img", "1_image");
+      redMul.props.setColorHsla("Color", {0.0f, 1.0f, 0.5f, 1.0f}, "2_color");  // red (1,0,0)
+      redMul.props.setVec2("scale", {1.0f, 1.0f}, 0.0f, 2.0f, "0_general");
+
+      p.compositions[0].elements.push_back(std::move(cyanLayer));
+      p.compositions[0].elements.push_back(std::move(redMul));
+
+      renderer.resetSimulation();
+      REQUIRE(renderer.renderFrame(p, audio, {1.0f / 60.0f, 0.0, 0.0, true, 0.0f, false, 60.0f}, kW, kH));
+      const auto px = readRgba();
+      const auto cPx = pixelAt(px, kW / 2, kH / 2);
+      CHECK(cPx[0] < 12);
+      CHECK(cPx[1] < 12);
+      CHECK(cPx[2] < 12);
+    }
+
+    // 4. Stateful Feedback CustomShader (u_prevFrame + u_spectrumTex) accumulates across frames
+    {
+      iota::model::Project p;
+      p.version = "10";
+      p.compositions.push_back(iota::model::createDefaultComposition(0));
+      p.compositions[0].props.getOrAdd("hdrPipeline").value = false;
+
+      auto shEl = iota::model::createDefaultElement(iota::model::ElementType::CustomShader);
+      shEl.props.setInt("_id", 301, 0, 0, "", "ih");
+      shEl.props.setString("blendMode", "Opaque", "_child Opaque", "0_general");
+      shEl.props.setString("TargetImage", "internalres:white", "img", "1_appearance");
+      shEl.props.setString("shaderFragment",
+                           "#version 450 core\n"
+                           "in vec2 v_uv;\n"
+                           "out vec4 iota_FragColor;\n"
+                           "uniform sampler2D u_prevFrame;\n"
+                           "uniform sampler2D u_spectrumTex;\n"
+                           "void main() {\n"
+                           "  float prev = texture(u_prevFrame, v_uv).r;\n"
+                           "  float spec = texture(u_spectrumTex, vec2(v_uv.x, 0.25)).r;\n"
+                           "  float v = clamp(prev + 0.30 + spec * 0.0, 0.0, 1.0);\n"
+                           "  iota_FragColor = vec4(v, v, v, 1.0);\n"
+                           "}\n",
+                           "etxt", "shader");
+      p.compositions[0].elements.push_back(std::move(shEl));
+
+      renderer.resetSimulation();
+      REQUIRE(renderer.renderFrame(p, audio, {1.0f / 60.0f, 0.0, 0.0, true, 0.0f, false, 60.0f}, kW, kH));
+      const int f1 = pixelAt(readRgba(), kW / 2, kH / 2)[0];
+      REQUIRE(renderer.renderFrame(p, audio, {1.0f / 60.0f, 1.0 / 60.0, 1.0 / 60.0, true, 0.0f, false, 60.0f}, kW, kH));
+      const int f2 = pixelAt(readRgba(), kW / 2, kH / 2)[0];
+      CHECK(f1 >= 60);
+      CHECK(f2 > f1 + 50);
+    }
+  }
+
+  SUBCASE("Multi-Composition: independent rendering, 3-level nesting, per-comp dims, cycles, and missing refs") {
+    auto readRgba = [&]() -> std::vector<uint8_t> {
+      std::vector<uint8_t> rgba(static_cast<size_t>(kW * kH * 4), 0);
+      int rw = 0, rh = 0;
+      REQUIRE(device.readRenderTargetRgba(renderer.finalRenderTarget(), rw, rh, rgba));
+      REQUIRE(rw == kW);
+      REQUIRE(rh == kH);
+      return rgba;
+    };
+    auto pixelAt = [&](const std::vector<uint8_t>& px, int x, int y) -> std::array<int, 3> {
+      const size_t idx = static_cast<size_t>((y * kW + x) * 4);
+      return {px[idx], px[idx + 1], px[idx + 2]};
+    };
+
+    // 1. Non-default composition renders independently & 3-level nesting (Root -> Mid -> Leaf)
+    {
+      iota::model::Project p;
+      p.version = "10";
+      p.compositions.push_back(iota::model::createDefaultComposition(0));  // Root (comp_0)
+      p.compositions.push_back(iota::model::createDefaultComposition(1));  // Mid  (comp_1)
+      p.compositions.push_back(iota::model::createDefaultComposition(2));  // Leaf (comp_2)
+      iota::model::ensureCompositionIds(p);
+      p.compositions[0].props.getOrAdd("hdrPipeline").value = false;
+      p.compositions[1].width = 160;
+      p.compositions[1].height = 90;
+      p.compositions[2].fps = 24;
+
+      // Leaf draws solid pure green
+      auto leafImg = iota::model::createDefaultElement(iota::model::ElementType::Image);
+      leafImg.props.setString("customImage", "internalres:white", "img", "1_image");
+      leafImg.props.setColorHsla("Color", {1.0f / 3.0f, 1.0f, 0.5f, 1.0f}, "2_color");
+      leafImg.props.setVec2("scale", {1.0f, 1.0f}, 0.0f, 2.0f, "0_general");
+      p.compositions[2].elements.push_back(std::move(leafImg));
+
+      // Mid nests Leaf via stable comp:<id>
+      auto midLayer = iota::model::createDefaultElement(iota::model::ElementType::Image);
+      midLayer.props.setString("customImage", iota::model::formatCompIdUri(p.compositions[2].id), "img", "1_image");
+      midLayer.props.setBool("keepAspectRatio", false, "1_image", "b");
+      midLayer.props.setVec2("scale", {1.0f, 1.0f}, 0.0f, 2.0f, "0_general");
+      p.compositions[1].elements.push_back(std::move(midLayer));
+
+      // Root nests Mid via stable comp:<id>
+      auto rootLayer = iota::model::createDefaultElement(iota::model::ElementType::Image);
+      rootLayer.props.setString("customImage", iota::model::formatCompIdUri(p.compositions[1].id), "img", "1_image");
+      rootLayer.props.setBool("keepAspectRatio", false, "1_image", "b");
+      rootLayer.props.setVec2("scale", {1.0f, 1.0f}, 0.0f, 2.0f, "0_general");
+      p.compositions[0].elements.push_back(std::move(rootLayer));
+
+      // Render Root -> should see green propagated through 3 levels
+      renderer.resetSimulation();
+      iota::engine::FrameTiming tRoot{1.0f / 60.0f, 0.0, 0.0, true, 0.0f, false, 60.0f, p.compositions[0].id};
+      iota::engine::RenderFrameStats stRoot;
+      REQUIRE(renderer.renderFrame(p, audio, tRoot, kW, kH, {}, &stRoot));
+      CHECK(stRoot.compositionsRendered == 3);
+      const auto rootPx = pixelAt(readRgba(), kW / 2, kH / 2);
+      CHECK(rootPx[1] > 200);
+      CHECK(rootPx[0] < 30);
+
+      // Render Leaf independently via targetCompositionId -> renders only 1 comp (Leaf)
+      iota::engine::FrameTiming tLeaf{1.0f / 60.0f, 0.0, 0.0, true, 0.0f, false, 60.0f, p.compositions[2].id};
+      iota::engine::RenderFrameStats stLeaf;
+      REQUIRE(renderer.renderFrame(p, audio, tLeaf, kW, kH, {}, &stLeaf));
+      CHECK(stLeaf.compositionsRendered == 1);
+      const auto leafPx = pixelAt(readRgba(), kW / 2, kH / 2);
+      CHECK(leafPx[1] > 200);
+    }
+
+    // 2. Circular reference detection & missing composition reference safety
+    {
+      iota::model::Project p;
+      p.version = "10";
+      p.compositions.push_back(iota::model::createDefaultComposition(0));
+      p.compositions.push_back(iota::model::createDefaultComposition(1));
+      iota::model::ensureCompositionIds(p);
+      p.compositions[0].props.getOrAdd("hdrPipeline").value = false;
+
+      auto l0 = iota::model::createDefaultElement(iota::model::ElementType::Image);
+      l0.props.setString("customImage", iota::model::formatCompIdUri(p.compositions[1].id), "img", "1_image");
+      p.compositions[0].elements.push_back(std::move(l0));
+
+      auto l1 = iota::model::createDefaultElement(iota::model::ElementType::Image);
+      l1.props.setString("customImage", iota::model::formatCompIdUri(p.compositions[0].id), "img", "1_image");
+      p.compositions[1].elements.push_back(std::move(l1));
+
+      auto lMissing = iota::model::createDefaultElement(iota::model::ElementType::Image);
+      lMissing.props.setString("customImage", "comp:nonexistent_999", "img", "1_image");
+      p.compositions[0].elements.push_back(std::move(lMissing));
+
+      renderer.resetSimulation();
+      iota::engine::RenderFrameStats stCyc;
+      REQUIRE(renderer.renderFrame(p, audio, {1.0f / 60.0f, 0.0, 0.0, true, 0.0f, false, 60.0f}, kW, kH, {}, &stCyc));
+      CHECK(stCyc.lastError.find("Circular") != std::string::npos);
+    }
+
+    // 3. Regression check on real user projects if present on disk
+    for (const char* pathStr : {
+             "/home/vorlie/Downloads/Eternal Trap.mcp.iota",
+             "/home/vorlie/Documents/Iota Studio Projects/Beyond SDR2.iota"}) {
+      const std::filesystem::path projPath(pathStr);
+      if (!std::filesystem::exists(projPath)) continue;
+      std::string loadErr;
+      auto loaded = iota::preset_io::loadProjectFromFile(projPath, &loadErr);
+      REQUIRE_MESSAGE(loaded.has_value(), loadErr);
+      REQUIRE_FALSE(loaded->compositions.empty());
+      CHECK_FALSE(loaded->metadata.mainCompositionId.empty());
+      for (const auto& c : loaded->compositions) {
+        CHECK_FALSE(c.id.empty());
+      }
+      renderer.resetSimulation();
+      iota::engine::RenderFrameStats stReg;
+      REQUIRE(renderer.renderFrame(*loaded, audio, {1.0f / 60.0f, 5.0, 5.0, true, 0.0f, false, 60.0f}, kW, kH, {}, &stReg));
+      CHECK(stReg.compositionsRendered >= 1);
+    }
+
+    // 4. Inline Composition Effects stack automatically processes the composition's canvas
+    {
+      iota::model::Project p;
+      p.version = "10";
+      p.compositions.push_back(iota::model::createDefaultComposition(0));
+      iota::model::ensureCompositionIds(p);
+      p.compositions[0].props.getOrAdd("hdrPipeline").value = false;
+
+      // Solid red image in comp 0
+      auto img = iota::model::createDefaultElement(iota::model::ElementType::Image);
+      img.props.setString("customImage", "internalres:white", "img", "1_image");
+      img.props.setColorHsla("Color", {0.0f, 1.0f, 0.5f, 1.0f}, "2_color");  // pure red (1,0,0)
+      img.props.setVec2("scale", {1.0f, 1.0f}, 0.0f, 2.0f, "0_general");
+      p.compositions[0].elements.push_back(std::move(img));
+
+      // Attach a CustomShader effect directly on Composition::effects that swaps R->B
+      auto fx = iota::model::createDefaultElement(iota::model::ElementType::CustomShader);
+      fx.props.setString("blendMode", "Opaque", "_child Opaque", "0_general");
+      fx.props.setString("shaderFragment",
+                         "#version 450 core\n"
+                         "in vec2 v_uv;\n"
+                         "out vec4 iota_FragColor;\n"
+                         "uniform sampler2D u_texture;\n"
+                         "void main() {\n"
+                         "  vec4 c = texture(u_texture, v_uv);\n"
+                         "  iota_FragColor = vec4(c.b, c.g, c.r, 1.0);\n"
+                         "}\n",
+                         "etxt", "shader");
+      p.compositions[0].effects.push_back(std::move(fx));
+
+      // Round-trip serialization preserves comp.effects
+      std::string err;
+      const std::string json = iota::preset_io::serializeProjectToJsonString(p, 2);
+      auto reloaded = iota::preset_io::parseProjectJsonString(json, &err);
+      REQUIRE_MESSAGE(reloaded.has_value(), err);
+      REQUIRE(reloaded->compositions[0].effects.size() == 1);
+
+      renderer.resetSimulation();
+      REQUIRE(renderer.renderFrame(*reloaded, audio, {1.0f / 60.0f, 0.0, 0.0, true, 0.0f, false, 60.0f, ""}, kW, kH));
+      const auto px = pixelAt(readRgba(), kW / 2, kH / 2);
+      CHECK(px[2] > 200);  // red was swapped to blue by the inline comp effect!
+      CHECK(px[0] < 30);
+    }
+
+    // 9. AE-style Per-Layer Effect Stack (Element::effects) + Inline MirrorEffect on composition:0
+    {
+      iota::model::Project p;
+      p.version = "10";
+      p.compositions.push_back(iota::model::createDefaultComposition(0));
+      p.compositions[0].props.setBool("hdrPipeline", false, "3_hdrPost", "b");
+
+      // Red rectangle placed only on the RIGHT half of the screen
+      auto img = iota::model::createDefaultElement(iota::model::ElementType::Image);
+      img.props.setString("customImage", "internalres:white", "img", "1_image");
+      img.props.setColorHsla("Color", {0.0f, 1.0f, 0.5f, 1.0f}, "2_color");  // pure red
+      img.props.setVec2("position", {0.75f, 0.5f}, -1.0f, 1.0f, "0_general");
+      img.props.setVec2("scale", {0.4f, 0.8f}, 0.0f, 2.0f, "0_general");
+
+      // Effect 1: Inline MirrorEffect (Horizontal, Opaque) mirrors right half onto left half
+      auto mirrorFx = iota::model::createDefaultElement(iota::model::ElementType::MirrorEffect);
+      mirrorFx.props.setString("mirrorMode", "Horizontal", "sel Horizontal Vertical HorizontalAndVertical", "1_appearance");
+      mirrorFx.props.setString("blendMode", "Opaque", "_child Opaque", "1_appearance");
+      img.effects.push_back(std::move(mirrorFx));
+
+      // Effect 2: Inline CustomShader swaps R->G
+      auto swapFx = iota::model::createDefaultElement(iota::model::ElementType::CustomShader);
+      swapFx.props.setString("blendMode", "Opaque", "_child Opaque", "0_general");
+      swapFx.props.setString("shaderFragment",
+                             "#version 450 core\n"
+                             "in vec2 v_uv;\n"
+                             "out vec4 iota_FragColor;\n"
+                             "uniform sampler2D u_texture;\n"
+                             "void main() {\n"
+                             "  vec4 c = texture(u_texture, v_uv);\n"
+                             "  iota_FragColor = vec4(c.g, c.r, c.b, c.a);\n"
+                             "}\n",
+                             "etxt", "shader");
+      img.effects.push_back(std::move(swapFx));
+      p.compositions[0].elements.push_back(std::move(img));
+
+      // Round-trip serialization preserves element.effects
+      std::string err;
+      const std::string json = iota::preset_io::serializeProjectToJsonString(p, 2);
+      auto reloaded = iota::preset_io::parseProjectJsonString(json, &err);
+      REQUIRE_MESSAGE(reloaded.has_value(), err);
+      REQUIRE(reloaded->compositions[0].elements[0].effects.size() == 2);
+
+      renderer.resetSimulation();
+      REQUIRE(renderer.renderFrame(*reloaded, audio, {1.0f / 60.0f, 0.0, 0.0, true, 0.0f, false, 60.0f, ""}, kW, kH));
+      const auto rgba = readRgba();
+      const auto pxRight = pixelAt(rgba, (kW * 3) / 4, kH / 2);
+      const auto pxLeft = pixelAt(rgba, kW / 4, kH / 2);
+      CHECK(pxRight[1] > 200);  // right half became green
+      CHECK(pxRight[0] < 30);
+      CHECK(pxLeft[1] > 200);   // left half mirrored AND became green!
+      CHECK(pxLeft[0] < 30);
+    }
+  }
+
   renderer.shutdown();
   device.shutdown();
   glfwDestroyWindow(win);

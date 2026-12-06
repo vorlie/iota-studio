@@ -62,6 +62,7 @@ struct FrameTiming {
   float visOffsetMs = 0.0f;
   bool fxaaEnabled = true;
   float fpsStat = 60.0f;
+  std::string targetCompositionId;  // Empty = project's main composition (or compositions[0])
 };
 
 struct RenderFrameStats {
