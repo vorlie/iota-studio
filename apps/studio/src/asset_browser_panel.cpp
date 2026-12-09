@@ -299,6 +299,7 @@ void renderAssetBrowserPanel(iota::model::Project& project,
       (selectedEl->type == iota::model::ElementType::Image ||
        selectedEl->type == iota::model::ElementType::Video ||
        selectedEl->type == iota::model::ElementType::Particles ||
+       selectedEl->type == iota::model::ElementType::ParticleForm ||
        selectedEl->type == iota::model::ElementType::RgbSplitEffect ||
        selectedEl->type == iota::model::ElementType::MotionBlurEffect ||
        selectedEl->type == iota::model::ElementType::MirrorEffect ||

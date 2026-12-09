@@ -27,6 +27,15 @@
       "width": 1920,
       "height": 1080,
       "fps": 60
+    },
+    {
+      "id": "particle_form",
+      "title": "Particle Form Showcase",
+      "description": "Procedural 3D Trapcode Form-style showcase combining an audio-reactive wave terrain with sequential RadialWave, Noise, and Attractor GPU displacement fields and a focal-plane Depth-of-Field BokehRing torus halo — zero external assets.",
+      "file": "particle_form.iota",
+      "width": 1920,
+      "height": 1080,
+      "fps": 60
     }
   ]
 }

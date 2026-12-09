@@ -151,6 +151,9 @@ ImU32 colorForElementBar(iota::model::ElementType t, bool selected, bool visible
     case iota::model::ElementType::Particles:
       c = ImVec4(0.68f, 0.44f, 0.18f, 0.88f);
       break;
+    case iota::model::ElementType::ParticleForm:
+      c = ImVec4(0.16f, 0.56f, 0.78f, 0.88f);
+      break;
     case iota::model::ElementType::Text:
     case iota::model::ElementType::StatText:
     case iota::model::ElementType::AppLogo:
@@ -195,6 +198,8 @@ ImU32 dotColorForElement(iota::model::ElementType t) noexcept {
       return IM_COL32(80, 225, 200, 255);
     case iota::model::ElementType::Particles:
       return IM_COL32(245, 165, 70, 255);
+    case iota::model::ElementType::ParticleForm:
+      return IM_COL32(85, 205, 255, 255);
     case iota::model::ElementType::Text:
     case iota::model::ElementType::StatText:
     case iota::model::ElementType::AppLogo:

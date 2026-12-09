@@ -19,6 +19,7 @@ add_executable(iota_tests
   test_hierarchy.cpp
   test_dsp.cpp
   test_particles.cpp
+  test_particle_form.cpp
   test_shake.cpp
   test_twitch.cpp
   test_update_checker.cpp

@@ -1340,6 +1340,346 @@ void main() {
 }
 )glsl";
 
+// Instanced 3D Particle Form vertex shader with GPU 3D fBM displacement & orbit camera
+// (paired with kParticleFrag; GL 4.5 core & WebGL 2 compatible).
+inline constexpr const char* kParticleFormVert = R"glsl(#version 450 core
+layout(location = 0) in vec2 a_corner;
+layout(location = 1) in vec2 a_uvCorner;
+layout(location = 2) in vec4 i_posSize;     // (baseX, baseY, baseZ, sizeScale)
+layout(location = 3) in vec3 i_angCocExtra; // (u, v, w) normalized distribution coords
+layout(location = 4) in vec4 i_color;
+
+uniform mat4 u_projView;
+uniform vec2 u_layerCenter;
+uniform vec2 u_layerScale;
+uniform float u_layerRot;
+uniform vec3 u_formRotate;      // radians (X, Y, Z)
+uniform float u_camOrbitYaw;    // radians
+uniform float u_camOrbitPitch;  // radians
+uniform float u_camDist;
+uniform float u_focalPx;
+uniform float u_particleSize;
+uniform vec4 u_particleColor;
+uniform float u_displaceStrength;
+uniform float u_noiseScale;
+uniform float u_time;
+uniform float u_animSpeed;
+uniform float u_timeOffset;
+uniform int u_pfFieldCount;
+uniform vec4 u_pfFieldA[8];
+uniform vec4 u_pfFieldB[8];
+uniform vec4 u_pfFieldC[8];
+
+uniform sampler2D u_sourceMap;
+uniform float u_srcEnabled;
+uniform vec4 u_srcScaleOffset;  // (scaleX, scaleY, offsetX, offsetY)
+uniform vec4 u_srcFlags;        // (flipX, flipY, isFbo, wrapRepeat)
+uniform vec4 u_srcAspectColor;  // (aspectAdjX, aspectAdjY, colorMix, depthDisp)
+uniform vec4 u_srcOpVis;        // (opChannel, opStrength, visChannel, visThreshold)
+uniform vec4 u_srcSize;         // (sizeChannel, sizeMin, sizeMax, sizeInvert)
+uniform vec4 u_dofParams;       // (focusDist, focusRange, maxBlur, bokehExpand)
+uniform sampler2D u_spectrumTex;
+uniform vec4 u_audioReact;      // (mode, strength, freqRange, harmonicWarp)
+uniform vec4 u_shellParams;     // (clampRadius, rimFocus, audioSymmetry, 0.0)
+
+out vec4 v_color;
+out vec2 v_uv;
+out float v_softness;
+
+float pfHash31(vec3 p) {
+  p = fract(p * 0.1031);
+  p += dot(p, p.yzx + 33.33);
+  return fract((p.x + p.y) * p.z);
+}
+
+float pfValueNoise3(vec3 p) {
+  vec3 i = floor(p);
+  vec3 f = fract(p);
+  vec3 u = f * f * (3.0 - 2.0 * f);
+
+  float n000 = pfHash31(i + vec3(0.0, 0.0, 0.0));
+  float n100 = pfHash31(i + vec3(1.0, 0.0, 0.0));
+  float n010 = pfHash31(i + vec3(0.0, 1.0, 0.0));
+  float n110 = pfHash31(i + vec3(1.0, 1.0, 0.0));
+  float n001 = pfHash31(i + vec3(0.0, 0.0, 1.0));
+  float n101 = pfHash31(i + vec3(1.0, 0.0, 1.0));
+  float n011 = pfHash31(i + vec3(0.0, 1.0, 1.0));
+  float n111 = pfHash31(i + vec3(1.0, 1.0, 1.0));
+
+  float nx00 = mix(n000, n100, u.x);
+  float nx10 = mix(n010, n110, u.x);
+  float nx01 = mix(n001, n101, u.x);
+  float nx11 = mix(n011, n111, u.x);
+  float nxy0 = mix(nx00, nx10, u.y);
+  float nxy1 = mix(nx01, nx11, u.y);
+  return mix(nxy0, nxy1, u.z) * 2.0 - 1.0;
+}
+
+float pfFbm3(vec3 p) {
+  float sum = 0.0;
+  float amp = 0.55;
+  for (int o = 0; o < 3; ++o) {
+    sum += pfValueNoise3(p) * amp;
+    p = p * 2.03 + vec3(17.1, 31.7, 13.3);
+    amp *= 0.5;
+  }
+  return sum;
+}
+
+vec3 pfRotX(vec3 v, float a) {
+  float c = cos(a);
+  float s = sin(a);
+  return vec3(v.x, v.y * c - v.z * s, v.y * s + v.z * c);
+}
+
+vec3 pfRotY(vec3 v, float a) {
+  float c = cos(a);
+  float s = sin(a);
+  return vec3(v.x * c + v.z * s, v.y, -v.x * s + v.z * c);
+}
+
+vec3 pfRotZ(vec3 v, float a) {
+  float c = cos(a);
+  float s = sin(a);
+  return vec3(v.x * c - v.y * s, v.x * s + v.y * c, v.z);
+}
+
+vec3 pfEvalDisplacementField(int idx, vec3 pos, float time) {
+  vec4 fa = u_pfFieldA[idx];
+  vec4 fb = u_pfFieldB[idx];
+  vec4 fc = u_pfFieldC[idx];
+  int ftype = int(fa.x + 0.5);
+
+  if (ftype == 1) {
+    // Noise / Turbulence field (reuses pfFbm3)
+    float strength = fa.y;
+    if (strength <= 1e-4) return vec3(0.0);
+    float scale = fa.z;
+    float animSpeed = fa.w;
+    float t = time * animSpeed + fb.w;
+    float fi = float(idx);
+    vec3 q = pos * scale + vec3(t * 0.45, t * 0.31, -t * 0.27) +
+             vec3(fi * 23.7, fi * 11.3, -fi * 17.9);
+    vec3 disp = vec3(
+        pfFbm3(q),
+        pfFbm3(q + vec3(19.7, 43.1, 11.3)),
+        pfFbm3(q + vec3(-31.4, 17.9, 53.2)));
+    return disp * strength * fb.xyz;
+  }
+
+  if (ftype == 2) {
+    // Radial Wave field
+    float amp = fa.y;
+    if (abs(amp) <= 1e-4) return vec3(0.0);
+    float wavelength = max(fa.z, 1.0);
+    float animSpeed = fa.w;
+    vec3 delta = pos - fb.xyz;
+    float dist = length(delta);
+    vec3 dir = (dist > 1e-3) ? (delta / dist) : vec3(0.0, 1.0, 0.0);
+    float freq = max(fc.x, 0.01);
+    float phase = (dist / wavelength) * 6.2831853 * freq - time * animSpeed * 6.2831853;
+    float atten = exp(-max(fb.w, 0.0) * dist * 0.0025);
+    return dir * (sin(phase) * amp * atten);
+  }
+
+  if (ftype == 3) {
+    // Attractor / Repulsor point field (regularized near center)
+    float strength = fa.y;
+    if (strength <= 1e-4) return vec3(0.0);
+    float radius = max(fa.z, 1.0);
+    float modeSign = fa.w;  // -1.0 = Attract, +1.0 = Repel
+    vec3 delta = pos - fb.xyz;
+    float distSq = dot(delta, delta);
+    float dist = sqrt(distSq);
+    float safeDist = sqrt(distSq + 16.0);
+    float u = clamp(safeDist / radius, 0.0, 1.0);
+    float env = pow(1.0 - smoothstep(0.0, 1.0, u), max(fb.w, 0.1));
+    float mag = strength * env;
+    if (modeSign < 0.0) {
+      mag = min(mag, dist * 0.92);
+    }
+    return (delta / safeDist) * (mag * modeSign);
+  }
+
+  return vec3(0.0);
+}
+
+float pfSelectSourceChannel(int ch, vec4 s, float luma) {
+  if (ch == 1) return s.a;
+  if (ch == 2) return luma;
+  if (ch == 3) return luma * s.a;
+  return 1.0;
+}
+
+void main() {
+  vec3 pos = i_posSize.xyz;
+  vec3 partRgb = i_color.rgb * u_particleColor.rgb;
+  float partAlpha = i_color.a * u_particleColor.a;
+  float sizeMul = 1.0;
+
+  if (u_srcEnabled > 0.5) {
+    vec2 uv = i_angCocExtra.xy;
+    if (u_srcFlags.x > 0.5) uv.x = 1.0 - uv.x;
+    if (u_srcFlags.y > 0.5) uv.y = 1.0 - uv.y;
+    uv = (uv - 0.5) * u_srcAspectColor.xy + 0.5;
+    uv = (uv - 0.5) / max(u_srcScaleOffset.xy, vec2(1e-3)) + 0.5 + u_srcScaleOffset.zw;
+
+    bool outOfBounds = false;
+    if (u_srcFlags.w > 0.5) {
+      uv = fract(uv);
+    } else {
+      if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) {
+        outOfBounds = true;
+      }
+      uv = clamp(uv, 0.0, 1.0);
+    }
+
+    vec2 sampleUv = vec2(uv.x, (u_srcFlags.z > 0.5) ? (1.0 - uv.y) : uv.y);
+    vec4 src = textureLod(u_sourceMap, sampleUv, 0.0);
+    float luma = dot(src.rgb, vec3(0.2126, 0.7152, 0.0722));
+
+    int visCh = int(u_srcOpVis.z + 0.5);
+    float visVal = pfSelectSourceChannel(visCh, src, luma);
+    if (outOfBounds || (visCh > 0 && visVal < u_srcOpVis.w)) {
+      v_color = vec4(0.0);
+      v_uv = a_uvCorner;
+      v_softness = 0.0;
+      gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+      return;
+    }
+
+    pos.z += (luma * src.a) * u_srcAspectColor.w;
+    partRgb = mix(partRgb, src.rgb, clamp(u_srcAspectColor.z, 0.0, 1.0));
+
+    int opCh = int(u_srcOpVis.x + 0.5);
+    if (opCh > 0) {
+      float opVal = pfSelectSourceChannel(opCh, src, luma);
+      partAlpha *= mix(1.0, opVal, clamp(u_srcOpVis.y, 0.0, 1.0));
+    }
+
+    int szCh = int(u_srcSize.x + 0.5);
+    if (szCh > 0) {
+      float szVal = pfSelectSourceChannel(szCh, src, luma);
+      if (u_srcSize.w > 0.5) szVal = 1.0 - szVal;
+      sizeMul *= mix(u_srcSize.y, u_srcSize.z, clamp(szVal, 0.0, 1.0));
+    }
+  }
+
+  if (u_displaceStrength > 1e-4) {
+    float t = u_time * u_animSpeed + u_timeOffset;
+    vec3 q = pos * u_noiseScale + vec3(t * 0.45, t * 0.31, -t * 0.27);
+    vec3 disp = vec3(
+        pfFbm3(q),
+        pfFbm3(q + vec3(19.7, 43.1, 11.3)),
+        pfFbm3(q + vec3(-31.4, 17.9, 53.2)));
+    pos += disp * u_displaceStrength;
+  }
+
+  // Sequential composable displacement-field stack
+  for (int fi = 0; fi < 8; ++fi) {
+    if (fi >= u_pfFieldCount) break;
+    pos += pfEvalDisplacementField(fi, pos, u_time);
+  }
+
+  // Per-particle GPU FFT Spectrum Audio React (reuses SceneRenderer's 256-bin spectrumTex)
+  int arMode = int(u_audioReact.x + 0.5);
+  if (arMode > 0 && u_audioReact.y > 1e-4) {
+    float uSpec = i_angCocExtra.x;
+    if (u_shellParams.z > 0.5) {
+      uSpec = abs(uSpec * 2.0 - 1.0);
+    }
+    float freqBin = clamp(uSpec * clamp(u_audioReact.z, 0.05, 1.0), 0.0, 0.995);
+    float specAmp = textureLod(u_spectrumTex, vec2(freqBin, 0.25), 0.0).r;
+    float lat = i_angCocExtra.y;
+    float foldEnv = 1.0;
+    if (u_audioReact.w > 1e-4) {
+      float wave = 0.55 + 0.45 * sin(lat * 6.2831853 * 2.0 - u_time * 1.8 + i_angCocExtra.x * 6.2831853 * 2.0);
+      foldEnv = mix(1.0, wave, clamp(u_audioReact.w * 0.5, 0.0, 1.0));
+    }
+    // Smooth pole taper prevents longitude-seam tearing near spherical poles
+    float poleTaper = smoothstep(0.0, 0.22, sin(clamp(lat, 0.0, 1.0) * 3.14159265));
+    float dispMag = specAmp * u_audioReact.y * foldEnv * poleTaper;
+    vec3 radDir = normalize(i_posSize.xyz + vec3(1e-5));
+    if (arMode == 1) {
+      // RadialInward (classic NCS silk ribbon fold inside a crisp ring)
+      pos -= radDir * dispMag;
+    } else if (arMode == 2) {
+      // RadialOutward
+      pos += radDir * dispMag;
+    } else {
+      // RadialBoth (oscillating inward/outward)
+      float sgn = sin(lat * 6.2831853 * 2.0 + u_time * 2.2);
+      pos += radDir * (dispMag * sgn);
+    }
+  }
+
+  // Optional radial shell clamp: keeps outer sphere silhouette a razor-sharp unbroken circle
+  if (u_shellParams.x > 0.5) {
+    float origR = length(i_posSize.xyz);
+    float curR = length(pos);
+    if (origR > 1e-3 && curR > origR) {
+      pos *= (origR / curR);
+    }
+  }
+
+  // Form local Euler XYZ rotation
+  pos = pfRotX(pos, u_formRotate.x);
+  pos = pfRotY(pos, u_formRotate.y);
+  pos = pfRotZ(pos, u_formRotate.z);
+
+  // Orbit camera transform (camera sits at +Z = u_camDist looking toward origin)
+  pos = pfRotY(pos, -u_camOrbitYaw);
+  pos = pfRotX(pos, -u_camOrbitPitch);
+
+  float depth = u_camDist - pos.z;
+  if (depth <= 20.0) {
+    v_color = vec4(0.0);
+    v_uv = a_uvCorner;
+    v_softness = 0.0;
+    gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+    return;
+  }
+
+  float projScale = u_focalPx / depth;
+  vec2 offset = vec2(pos.x * projScale * u_layerScale.x,
+                     -pos.y * projScale * u_layerScale.y);
+  float cr = cos(u_layerRot);
+  float sr = sin(u_layerRot);
+  vec2 rotOffset = vec2(offset.x * cr - offset.y * sr,
+                        offset.x * sr + offset.y * cr);
+  vec2 centerPx = u_layerCenter + rotOffset;
+
+  float coc = (u_dofParams.z > 1e-4)
+                  ? clamp((abs(depth - u_dofParams.x) / max(u_dofParams.y, 1.0)) * u_dofParams.z, 0.0, 1.0)
+                  : 0.0;
+  float dofExpand = 1.0 + coc * max(u_dofParams.w, 0.0);
+  float dofAlpha = 1.0 / (1.0 + coc * coc * 1.6);
+
+  float avgScale = 0.5 * (abs(u_layerScale.x) + abs(u_layerScale.y));
+  float halfSz = clamp(u_particleSize * i_posSize.w * sizeMul * dofExpand * projScale * max(avgScale, 0.01), 0.55, 160.0);
+  vec2 screenPos = centerPx + a_corner * halfSz;
+
+  float depthRatio = clamp(u_camDist / depth, 0.25, 1.5);
+  float depthAlpha = mix(0.28, 1.0, smoothstep(0.30, 1.15, depthRatio));
+
+  // Optional Fresnel / rim opacity focus (clear center, razor-sharp luminous grazing rim)
+  float rimAlpha = 1.0;
+  if (u_shellParams.y > 1e-4) {
+    vec3 nrm = normalize(pos + vec3(1e-5));
+    float facing = abs(nrm.z);
+    float rim = pow(clamp(1.0 - facing, 0.0, 1.0), 2.3) * 2.6 + 0.05;
+    // Compensate for spherical latitude-grid bunching at poles
+    float poleComp = smoothstep(0.0, 0.28, sin(clamp(i_angCocExtra.y, 0.0, 1.0) * 3.14159265));
+    rimAlpha = mix(1.0, rim * mix(0.25, 1.0, poleComp), clamp(u_shellParams.y, 0.0, 1.0));
+  }
+
+  v_color = vec4(partRgb, clamp(partAlpha * depthAlpha * dofAlpha * rimAlpha, 0.0, 1.0));
+  v_uv = a_uvCorner;
+  v_softness = coc;
+  gl_Position = u_projView * vec4(screenPos, 0.0, 1.0);
+}
+)glsl";
+
 // Planar YUV420P / YUVA420P / RGBA fallback video compositor fragment shader (GL45 & WebGL2 compatible).
 inline constexpr const char* kVideoYuvFrag = R"glsl(#version 450 core
 in vec4 v_color;

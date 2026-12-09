@@ -937,6 +937,45 @@ bool applyPropertyValue(iota::model::ElementType /*ownerType*/,
         iota::model::seedVariantChildren(entry, leafKey, canonical);
         return true;
       }
+      if (spec.tag == PropertyTypeTag::DynamicGroup && eqCI(leafKey, "displacementFields") && val.is_array()) {
+        entry.children.clear();
+        size_t idx = 0;
+        for (const auto& item : val) {
+          if (idx >= 8) break;
+          if (!item.is_object()) {
+            outErr = "Each entry in 'displacementFields' must be an object.";
+            return false;
+          }
+          std::string ftype = "Noise";
+          if (item.contains("type") && item["type"].is_string()) {
+            ftype = item["type"].get<std::string>();
+          }
+          iota::model::PropertyEntry fieldEntry = iota::model::createDefaultDisplacementFieldEntry(ftype);
+          for (auto it = item.begin(); it != item.end(); ++it) {
+            if (eqCI(it.key(), "type")) continue;
+            iota::model::PropertyEntry* child = fieldEntry.findChild(it.key());
+            std::string childKey = it.key();
+            if (!child) {
+              for (auto& ch : fieldEntry.children) {
+                if (eqCI(ch.key, it.key())) {
+                  child = &ch.entry;
+                  childKey = ch.key;
+                  break;
+                }
+              }
+            }
+            if (!child) {
+              outErr = "Unknown displacement field parameter '" + it.key() + "' on field type '" + ftype + "'.";
+              return false;
+            }
+            if (!applyPropertyValue(iota::model::ElementType::Unknown, childKey, *child, it.value(), outErr)) {
+              return false;
+            }
+          }
+          entry.children.push_back({"field_" + std::to_string(idx++), std::move(fieldEntry)});
+        }
+        return true;
+      }
       if (val.is_object()) {
         const std::string curVariant =
             std::holds_alternative<std::string>(entry.value) ? std::get<std::string>(entry.value) : std::string{};
@@ -1473,7 +1512,7 @@ nlohmann::json listMcpToolDefinitions() {
 
   tools.push_back(makeToolDef(
       "layer_add",
-      "Add a layer/effect (AudioProvider, SoundKeys, Bars, Particles, Image, Video, Shape, Text, StatText, BlurEffect, RgbSplitEffect, MotionBlurEffect, ShakeEffect, TwitchEffect, MirrorEffect, AppLogo, CustomShader).",
+      "Add a layer/effect (AudioProvider, SoundKeys, Bars, Particles, ParticleForm, Image, Video, Shape, Text, StatText, BlurEffect, RgbSplitEffect, MotionBlurEffect, ShakeEffect, TwitchEffect, MirrorEffect, AppLogo, CustomShader).",
       {{"element_type", {{"type", "string"}}},
        {"composition_index", {{"type", "integer"}}},
        {"insert_index", {{"type", "integer"}}},

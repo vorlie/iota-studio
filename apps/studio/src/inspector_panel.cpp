@@ -1364,6 +1364,117 @@ void renderPropertyEntry(iota::model::ElementType ownerType,
 
     case PropertyTypeTag::Child:
     case PropertyTypeTag::DynamicGroup: {
+      if (spec.tag == PropertyTypeTag::DynamicGroup &&
+          ownerType == iota::model::ElementType::ParticleForm &&
+          key == "displacementFields") {
+        ImGui::TableNextRow();
+        const bool open = drawTableTreeLabelCell(ownerType, key, entry.hint, &spec, actions, depth, true);
+        ImGui::TableSetColumnIndex(1);
+        const bool atLimit = entry.children.size() >= 8;
+        ImGui::BeginDisabled(atLimit);
+        if (ImGui::SmallButton("+ Add Field")) {
+          ImGui::OpenPopup("AddDispFieldPopup");
+        }
+        ImGui::EndDisabled();
+        ImGui::SameLine();
+        ImGui::TextDisabled("(%zu/8)", entry.children.size());
+
+        if (ImGui::BeginPopup("AddDispFieldPopup")) {
+          auto addField = [&](const char* fieldType, const char* label) {
+            int nextIdx = 0;
+            while (entry.findChild("field_" + std::to_string(nextIdx)) != nullptr) {
+              ++nextIdx;
+            }
+            entry.children.push_back(
+                {"field_" + std::to_string(nextIdx),
+                 iota::model::createDefaultDisplacementFieldEntry(fieldType)});
+            actions.modified = true;
+            actions.undoSnapshotNeeded = true;
+            actions.editLabel = std::string("Add ") + label + " Field";
+          };
+          if (ImGui::MenuItem("Noise / Turbulence")) addField("Noise", "Noise");
+          if (ImGui::MenuItem("Radial Wave")) addField("RadialWave", "Radial Wave");
+          if (ImGui::MenuItem("Attractor / Repulsor")) addField("Attractor", "Attractor");
+          ImGui::EndPopup();
+        }
+
+        if (open) {
+          int removeIdx = -1;
+          int moveUpIdx = -1;
+          int moveDownIdx = -1;
+          for (size_t fi = 0; fi < entry.children.size(); ++fi) {
+            auto& child = entry.children[fi];
+            ImGui::PushID(static_cast<int>(fi));
+            ImGui::TableNextRow();
+            ImGui::TableSetColumnIndex(0);
+            if (depth + 1 > 0) ImGui::Indent(static_cast<float>(depth + 1) * 10.0f);
+            std::string typeName = "Noise";
+            if (const auto* sv = std::get_if<std::string>(&child.entry.value)) {
+              if (!sv->empty()) typeName = *sv;
+            }
+            const std::string nodeLabel = "#" + std::to_string(fi + 1) + " " + typeName;
+            const bool fieldOpen = ImGui::TreeNodeEx(
+                nodeLabel.c_str(),
+                ImGuiTreeNodeFlags_SpanAvailWidth | ImGuiTreeNodeFlags_DefaultOpen);
+            if (depth + 1 > 0) ImGui::Unindent(static_cast<float>(depth + 1) * 10.0f);
+
+            ImGui::TableSetColumnIndex(1);
+            // Type selector
+            ImGui::SetNextItemWidth(std::max(80.0f, ImGui::GetContentRegionAvail().x - 76.0f));
+            if (ImGui::BeginCombo("##ftype", typeName.c_str())) {
+              for (const char* opt : {"Noise", "RadialWave", "Attractor"}) {
+                if (ImGui::Selectable(opt, typeName == opt)) {
+                  iota::model::seedDisplacementFieldChildren(child.entry, opt);
+                  actions.modified = true;
+                  actions.undoSnapshotNeeded = true;
+                  actions.editLabel = "Change Displacement Field Type";
+                }
+              }
+              ImGui::EndCombo();
+            }
+            ImGui::SameLine(0.0f, 3.0f);
+            ImGui::BeginDisabled(fi == 0);
+            if (ImGui::SmallButton("^")) moveUpIdx = static_cast<int>(fi);
+            ImGui::EndDisabled();
+            ImGui::SameLine(0.0f, 2.0f);
+            ImGui::BeginDisabled(fi + 1 >= entry.children.size());
+            if (ImGui::SmallButton("v")) moveDownIdx = static_cast<int>(fi);
+            ImGui::EndDisabled();
+            ImGui::SameLine(0.0f, 2.0f);
+            if (ImGui::SmallButton("X")) removeIdx = static_cast<int>(fi);
+
+            if (fieldOpen) {
+              for (auto& param : child.entry.children) {
+                renderPropertyEntry(ownerType, param.key, param.entry, actions, depth + 2,
+                                    propPath + "." + child.key + "." + param.key);
+              }
+              ImGui::TreePop();
+            }
+            ImGui::PopID();
+          }
+
+          if (moveUpIdx > 0) {
+            std::swap(entry.children[static_cast<size_t>(moveUpIdx)],
+                      entry.children[static_cast<size_t>(moveUpIdx - 1)]);
+            actions.modified = true;
+            actions.undoSnapshotNeeded = true;
+            actions.editLabel = "Reorder Displacement Field";
+          } else if (moveDownIdx >= 0 && static_cast<size_t>(moveDownIdx + 1) < entry.children.size()) {
+            std::swap(entry.children[static_cast<size_t>(moveDownIdx)],
+                      entry.children[static_cast<size_t>(moveDownIdx + 1)]);
+            actions.modified = true;
+            actions.undoSnapshotNeeded = true;
+            actions.editLabel = "Reorder Displacement Field";
+          } else if (removeIdx >= 0) {
+            entry.children.erase(entry.children.begin() + removeIdx);
+            actions.modified = true;
+            actions.undoSnapshotNeeded = true;
+            actions.editLabel = "Remove Displacement Field";
+          }
+        }
+        break;
+      }
+
       ImGui::TableNextRow();
       const bool open = drawTableTreeLabelCell(ownerType, key, entry.hint, &spec, actions, depth, true);
       ImGui::TableSetColumnIndex(1);

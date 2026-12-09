@@ -139,6 +139,7 @@ ElementType elementTypeFromString(std::string_view name) noexcept {
   if (name == "Video") return ElementType::Video;
   if (name == "Shape") return ElementType::Shape;
   if (name == "Null") return ElementType::Null;
+  if (name == "ParticleForm") return ElementType::ParticleForm;
   return ElementType::Unknown;
 }
 
@@ -164,6 +165,7 @@ std::string_view elementTypeToString(ElementType type) noexcept {
     case ElementType::Video: return "Video";
     case ElementType::Shape: return "Shape";
     case ElementType::Null: return "Null";
+    case ElementType::ParticleForm: return "ParticleForm";
     default: return "None";
   }
 }
@@ -178,6 +180,7 @@ const std::vector<ElementType>& addableElementTypes() noexcept {
       ElementType::Shape,
       ElementType::Bars,
       ElementType::Particles,
+      ElementType::ParticleForm,
       ElementType::Text,
       ElementType::BlurEffect,
       ElementType::RgbSplitEffect,
@@ -319,6 +322,63 @@ void seedVariantChildren(PropertyEntry& entry, std::string_view propKey, std::st
     }
     return;
   }
+
+  if (entry.typeTag.find("RadialWave") != std::string::npos ||
+      propKey.rfind("field_", 0) == 0) {
+    seedDisplacementFieldChildren(entry, variant);
+    return;
+  }
+}
+
+void seedDisplacementFieldChildren(PropertyEntry& entry, std::string_view fieldType) {
+  bool wasEnabled = true;
+  if (const auto* en = entry.findChild("enabled")) {
+    if (const auto* b = std::get_if<bool>(&en->value)) wasEnabled = *b;
+  }
+  entry.children.clear();
+  ensureChildValue(entry, "enabled", wasEnabled, "b", "3_displace");
+
+  if (eqCI(fieldType, "RadialWave")) {
+    entry.value = std::string("RadialWave");
+    ensureChildValue(entry, "centerX", 0.0, "f -1000.0 1000.0", "3_displace");
+    ensureChildValue(entry, "centerY", 0.0, "f -1000.0 1000.0", "3_displace");
+    ensureChildValue(entry, "centerZ", 0.0, "f -1000.0 1000.0", "3_displace");
+    ensureChildValue(entry, "amplitude", 65.0, "f -500.0 500.0", "3_displace");
+    ensureChildValue(entry, "wavelength", 140.0, "f 10.0 1000.0", "3_displace");
+    ensureChildValue(entry, "frequency", 1.0, "f 0.05 10.0", "3_displace");
+    ensureChildValue(entry, "animSpeed", 1.2, "f -5.0 5.0", "3_displace");
+    ensureChildValue(entry, "falloff", 0.35, "f 0.0 5.0", "3_displace");
+    ensureChildValue(entry, "measureStrength", std::string("Nothing 0.0 0.0"), "mvarf -250.0 250.0", "3_displace");
+  } else if (eqCI(fieldType, "Attractor")) {
+    entry.value = std::string("Attractor");
+    ensureChildValue(entry, "mode", std::string("Attract"), "sel Attract Repel", "3_displace");
+    ensureChildValue(entry, "centerX", 0.0, "f -1000.0 1000.0", "3_displace");
+    ensureChildValue(entry, "centerY", 0.0, "f -1000.0 1000.0", "3_displace");
+    ensureChildValue(entry, "centerZ", 0.0, "f -1000.0 1000.0", "3_displace");
+    ensureChildValue(entry, "strength", 140.0, "f 0.0 500.0", "3_displace");
+    ensureChildValue(entry, "radius", 320.0, "f 10.0 2000.0", "3_displace");
+    ensureChildValue(entry, "falloff", 1.5, "f 0.25 4.0", "3_displace");
+    ensureChildValue(entry, "measureStrength", std::string("Nothing 0.0 0.0"), "mvarf -250.0 250.0", "3_displace");
+  } else {
+    // Default: Noise / Turbulence
+    entry.value = std::string("Noise");
+    ensureChildValue(entry, "strength", 55.0, "f 0.0 500.0", "3_displace");
+    ensureChildValue(entry, "scale", 0.008, "f 0.0005 0.08", "3_displace");
+    ensureChildValue(entry, "animSpeed", 0.65, "f 0.0 5.0", "3_displace");
+    ensureChildValue(entry, "timeOffset", 0.0, "f -100.0 100.0", "3_displace");
+    ensureChildValue(entry, "axisWeightX", 1.0, "f 0.0 2.0", "3_displace");
+    ensureChildValue(entry, "axisWeightY", 1.0, "f 0.0 2.0", "3_displace");
+    ensureChildValue(entry, "axisWeightZ", 1.0, "f 0.0 2.0", "3_displace");
+    ensureChildValue(entry, "measureStrength", std::string("Nothing 0.0 0.0"), "mvarf -250.0 250.0", "3_displace");
+  }
+}
+
+PropertyEntry createDefaultDisplacementFieldEntry(std::string_view fieldType) {
+  PropertyEntry e;
+  e.typeTag = "_child Noise RadialWave Attractor";
+  e.groupTag = "3_displace";
+  seedDisplacementFieldChildren(e, fieldType);
+  return e;
 }
 
 Element createDefaultElement(ElementType type) {
@@ -883,6 +943,100 @@ Element createDefaultElement(ElementType type) {
       break;
     }
 
+    case ElementType::ParticleForm: {
+      el.displayName = "Particle Form";
+      addBaseElementProperties(el.props, id, iota::core::BlendMode::Add);
+      el.props.setVec2("scale", {1.0f, 1.0f}, 0.0f, 4.0f, "0_general");
+
+      // Base Form distribution
+      el.props.setString("distribution", "Grid", "sel Grid Sphere SphereGrid Box Torus ImagePlane Mesh", "1_form");
+      el.props.setString("meshAsset", "", "asset", "1_form");
+      el.props.setString("meshSampleMode", "Surface", "sel Surface Vertices", "1_form");
+      el.props.setInt("gridX", 32, 1, 512, "1_form");
+      el.props.setInt("gridY", 1, 1, 512, "1_form");
+      el.props.setInt("gridZ", 32, 1, 512, "1_form");
+      el.props.setInt("particleCount", 4096, 16, 100000, "1_form");
+      el.props.setFloat("sizeX", 520.0f, 10.0f, 2000.0f, "1_form");
+      el.props.setFloat("sizeY", 260.0f, 10.0f, 2000.0f, "1_form");
+      el.props.setFloat("sizeZ", 520.0f, 10.0f, 2000.0f, "1_form");
+      el.props.setFloat("spacing", 1.0f, 0.1f, 4.0f, "1_form");
+      el.props.setFloat("torusMinorRadius", 0.35f, 0.05f, 0.95f, "1_form");
+      el.props.setBool("boxSurfaceOnly", false, "1_form", "b");
+      el.props.setFloat("randomness", 0.0f, 0.0f, 1.0f, "1_form");
+      el.props.setInt("seed", 1337, 0, 999999, "1_form");
+
+      // Particle appearance
+      el.props.setFloat("particleSize", 5.5f, 0.3f, 80.0f, "2_particle");
+      el.props.setString("particleShape", "GlowSphere", "sel GlowSphere Sphere Star BokehRing", "2_particle");
+      el.props.setFloat("feather", 0.45f, 0.02f, 1.0f, "2_particle");
+      el.props.setColorArgb("particleColor", {115, 215, 255, 255}, "crgba", "2_particle");
+      el.props.setColorArgb("particleColor2", {255, 110, 210, 255}, "crgba", "2_particle");
+      el.props.setFloat("particleOpacity", 0.90f, 0.0f, 1.0f, "2_particle");
+      el.props.setFloat("rimFocus", 0.0f, 0.0f, 1.0f, "2_particle");
+      el.props.setFloat("hdrIntensity", 1.35f, 0.0f, 8.0f, "2_particle");
+
+      // Procedural GPU displacement + composable displacement field stack
+      el.props.setFloat("displaceStrength", 48.0f, 0.0f, 500.0f, "3_displace");
+      el.props.setFloat("noiseScale", 0.006f, 0.0005f, 0.08f, "3_displace");
+      el.props.setFloat("animSpeed", 0.45f, 0.0f, 5.0f, "3_displace");
+      el.props.setFloat("timeOffset", 0.0f, -100.0f, 100.0f, "3_displace");
+      el.props.setBool("displaceClampRadius", false, "3_displace", "b");
+      {
+        auto& fields = el.props.getOrAdd("displacementFields");
+        fields.value = std::string{};
+        fields.typeTag = "_dyn";
+        fields.groupTag = "3_displace";
+      }
+
+      // 3D camera & form orientation
+      el.props.setFloat("cameraDistance", 680.0f, 80.0f, 4000.0f, "4_camera");
+      el.props.setFloat("perspectiveFov", 55.0f, 15.0f, 120.0f, "4_camera");
+      el.props.setFloat("cameraOrbitYaw", 24.0f, -360.0f, 360.0f, "4_camera");
+      el.props.setFloat("cameraOrbitPitch", 28.0f, -89.0f, 89.0f, "4_camera");
+      el.props.setFloat("formRotateX", 0.0f, -360.0f, 360.0f, "4_camera");
+      el.props.setFloat("formRotateY", 0.0f, -360.0f, 360.0f, "4_camera");
+      el.props.setFloat("formRotateZ", 0.0f, -360.0f, 360.0f, "4_camera");
+      el.props.setBool("dofEnabled", false, "4_camera", "b");
+      el.props.setFloat("dofFocusDistance", 680.0f, 80.0f, 4000.0f, "4_camera");
+      el.props.setFloat("dofFocusRange", 220.0f, 10.0f, 2000.0f, "4_camera");
+      el.props.setFloat("dofMaxBlur", 0.75f, 0.0f, 1.0f, "4_camera");
+      el.props.setFloat("dofBokehExpand", 1.2f, 0.0f, 3.0f, "4_camera");
+
+      // Audio-reactive modulation (MVar)
+      el.props.setMVar("measureDisplaceStrength", MVariableFloat{{{"Nothing", 0.0f, 0.0f}}}, "mvarf -250.0 250.0", "5_audio");
+      el.props.setMVar("measureParticleSize", MVariableFloat{{{"Nothing", 0.0f, 0.0f}}}, "mvarf -20.0 40.0", "5_audio");
+      el.props.setMVar("measureParticleColor", MVariableFloat{{{"Nothing", 0.0f, 0.0f}}}, "mvarf 0.0 1.0", "5_audio");
+      el.props.setMVar("measureParticleOpacity", MVariableFloat{{{"Nothing", 0.0f, 0.0f}}}, "mvarf -1.0 1.0", "5_audio");
+      el.props.setMVar("measureNoiseScale", MVariableFloat{{{"Nothing", 0.0f, 0.0f}}}, "mvarf -0.04 0.04", "5_audio");
+      el.props.setMVar("measureCameraOrbit", MVariableFloat{{{"Nothing", 0.0f, 0.0f}}}, "mvarf2 -180.0 180.0", "5_audio");
+      el.props.setString("audioReactMode", "Off", "sel Off RadialInward RadialOutward RadialBoth", "5_audio");
+      el.props.setFloat("audioReactStrength", 0.0f, 0.0f, 500.0f, "5_audio");
+      el.props.setBool("audioReactSymmetry", true, "5_audio", "b");
+      el.props.setFloat("audioReactFreqRange", 0.65f, 0.1f, 1.0f, "5_audio");
+      el.props.setFloat("audioReactHarmonicWarp", 0.35f, 0.0f, 2.0f, "5_audio");
+
+      // Source Layer Map (Image / Composition sampling)
+      el.props.setBool("sourceMapEnabled", false, "6_sourceMap", "b");
+      el.props.setString("sourceMapImage", "", "img internalres:placeholderart5", "6_sourceMap");
+      el.props.setVec2("sourceMapScale", {1.0f, 1.0f}, 0.05f, 8.0f, "6_sourceMap");
+      el.props.setVec2("sourceMapOffset", {0.0f, 0.0f}, -2.0f, 2.0f, "6_sourceMap");
+      el.props.setBool("sourceMapFlipX", false, "6_sourceMap", "b");
+      el.props.setBool("sourceMapFlipY", false, "6_sourceMap", "b");
+      el.props.setBool("sourceMapKeepAspect", true, "6_sourceMap", "b");
+      el.props.setString("sourceMapWrap", "Clamp", "sel Clamp Repeat", "6_sourceMap");
+      el.props.setFloat("sourceColorMix", 1.0f, 0.0f, 1.0f, "6_sourceMap");
+      el.props.setString("sourceOpacityChannel", "Alpha", "sel None Alpha Luminance LumaTimesAlpha", "6_sourceMap");
+      el.props.setFloat("sourceOpacityStrength", 1.0f, 0.0f, 1.0f, "6_sourceMap");
+      el.props.setString("sourceSizeChannel", "None", "sel None Luminance Alpha LumaTimesAlpha", "6_sourceMap");
+      el.props.setFloat("sourceSizeMin", 0.25f, 0.0f, 4.0f, "6_sourceMap");
+      el.props.setFloat("sourceSizeMax", 1.75f, 0.0f, 4.0f, "6_sourceMap");
+      el.props.setBool("sourceSizeInvert", false, "6_sourceMap", "b");
+      el.props.setString("sourceVisibilityChannel", "LumaTimesAlpha", "sel None Alpha Luminance LumaTimesAlpha", "6_sourceMap");
+      el.props.setFloat("sourceVisibilityThreshold", 0.05f, 0.0f, 1.0f, "6_sourceMap");
+      el.props.setFloat("sourceDepthDisplacement", 0.0f, -400.0f, 400.0f, "6_sourceMap");
+      break;
+    }
+
     case ElementType::SoundKeys: {
       el.displayName = "Sound Keys";
       el.props.setInt("_id", id, 0, 0, "", "ih");
@@ -1307,6 +1461,10 @@ bool isVideoAssetUri(std::string_view uriOrPath) noexcept {
          endsWithCI(uriOrPath, ".avi");
 }
 
+bool isMeshAssetUri(std::string_view uriOrPath) noexcept {
+  return endsWithCI(uriOrPath, ".obj");
+}
+
 bool isVertexShaderAssetUri(std::string_view uri) noexcept {
   return endsWithCI(uri, ".vert") || endsWithCI(uri, ".vsh") || endsWithCI(uri, ".vs");
 }
@@ -1352,6 +1510,15 @@ bool assignAssetToElement(Element& el, std::string_view uri, bool asMask) {
       return true;
     case ElementType::Particles:
       setUriPropertyPreservingMeta(el.props, "customImage", uri, "pimg internalres:particle_blur01", "appearance");
+      return true;
+    case ElementType::ParticleForm:
+      if (isMeshAssetUri(uri)) {
+        setUriPropertyPreservingMeta(el.props, "meshAsset", uri, "asset", "1_form");
+        el.props.setString("distribution", "Mesh", "sel Grid Sphere Box Torus ImagePlane Mesh", "1_form");
+      } else {
+        setUriPropertyPreservingMeta(el.props, "sourceMapImage", uri, "img internalres:placeholderart5", "6_sourceMap");
+        el.props.setBool("sourceMapEnabled", true, "6_sourceMap", "b");
+      }
       return true;
     case ElementType::RgbSplitEffect:
       setUriPropertyPreservingMeta(el.props, "targetImage", uri, "img composition:1", "1_appearance");

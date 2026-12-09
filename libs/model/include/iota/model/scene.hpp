@@ -52,7 +52,8 @@ enum class ElementType {
   TwitchEffect,
   Video,
   Shape,
-  Null
+  Null,
+  ParticleForm
 };
 
 ElementType elementTypeFromString(std::string_view name) noexcept;
@@ -198,6 +199,8 @@ struct Project {
 };
 
 Element createDefaultElement(ElementType type);
+PropertyEntry createDefaultDisplacementFieldEntry(std::string_view fieldType);
+void seedDisplacementFieldChildren(PropertyEntry& entry, std::string_view fieldType);
 Composition createDefaultComposition(int index);
 Project createStarterProject();
 
@@ -221,6 +224,7 @@ bool renameLocalAsset(Project& project, std::string_view oldName, std::string_vi
 int removeUnusedLocalAssets(Project& project);
 bool assignAssetToElement(Element& el, std::string_view uri, bool asMask = false);
 [[nodiscard]] bool isVideoAssetUri(std::string_view uriOrPath) noexcept;
+[[nodiscard]] bool isMeshAssetUri(std::string_view uriOrPath) noexcept;
 
 // Helpers to ensure Base transform props exist cleanly on newly created Elements
 void addBaseElementProperties(PropertyBag& props, int id, iota::core::BlendMode defaultBlend);

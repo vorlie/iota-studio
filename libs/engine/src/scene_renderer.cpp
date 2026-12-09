@@ -22,6 +22,7 @@
 #include "iota/dsp/filters.hpp"
 #include "iota/engine/builtin_shaders.hpp"
 #include "iota/engine/layout.hpp"
+#include "iota/engine/particle_form.hpp"
 #include "iota/engine/particle_system.hpp"
 #include "iota/engine/shader_params.hpp"
 #include "iota/engine/shake_eval.hpp"
@@ -984,6 +985,7 @@ struct SceneRenderer::Impl {
   iota::rhi::ShaderHandle shTemporalBlur{};
   iota::rhi::ShaderHandle shParticle{};
   iota::rhi::ShaderHandle shParticleInstanced{};
+  iota::rhi::ShaderHandle shParticleForm{};
   iota::rhi::ShaderHandle shBarsGpu{};
   iota::rhi::ShaderHandle shShake{};
   iota::rhi::ShaderHandle shTwitch{};
@@ -1062,6 +1064,8 @@ struct SceneRenderer::Impl {
   std::unordered_map<uint64_t, BarsStaticConfig> barsStaticCache;
   std::unordered_map<uint64_t, ParticleStaticConfig> particleStaticCache;
   std::unordered_map<int, ParticleSystem> particleSystems;
+  std::unordered_map<int, ParticleFormCache> particleFormCaches;
+  std::unordered_map<std::string, std::vector<uint8_t>> meshFileCache;
   std::unordered_map<int, std::vector<EmitterSamplePoint>> cachedEmitterSamples;
 
   struct MotionBlurPrevTransform {
@@ -1191,6 +1195,8 @@ struct SceneRenderer::Impl {
     if (!shParticle) return false;
     shParticleInstanced = device->createShader(shaders::kParticleInstancedVert, shaders::kParticleFrag, outError);
     if (!shParticleInstanced) return false;
+    shParticleForm = device->createShader(shaders::kParticleFormVert, shaders::kParticleFrag, outError);
+    if (!shParticleForm) return false;
     shBarsGpu = device->createShader(shaders::kBarsGpuVert, shaders::kBufferFrag, outError);
     if (!shBarsGpu) return false;
     shShake = device->createShader(shaders::kBufferVert, shaders::kShakeFrag, outError);
@@ -1216,7 +1222,7 @@ struct SceneRenderer::Impl {
     shCubemapEquirect = device->createShader(shaders::kBlurFullscreenVert, shaders::kCubemapEquirectPreviewFrag, outError);
     if (!shCubemapEquirect) return false;
 
-    for (auto sh : {shBuffer, shFxLight, shRgbSplit, shMotionBlur, shParticle, shParticleInstanced, shBarsGpu, shShake, shTwitch, shVideoYuv, shShapeSdf}) {
+    for (auto sh : {shBuffer, shFxLight, shRgbSplit, shMotionBlur, shParticle, shParticleInstanced, shParticleForm, shBarsGpu, shShake, shTwitch, shVideoYuv, shShapeSdf}) {
       device->setUniformFloat(sh, "u_hdrGain", 1.0f);
     }
     return true;
@@ -1615,7 +1621,7 @@ struct SceneRenderer::Impl {
             }
           }
         }
-        for (const char* propName : {"customImage", "MaskImage", "targetImage", "TargetImage1", "TargetImage2", "TargetImage3", "emitterLayer"}) {
+        for (const char* propName : {"customImage", "MaskImage", "targetImage", "TargetImage1", "TargetImage2", "TargetImage3", "emitterLayer", "sourceMapImage"}) {
           const auto val = getStringCI(el.props, propName);
           if (val.empty() || asciiEqualsIgnoreCase(val, "composition:0")) {
             continue;
@@ -3108,6 +3114,307 @@ struct SceneRenderer::Impl {
       device->drawQuadInstanced(scratchInstances);
       if (stats) stats->drawCalls += 1;
     }
+  }
+
+  void renderParticleFormElement(const iota::model::Project& project,
+                                 int compIdx,
+                                 int elemIdx,
+                                 const iota::model::Element& el,
+                                 const iota::dsp::MVarEvalContext& mctx,
+                                 float layerFade,
+                                 RenderFrameStats* stats) {
+    const auto& p = el.props;
+    const int rid = el.runtimeId();
+    auto& cache = particleFormCaches[rid];
+
+    const LayoutSpec layout = extractLayoutSpec(project, compIdx, elemIdx, el, mvarEval, mctx);
+    const iota::core::RectF rect = computeElementRect(layout, width, height);
+    const float layerRotRad = computeTotalRotationRadians(layout);
+
+    ParticleFormLayoutConfig layoutCfg;
+    layoutCfg.distribution = particleFormDistributionFromString(getStringViewCI(p, "distribution", "Grid"));
+    layoutCfg.gridX = getIntCI(p, "gridX", 32);
+    layoutCfg.gridY = getIntCI(p, "gridY", 1);
+    layoutCfg.gridZ = getIntCI(p, "gridZ", 32);
+    layoutCfg.particleCount = getIntCI(p, "particleCount", 4096);
+    layoutCfg.sizeX = getFloatCI(p, "sizeX", 520.0f);
+    layoutCfg.sizeY = getFloatCI(p, "sizeY", 260.0f);
+    layoutCfg.sizeZ = getFloatCI(p, "sizeZ", 520.0f);
+    layoutCfg.spacing = getFloatCI(p, "spacing", 1.0f);
+    layoutCfg.torusMinorRadius = getFloatCI(p, "torusMinorRadius", 0.35f);
+    layoutCfg.boxSurfaceOnly = getBoolCI(p, "boxSurfaceOnly", false);
+    layoutCfg.meshVerticesOnly = asciiEqualsIgnoreCase(getStringViewCI(p, "meshSampleMode", "Surface"), "Vertices");
+    layoutCfg.randomness = getFloatCI(p, "randomness", 0.0f);
+    layoutCfg.seed = getIntCI(p, "seed", 1337);
+    layoutCfg.color = getColorArgbCI(p, "particleColor", {115, 215, 255, 255});
+    layoutCfg.opacity = std::clamp(getFloatCI(p, "particleOpacity", 0.90f), 0.0f, 1.0f);
+
+    std::span<const uint8_t> meshBytes;
+    if (layoutCfg.distribution == ParticleFormDistribution::Mesh) {
+      const std::string meshUri = getStringCI(p, "meshAsset", "");
+      if (!meshUri.empty()) {
+        if (meshUri.rfind("local:", 0) == 0) {
+          const std::string assetName = meshUri.substr(6);
+          if (auto it = project.localAssets.find(assetName); it != project.localAssets.end()) {
+            meshBytes = it->second;
+          }
+        } else {
+          auto fit = meshFileCache.find(meshUri);
+          if (fit == meshFileCache.end()) {
+            std::vector<uint8_t> loaded;
+            std::ifstream f(iota::core::pathFromUtf8(meshUri), std::ios::binary);
+            if (f) {
+              loaded.assign(std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>());
+            }
+            fit = meshFileCache.emplace(meshUri, std::move(loaded)).first;
+          }
+          meshBytes = fit->second;
+        }
+      }
+      layoutCfg.meshContentHash = hashBytesFnv1a(meshBytes);
+    }
+
+    cache.rebuildIfNeeded(layoutCfg, meshBytes);
+    const auto& instances = cache.instances();
+    if (instances.empty()) {
+      return;
+    }
+
+    if (stats) {
+      stats->activeParticles += static_cast<uint32_t>(instances.size());
+    }
+
+    auto blend = iota::core::blendModeFromString(getStringCI(p, "blendMode", "Add"));
+    if (layerFade < 0.999f && blend == iota::core::BlendMode::Opaque) {
+      blend = iota::core::BlendMode::Alpha;
+    }
+    const float premulRgb = (blend == iota::core::BlendMode::Add ||
+                             blend == iota::core::BlendMode::Screen ||
+                             blend == iota::core::BlendMode::PreMulAlpha)
+                                ? 1.0f
+                                : 0.0f;
+
+    ParticleShapeType shapeType = particleShapeTypeFromString(getStringViewCI(p, "particleShape", "GlowSphere"));
+    if (shapeType == ParticleShapeType::Sprite) {
+      shapeType = ParticleShapeType::GlowSphere;
+    }
+    const float feather = std::clamp(getFloatCI(p, "feather", 0.45f), 0.02f, 1.0f);
+
+    // Evaluate MVar audio modulations via shared MVarEvaluator (zero CPU layout rebuilds)
+    const float modDisplace = mvarEval.evaluateScalar(
+        iota::dsp::MVarEvaluator::makeKey(rid, "measureDisplaceStrength"),
+        p.getMVar("measureDisplaceStrength"), mctx);
+    const float modSize = mvarEval.evaluateScalar(
+        iota::dsp::MVarEvaluator::makeKey(rid, "measureParticleSize"),
+        p.getMVar("measureParticleSize"), mctx);
+    const float modColorMix = std::clamp(mvarEval.evaluateScalar(
+        iota::dsp::MVarEvaluator::makeKey(rid, "measureParticleColor"),
+        p.getMVar("measureParticleColor"), mctx), 0.0f, 1.0f);
+    const float modOpacity = mvarEval.evaluateScalar(
+        iota::dsp::MVarEvaluator::makeKey(rid, "measureParticleOpacity"),
+        p.getMVar("measureParticleOpacity"), mctx);
+    const float modNoiseScale = mvarEval.evaluateScalar(
+        iota::dsp::MVarEvaluator::makeKey(rid, "measureNoiseScale"),
+        p.getMVar("measureNoiseScale"), mctx);
+    const iota::core::Vec2 modOrbit = mvarEval.evaluateVec2(
+        iota::dsp::MVarEvaluator::makeKey(rid, "measureCameraOrbit"),
+        p.getMVar("measureCameraOrbit"), mctx);
+
+    const float particleSize = std::clamp(getFloatCI(p, "particleSize", 5.5f) + modSize, 0.3f, 80.0f);
+    const float displaceStrength = std::clamp(getFloatCI(p, "displaceStrength", 48.0f) + modDisplace, 0.0f, 500.0f);
+    const float noiseScale = std::clamp(getFloatCI(p, "noiseScale", 0.006f) + modNoiseScale, 0.0005f, 0.08f);
+    const float animSpeed = std::clamp(getFloatCI(p, "animSpeed", 0.45f), 0.0f, 5.0f);
+    const float timeOffset = getFloatCI(p, "timeOffset", 0.0f);
+
+    const iota::core::ColorRgba col1 = layoutCfg.color;
+    const iota::core::ColorRgba col2 = getColorArgbCI(p, "particleColor2", {255, 110, 210, 255});
+    const float rF = (static_cast<float>(col1.r) + (static_cast<float>(col2.r) - static_cast<float>(col1.r)) * modColorMix) / 255.0f;
+    const float gF = (static_cast<float>(col1.g) + (static_cast<float>(col2.g) - static_cast<float>(col1.g)) * modColorMix) / 255.0f;
+    const float bF = (static_cast<float>(col1.b) + (static_cast<float>(col2.b) - static_cast<float>(col1.b)) * modColorMix) / 255.0f;
+    const float aBase = (static_cast<float>(col1.a) + (static_cast<float>(col2.a) - static_cast<float>(col1.a)) * modColorMix) / 255.0f;
+    const float finalOpacity = std::clamp(layoutCfg.opacity + modOpacity, 0.0f, 1.0f);
+    const float aF = std::clamp(aBase * finalOpacity, 0.0f, 1.0f);
+
+    constexpr float kDegToRad = 3.14159265358979323846f / 180.0f;
+    const float camDist = std::clamp(getFloatCI(p, "cameraDistance", 680.0f), 80.0f, 4000.0f);
+    const float fovDeg = std::clamp(getFloatCI(p, "perspectiveFov", 55.0f), 15.0f, 120.0f);
+    const float camOrbitYaw = (getFloatCI(p, "cameraOrbitYaw", 24.0f) + modOrbit.x) * kDegToRad;
+    const float camOrbitPitch = std::clamp(getFloatCI(p, "cameraOrbitPitch", 28.0f) + modOrbit.y, -89.0f, 89.0f) * kDegToRad;
+    const float formRotX = getFloatCI(p, "formRotateX", 0.0f) * kDegToRad;
+    const float formRotY = getFloatCI(p, "formRotateY", 0.0f) * kDegToRad;
+    const float formRotZ = getFloatCI(p, "formRotateZ", 0.0f) * kDegToRad;
+
+    const float minDim = static_cast<float>(std::max(1, std::min(width, height)));
+    const float focalPx = (0.5f * minDim) / std::max(0.05f, std::tan(0.5f * fovDeg * kDegToRad));
+
+    std::array<DisplacementFieldGpuData, kMaxDisplacementFields> fieldData{};
+    std::array<std::string_view, kMaxDisplacementFields> fieldKeys{};
+    std::array<const iota::model::PropertyEntry*, kMaxDisplacementFields> fieldEntries{};
+    const int activeFieldCount = extractDisplacementFields(
+        findPropCI(p, "displacementFields"), fieldData, &fieldKeys, &fieldEntries);
+
+    // Apply per-field measureStrength MVar audio modulation
+    for (int fi = 0; fi < activeFieldCount; ++fi) {
+      const auto* fe = fieldEntries[static_cast<size_t>(fi)];
+      if (!fe) continue;
+      if (const auto* ms = fe->findChild("measureStrength")) {
+        if (const auto* sv = std::get_if<std::string>(&ms->value); sv && !sv->empty() && sv->rfind("Nothing", 0) != 0) {
+          const auto mvar = iota::model::parseMVarString(*sv);
+          const float delta = mvarEval.evaluateScalar(
+              iota::dsp::MVarEvaluator::makeKey(rid, fieldKeys[static_cast<size_t>(fi)]), mvar, mctx);
+          auto& fd = fieldData[static_cast<size_t>(fi)];
+          if (fd.a[0] > 1.5f && fd.a[0] < 2.5f) {
+            fd.a[1] = std::clamp(fd.a[1] + delta, -500.0f, 500.0f);  // RadialWave amplitude
+          } else {
+            fd.a[1] = std::clamp(fd.a[1] + delta, 0.0f, 500.0f);     // Noise / Attractor strength
+          }
+        }
+      }
+    }
+
+    static constexpr const char* kFieldUniformA[kMaxDisplacementFields] = {
+        "u_pfFieldA[0]", "u_pfFieldA[1]", "u_pfFieldA[2]", "u_pfFieldA[3]",
+        "u_pfFieldA[4]", "u_pfFieldA[5]", "u_pfFieldA[6]", "u_pfFieldA[7]"};
+    static constexpr const char* kFieldUniformB[kMaxDisplacementFields] = {
+        "u_pfFieldB[0]", "u_pfFieldB[1]", "u_pfFieldB[2]", "u_pfFieldB[3]",
+        "u_pfFieldB[4]", "u_pfFieldB[5]", "u_pfFieldB[6]", "u_pfFieldB[7]"};
+    static constexpr const char* kFieldUniformC[kMaxDisplacementFields] = {
+        "u_pfFieldC[0]", "u_pfFieldC[1]", "u_pfFieldC[2]", "u_pfFieldC[3]",
+        "u_pfFieldC[4]", "u_pfFieldC[5]", "u_pfFieldC[6]", "u_pfFieldC[7]"};
+
+    device->setBlendMode(blend);
+    device->useShader(shParticleForm);
+    device->setUniformMat4(shParticleForm, "u_projView", makeOrthoProjView(width, height));
+    device->setUniformVec2(shParticleForm, "u_layerCenter", rect.centerX(), rect.centerY());
+    device->setUniformVec2(shParticleForm, "u_layerScale", layout.scale.x, layout.scale.y);
+    device->setUniformFloat(shParticleForm, "u_layerRot", layerRotRad);
+    device->setUniformVec3(shParticleForm, "u_formRotate", formRotX, formRotY, formRotZ);
+    device->setUniformFloat(shParticleForm, "u_camOrbitYaw", camOrbitYaw);
+    device->setUniformFloat(shParticleForm, "u_camOrbitPitch", camOrbitPitch);
+    device->setUniformFloat(shParticleForm, "u_camDist", camDist);
+    device->setUniformFloat(shParticleForm, "u_focalPx", focalPx);
+    device->setUniformFloat(shParticleForm, "u_particleSize", particleSize);
+    device->setUniformVec4(shParticleForm, "u_particleColor", rF, gF, bF, aF);
+    device->setUniformFloat(shParticleForm, "u_displaceStrength", displaceStrength);
+    device->setUniformFloat(shParticleForm, "u_noiseScale", noiseScale);
+    device->setUniformFloat(shParticleForm, "u_time", static_cast<float>(mctx.totalTimeSec));
+    device->setUniformFloat(shParticleForm, "u_animSpeed", animSpeed);
+    device->setUniformFloat(shParticleForm, "u_timeOffset", timeOffset);
+    device->setUniformInt(shParticleForm, "u_pfFieldCount", activeFieldCount);
+    for (int fi = 0; fi < activeFieldCount; ++fi) {
+      const auto& fd = fieldData[static_cast<size_t>(fi)];
+      device->setUniformVec4(shParticleForm, kFieldUniformA[fi], fd.a[0], fd.a[1], fd.a[2], fd.a[3]);
+      device->setUniformVec4(shParticleForm, kFieldUniformB[fi], fd.b[0], fd.b[1], fd.b[2], fd.b[3]);
+      device->setUniformVec4(shParticleForm, kFieldUniformC[fi], fd.c[0], fd.c[1], fd.c[2], fd.c[3]);
+    }
+
+    device->bindTexture(0, texWhite);
+    device->setUniformInt(shParticleForm, "u_texture", 0);
+
+    // Optional Source Layer Map (Image or Composition texture sampled in kParticleFormVert)
+    const bool srcEnabledProp = getBoolCI(p, "sourceMapEnabled", false);
+    const std::string srcUri = getStringCI(p, "sourceMapImage", "");
+    bool srcActive = false;
+    ResolvedTexture srcTex{texWhite, 1, 1, false};
+    if (srcEnabledProp && !srcUri.empty() && !asciiEqualsIgnoreCase(srcUri, "composition:0")) {
+      const int compRefIdx = iota::model::resolveCompositionRefIndex(project, srcUri);
+      if (compRefIdx != compIdx) {
+        srcTex = resolveTextureUri(project, srcUri);
+        if (srcTex.tex && srcTex.texW > 0 && srcTex.texH > 0) {
+          srcActive = true;
+        }
+      }
+    }
+    device->bindTexture(1, srcActive ? srcTex.tex : texWhite);
+    device->setUniformInt(shParticleForm, "u_sourceMap", 1);
+    device->setUniformFloat(shParticleForm, "u_srcEnabled", srcActive ? 1.0f : 0.0f);
+    if (srcActive) {
+      auto parseSourceChannel = [](std::string_view s) noexcept -> float {
+        if (asciiEqualsIgnoreCase(s, "Alpha")) return 1.0f;
+        if (asciiEqualsIgnoreCase(s, "Luminance")) return 2.0f;
+        if (asciiEqualsIgnoreCase(s, "LumaTimesAlpha")) return 3.0f;
+        return 0.0f;
+      };
+      const iota::core::Vec2 mapScale = p.getVec2("sourceMapScale", {1.0f, 1.0f});
+      const iota::core::Vec2 mapOffset = p.getVec2("sourceMapOffset", {0.0f, 0.0f});
+      const bool flipX = getBoolCI(p, "sourceMapFlipX", false);
+      const bool flipY = getBoolCI(p, "sourceMapFlipY", false);
+      const bool keepAspect = getBoolCI(p, "sourceMapKeepAspect", true);
+      const bool wrapRepeat = asciiEqualsIgnoreCase(getStringViewCI(p, "sourceMapWrap", "Clamp"), "Repeat");
+
+      float aspectAdjX = 1.0f;
+      float aspectAdjY = 1.0f;
+      if (keepAspect && srcTex.texW > 0 && srcTex.texH > 0) {
+        const float formW = std::max(1.0f, layoutCfg.sizeX);
+        const float formH = std::max(1.0f,
+            (layoutCfg.distribution == ParticleFormDistribution::Grid && layoutCfg.gridY <= 1)
+                ? layoutCfg.sizeZ
+                : layoutCfg.sizeY);
+        const float formAspect = formW / formH;
+        const float texAspect = static_cast<float>(srcTex.texW) / static_cast<float>(srcTex.texH);
+        if (formAspect > texAspect) {
+          aspectAdjX = formAspect / texAspect;
+        } else {
+          aspectAdjY = texAspect / formAspect;
+        }
+      }
+
+      const float colorMix = std::clamp(getFloatCI(p, "sourceColorMix", 1.0f), 0.0f, 1.0f);
+      const float depthDisp = std::clamp(getFloatCI(p, "sourceDepthDisplacement", 0.0f), -400.0f, 400.0f);
+      const float opCh = parseSourceChannel(getStringViewCI(p, "sourceOpacityChannel", "Alpha"));
+      const float opStrength = std::clamp(getFloatCI(p, "sourceOpacityStrength", 1.0f), 0.0f, 1.0f);
+      const float visCh = parseSourceChannel(getStringViewCI(p, "sourceVisibilityChannel", "LumaTimesAlpha"));
+      const float visThresh = std::clamp(getFloatCI(p, "sourceVisibilityThreshold", 0.05f), 0.0f, 1.0f);
+      const float szCh = parseSourceChannel(getStringViewCI(p, "sourceSizeChannel", "None"));
+      const float szMin = std::clamp(getFloatCI(p, "sourceSizeMin", 0.25f), 0.0f, 4.0f);
+      const float szMax = std::clamp(getFloatCI(p, "sourceSizeMax", 1.75f), 0.0f, 4.0f);
+      const float szInv = getBoolCI(p, "sourceSizeInvert", false) ? 1.0f : 0.0f;
+
+      device->setUniformVec4(shParticleForm, "u_srcScaleOffset", mapScale.x, mapScale.y, mapOffset.x, mapOffset.y);
+      device->setUniformVec4(shParticleForm, "u_srcFlags",
+                             flipX ? 1.0f : 0.0f, flipY ? 1.0f : 0.0f,
+                             srcTex.isFbo ? 1.0f : 0.0f, wrapRepeat ? 1.0f : 0.0f);
+      device->setUniformVec4(shParticleForm, "u_srcAspectColor", aspectAdjX, aspectAdjY, colorMix, depthDisp);
+      device->setUniformVec4(shParticleForm, "u_srcOpVis", opCh, opStrength, visCh, visThresh);
+      device->setUniformVec4(shParticleForm, "u_srcSize", szCh, szMin, szMax, szInv);
+    }
+    const bool dofEnabled = getBoolCI(p, "dofEnabled", false);
+    const float dofFocusDist = std::clamp(getFloatCI(p, "dofFocusDistance", camDist), 80.0f, 4000.0f);
+    const float dofFocusRange = std::clamp(getFloatCI(p, "dofFocusRange", 220.0f), 10.0f, 2000.0f);
+    const float dofMaxBlur = dofEnabled ? std::clamp(getFloatCI(p, "dofMaxBlur", 0.75f), 0.0f, 1.0f) : 0.0f;
+    const float dofBokehExpand = std::clamp(getFloatCI(p, "dofBokehExpand", 1.2f), 0.0f, 3.0f);
+    device->setUniformVec4(shParticleForm, "u_dofParams", dofFocusDist, dofFocusRange, dofMaxBlur, dofBokehExpand);
+
+    // Per-particle GPU FFT Spectrum Audio React + Shell Clamp + Rim Focus
+    device->bindTexture(2, spectrumTex ? spectrumTex : texBlack);
+    device->setUniformInt(shParticleForm, "u_spectrumTex", 2);
+    const std::string_view arModeStr = getStringViewCI(p, "audioReactMode", "Off");
+    float arMode = 0.0f;
+    if (asciiEqualsIgnoreCase(arModeStr, "RadialInward")) arMode = 1.0f;
+    else if (asciiEqualsIgnoreCase(arModeStr, "RadialOutward")) arMode = 2.0f;
+    else if (asciiEqualsIgnoreCase(arModeStr, "RadialBoth")) arMode = 3.0f;
+    const float arStrength = std::clamp(getFloatCI(p, "audioReactStrength", 0.0f), 0.0f, 500.0f);
+    const float arFreqRange = std::clamp(getFloatCI(p, "audioReactFreqRange", 0.65f), 0.1f, 1.0f);
+    const float arHarmonic = std::clamp(getFloatCI(p, "audioReactHarmonicWarp", 0.35f), 0.0f, 2.0f);
+    device->setUniformVec4(shParticleForm, "u_audioReact", arMode, arStrength, arFreqRange, arHarmonic);
+
+    const float clampRad = getBoolCI(p, "displaceClampRadius", false) ? 1.0f : 0.0f;
+    const float rimFocus = std::clamp(getFloatCI(p, "rimFocus", 0.0f), 0.0f, 1.0f);
+    const float arSym = getBoolCI(p, "audioReactSymmetry", true) ? 1.0f : 0.0f;
+    device->setUniformVec4(shParticleForm, "u_shellParams", clampRad, rimFocus, arSym, 0.0f);
+
+    device->setUniformInt(shParticleForm, "u_particleShape", static_cast<int>(shapeType));
+    device->setUniformFloat(shParticleForm, "u_feather", feather);
+    device->setUniformFloat(shParticleForm, "u_premulRgb", premulRgb);
+    device->setUniformFloat(shParticleForm, "u_hdrGain", evalElementHdrGain(el, mctx));
+    device->setUniformFloat(shParticleForm, "u_layerFade", std::clamp(layerFade, 0.0f, 1.0f));
+    const float glowSize = (shapeType == ParticleShapeType::GlowSphere) ? 2.6f : 1.0f;
+    device->setUniformFloat(shParticleForm, "u_glowSize", glowSize);
+    device->setUniformFloat(shParticleForm, "u_glowOpacity", 0.38f);
+    device->setUniformFloat(shParticleForm, "u_glowFeather", 0.85f);
+
+    device->drawQuadInstanced(instances);
+    if (stats) stats->drawCalls += 1;
   }
 
   void renderTextElement(const iota::model::Project& project,
@@ -4929,11 +5236,13 @@ void SceneRenderer::shutdown() {
     vs.resetSource(impl_->device);
   }
   impl_->videoStates.clear();
+  impl_->particleFormCaches.clear();
+  impl_->meshFileCache.clear();
 
   for (auto* sh : {&impl_->shBuffer, &impl_->shFxLight, &impl_->shKawaseDown, &impl_->shKawaseUp,
                    &impl_->shGaussianSep, &impl_->shRadialBlur, &impl_->shRgbSplit,
                    &impl_->shMotionBlur, &impl_->shTemporalBlur, &impl_->shParticle,
-                   &impl_->shParticleInstanced, &impl_->shBarsGpu, &impl_->shShake, &impl_->shTwitch,
+                   &impl_->shParticleInstanced, &impl_->shParticleForm, &impl_->shBarsGpu, &impl_->shShake, &impl_->shTwitch,
                    &impl_->shBloomPrefilter, &impl_->shBloomDown, &impl_->shBloomUp,
                    &impl_->shTonemap, &impl_->shFxaa, &impl_->shVideoYuv, &impl_->shShapeSdf, &impl_->shProgBlend}) {
     if (*sh) {
@@ -4957,6 +5266,8 @@ void SceneRenderer::resetSimulation() {
   impl_->barsStaticCache.clear();
   impl_->particleStaticCache.clear();
   impl_->particleSystems.clear();
+  impl_->particleFormCaches.clear();
+  impl_->meshFileCache.clear();
   impl_->cachedEmitterSamples.clear();
   impl_->motionBlurPrevTransforms.clear();
   impl_->twitchPrevPoses.clear();
@@ -5462,6 +5773,15 @@ iota::rhi::RenderTargetHandle SceneRenderer::renderFrame(const iota::model::Proj
         case iota::model::ElementType::Particles:
           impl_->renderParticlesElement(project, compIdx, eIdx, elRef, targetRt, compMctx, fadeVal, outStats);
           break;
+        case iota::model::ElementType::ParticleForm:
+          if (allowOwnMaskScratch && hasActiveMaskProp(elRef.props)) {
+            impl_->beginMaskScratchPass();
+            impl_->renderParticleFormElement(project, compIdx, eIdx, elRef, compMctx, fadeVal, outStats);
+            impl_->finishMaskScratchPass(targetRt, project, elRef, outStats);
+          } else {
+            impl_->renderParticleFormElement(project, compIdx, eIdx, elRef, compMctx, fadeVal, outStats);
+          }
+          break;
         case iota::model::ElementType::Text:
         case iota::model::ElementType::StatText:
         case iota::model::ElementType::AppLogo:
@@ -5740,6 +6060,7 @@ iota::rhi::RenderTargetHandle SceneRenderer::renderFrame(const iota::model::Proj
   for (const int prevRid : impl_->prevActiveElementIds) {
     if (currActiveElementIds.find(prevRid) == currActiveElementIds.end()) {
       impl_->particleSystems.erase(prevRid);
+      impl_->particleFormCaches.erase(prevRid);
       impl_->cachedEmitterSamples.erase(prevRid);
       impl_->motionBlurPrevTransforms.erase(prevRid);
       impl_->twitchPrevPoses.erase(prevRid);
