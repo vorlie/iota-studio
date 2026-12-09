@@ -20,17 +20,23 @@
 #include "iota/audio/audio_decoder.hpp"
 #include "iota/audio/audio_engine.hpp"
 #include "iota/engine/scene_renderer.hpp"
+#include "iota/engine/shader_params.hpp"
 #include "iota/model/scene.hpp"
 #include "iota/preset_io/preset_io.hpp"
 #include "iota/rhi/webgl2_device.hpp"
 
+#include <nlohmann/json.hpp>
+
 #include <algorithm>
+#include <cctype>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
+#include <cstdlib>
 #include <memory>
 #include <mutex>
 #include <span>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -85,12 +91,15 @@ struct AndroidEngineState {
   int surfaceHeight = 720;
   int renderWidth = 1280;
   int renderHeight = 720;
+  int maxRenderEdge = 1280;  // 1280 = 720p, 1920 = 1080p, 0 = Native surface resolution
 
   std::chrono::steady_clock::time_point lastFrameTime{};
+  std::chrono::steady_clock::time_point fpsWindowStart{};
   bool hasLastFrameTime = false;
+  int fpsWindowFrames = 0;
   double totalTimeSec = 0.0;
   double fallbackPlayTimeSec = 0.0;
-  float smoothedFps = 60.0f;
+  float measuredFps = 0.0f;
   std::string gpuSummary;
 };
 
@@ -99,6 +108,7 @@ AndroidEngineState gState;
 void computeRenderResolution(const iota::model::Project& project,
                              int surfW,
                              int surfH,
+                             int maxEdge,
                              int& outRenderW,
                              int& outRenderH,
                              float& outScaleX,
@@ -115,7 +125,6 @@ void computeRenderResolution(const iota::model::Project& project,
   const float surfAspect =
       (surfW > 0 && surfH > 0) ? (static_cast<float>(surfW) / static_cast<float>(surfH)) : projAspect;
 
-  // Letterbox/pillarbox scale for the fullscreen quad on the physical GLSurfaceView.
   if (surfAspect > projAspect) {
     outScaleX = projAspect / surfAspect;
     outScaleY = 1.0f;
@@ -124,18 +133,22 @@ void computeRenderResolution(const iota::model::Project& project,
     outScaleY = surfAspect / projAspect;
   }
 
-  // Cap internal render resolution at 1280px on the longest edge for smooth mobile playback.
-  constexpr int kMaxRenderEdge = 1280;
-  int targetW = std::min(std::max(surfW, 320), kMaxRenderEdge);
-  int targetH = std::min(std::max(surfH, 320), kMaxRenderEdge);
+  // Fit inside the physical surface viewport (preserving project aspect), capped by maxEdge when > 0.
+  const int fittedW = (surfAspect > projAspect)
+                          ? static_cast<int>(std::lround(static_cast<float>(surfH) * projAspect))
+                          : surfW;
+  const int fittedH = (surfAspect > projAspect)
+                          ? surfH
+                          : static_cast<int>(std::lround(static_cast<float>(surfW) / projAspect));
+
+  const int cap = (maxEdge > 0) ? maxEdge : std::max(fittedW, fittedH);
   if (projAspect >= 1.0f) {
-    outRenderW = std::max(320, std::min(targetW, kMaxRenderEdge));
+    outRenderW = std::max(320, std::min(fittedW, cap));
     outRenderH = std::max(180, static_cast<int>(std::lround(static_cast<float>(outRenderW) / projAspect)));
   } else {
-    outRenderH = std::max(320, std::min(targetH, kMaxRenderEdge));
+    outRenderH = std::max(320, std::min(fittedH, cap));
     outRenderW = std::max(180, static_cast<int>(std::lround(static_cast<float>(outRenderH) * projAspect)));
   }
-  // Keep even dimensions.
   outRenderW = (outRenderW + 1) & ~1;
   outRenderH = (outRenderH + 1) & ~1;
 }
@@ -143,10 +156,8 @@ void computeRenderResolution(const iota::model::Project& project,
 void ensureAudioInitializedLocked() {
   if (!gState.audio) {
     gState.audio = std::make_unique<iota::audio::AudioEngine>();
-    // Seed with a looping synthetic bass pulse so audio-reactive presets respond immediately.
     auto track = iota::audio::createSyntheticSineTrack(
         65.0f, 16.0, 44100, 0.45f, "65 Hz Synth Pulse");
-    // Modulate amplitude with a 128 BPM kick envelope so bars/beat detectors react visibly.
     const double sr = static_cast<double>(track.sampleRate);
     for (size_t i = 0; i < track.monoPcm.size(); ++i) {
       const double t = static_cast<double>(i) / sr;
@@ -162,7 +173,7 @@ void ensureAudioInitializedLocked() {
     }
     std::string audioErr;
     if (gState.audio->loadTrack(std::move(track), &audioErr)) {
-      gState.audio->setVolume(0.0f);  // Muted by default for the synthetic placeholder tone
+      gState.audio->setVolume(0.0f);
       gState.audio->play();
     } else {
       IOTA_LOGE("Failed to load synthetic audio track: %s", audioErr.c_str());
@@ -186,6 +197,190 @@ void shutdownGlLocked() {
   gState.glReady = false;
 }
 
+std::string prettifyKey(std::string_view key) {
+  std::string raw(key);
+  if (raw.rfind("u_", 0) == 0 && raw.size() > 2) {
+    raw = raw.substr(2);
+  }
+  std::string out;
+  out.reserve(raw.size() + 8);
+  for (size_t i = 0; i < raw.size(); ++i) {
+    const char c = raw[i];
+    if (c == '_') {
+      if (!out.empty() && out.back() != ' ') out.push_back(' ');
+      continue;
+    }
+    if (i > 0 && std::isupper(static_cast<unsigned char>(c)) &&
+        std::islower(static_cast<unsigned char>(raw[i - 1]))) {
+      out.push_back(' ');
+    }
+    if (out.empty() || out.back() == ' ') {
+      out.push_back(static_cast<char>(std::toupper(static_cast<unsigned char>(c))));
+    } else {
+      out.push_back(c);
+    }
+  }
+  return out;
+}
+
+void parseTypeTagBounds(std::string_view tag,
+                        std::string& outHead,
+                        bool& outHasBounds,
+                        float& outMin,
+                        float& outMax) {
+  outHead.clear();
+  outHasBounds = false;
+  outMin = 0.0f;
+  outMax = 1.0f;
+  std::istringstream iss{std::string(tag)};
+  iss >> outHead;
+  float a = 0.0f;
+  float b = 1.0f;
+  if (iss >> a >> b) {
+    outHasBounds = true;
+    outMin = std::min(a, b);
+    outMax = std::max(a, b);
+  }
+}
+
+bool shouldSkipPropKey(std::string_view key) {
+  if (key.empty() || key[0] == '_') return true;
+  if (key == "visible" || key == "fragmentShader" || key == "vertexShader" ||
+      key == "shaderCode" || key == "customImage" || key == "maskImage" ||
+      key == "displacementFields" || key == "sourceMapImage" || key == "meshObjPath" ||
+      key == "meshObjData" || key == "text" || key == "fontFileName") {
+    return true;
+  }
+  return false;
+}
+
+nlohmann::json serializeElementProps(const iota::model::Element& el) {
+  nlohmann::json propsJson = nlohmann::json::array();
+
+  for (const auto& item : el.props.items()) {
+    const std::string& key = item.key;
+    const auto& entry = item.entry;
+    if (shouldSkipPropKey(key)) continue;
+
+    std::string head;
+    bool hasBounds = false;
+    float minVal = 0.0f;
+    float maxVal = 1.0f;
+    parseTypeTagBounds(entry.typeTag, head, hasBounds, minVal, maxVal);
+
+    const std::string label =
+        (entry.hint.has_value() && !entry.hint->empty()) ? *entry.hint : prettifyKey(key);
+
+    if (head == "b" || std::holds_alternative<bool>(entry.value)) {
+      propsJson.push_back({
+          {"key", key},
+          {"label", label},
+          {"kind", "bool"},
+          {"group", entry.groupTag},
+          {"boolVal", el.props.getBool(key, false)},
+      });
+    } else if (head == "crgba" || head == "crgb") {
+      const auto c = el.props.getColorArgb(key, {255, 255, 255, 255});
+      const uint32_t argb = (static_cast<uint32_t>(c.a) << 24) |
+                            (static_cast<uint32_t>(c.r) << 16) |
+                            (static_cast<uint32_t>(c.g) << 8) |
+                            static_cast<uint32_t>(c.b);
+      propsJson.push_back({
+          {"key", key},
+          {"label", label},
+          {"kind", "color"},
+          {"group", entry.groupTag},
+          {"colorVal", static_cast<int32_t>(argb)},
+      });
+    } else if (head == "i" || head == "i_blend" || head == "i_scale") {
+      const int v = el.props.getInt(key, 0);
+      if (!hasBounds) {
+        minVal = 0.0f;
+        maxVal = std::max(10.0f, static_cast<float>(std::abs(v) * 2));
+      }
+      propsJson.push_back({
+          {"key", key},
+          {"label", label},
+          {"kind", "int"},
+          {"group", entry.groupTag},
+          {"intVal", v},
+          {"min", minVal},
+          {"max", maxVal},
+      });
+    } else if (head == "f" || head == "f_r" || head == "mvarf") {
+      float v = 0.0f;
+      if (head == "mvarf") {
+        const auto mv = el.props.getMVar(key);
+        v = mv.slots.empty() ? 0.0f : mv.slots[0].a;
+      } else {
+        v = el.props.getFloat(key, 0.0f);
+      }
+      if (!hasBounds) {
+        minVal = (v < 0.0f) ? (v * 2.0f) : 0.0f;
+        maxVal = std::max(1.0f, std::abs(v) * 2.0f);
+      }
+      if (maxVal <= minVal) maxVal = minVal + 1.0f;
+      propsJson.push_back({
+          {"key", key},
+          {"label", label},
+          {"kind", "float"},
+          {"group", entry.groupTag},
+          {"floatVal", v},
+          {"min", minVal},
+          {"max", maxVal},
+      });
+    }
+  }
+  return propsJson;
+}
+
+iota::model::Element* findTargetElementLocked(int compIdx, int elemIdx, int effectIdx) {
+  if (compIdx < 0 || compIdx >= static_cast<int>(gState.project.compositions.size())) {
+    return nullptr;
+  }
+  auto& comp = gState.project.compositions[static_cast<size_t>(compIdx)];
+  if (elemIdx == -1) {
+    if (effectIdx >= 0 && effectIdx < static_cast<int>(comp.effects.size())) {
+      return &comp.effects[static_cast<size_t>(effectIdx)];
+    }
+    return nullptr;
+  }
+  if (elemIdx < 0 || elemIdx >= static_cast<int>(comp.elements.size())) {
+    return nullptr;
+  }
+  auto& el = comp.elements[static_cast<size_t>(elemIdx)];
+  if (effectIdx >= 0) {
+    if (effectIdx < static_cast<int>(el.effects.size())) {
+      return &el.effects[static_cast<size_t>(effectIdx)];
+    }
+    return nullptr;
+  }
+  return &el;
+}
+
+void syncAllCustomShadersLocked() {
+  for (auto& comp : gState.project.compositions) {
+    for (auto& el : comp.elements) {
+      if (el.type == iota::model::ElementType::CustomShader) {
+        const std::string code = el.props.getString("fragmentShader", "");
+        if (!code.empty()) {
+          const auto specs = iota::engine::parseShaderParamAnnotations(code);
+          iota::engine::syncShaderParamsToElementProps(el, specs);
+        }
+      }
+      for (auto& fx : el.effects) {
+        if (fx.type == iota::model::ElementType::CustomShader) {
+          const std::string code = fx.props.getString("fragmentShader", "");
+          if (!code.empty()) {
+            const auto specs = iota::engine::parseShaderParamAnnotations(code);
+            iota::engine::syncShaderParamsToElementProps(fx, specs);
+          }
+        }
+      }
+    }
+  }
+}
+
 }  // namespace
 
 extern "C" {
@@ -194,7 +389,6 @@ JNIEXPORT jboolean JNICALL
 Java_dev_vorlie_iotastudio_IotaNative_nativeInit(JNIEnv* /*env*/, jobject /*thiz*/) {
   std::lock_guard<std::mutex> lock(gState.mutex);
 
-  // Re-creating EGL surface (e.g. app resume) requires tearing down stale GL handles first.
   shutdownGlLocked();
   ensureAudioInitializedLocked();
 
@@ -243,6 +437,14 @@ Java_dev_vorlie_iotastudio_IotaNative_nativeResize(JNIEnv* /*env*/,
   IOTA_LOGI("Surface resized: %dx%d", gState.surfaceWidth, gState.surfaceHeight);
 }
 
+JNIEXPORT void JNICALL
+Java_dev_vorlie_iotastudio_IotaNative_nativeSetRenderQuality(JNIEnv* /*env*/,
+                                                             jobject /*thiz*/,
+                                                             jint maxEdge) {
+  std::lock_guard<std::mutex> lock(gState.mutex);
+  gState.maxRenderEdge = std::max(0, static_cast<int>(maxEdge));
+}
+
 JNIEXPORT jfloatArray JNICALL
 Java_dev_vorlie_iotastudio_IotaNative_nativeRenderFrame(JNIEnv* env, jobject /*thiz*/) {
   float telemetry[8] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
@@ -259,6 +461,9 @@ Java_dev_vorlie_iotastudio_IotaNative_nativeRenderFrame(JNIEnv* env, jobject /*t
       gState.renderer->invalidateLocalAssets();
       gState.renderer->resetSimulation();
       gState.pendingProjectReset = false;
+      gState.hasLastFrameTime = false;
+      gState.fpsWindowFrames = 0;
+      gState.measuredFps = 0.0f;
     }
 
     const auto now = std::chrono::steady_clock::now();
@@ -267,16 +472,25 @@ Java_dev_vorlie_iotastudio_IotaNative_nativeRenderFrame(JNIEnv* env, jobject /*t
       const double elapsed =
           std::chrono::duration<double>(now - gState.lastFrameTime).count();
       dt = static_cast<float>(std::clamp(elapsed, 1.0 / 240.0, 0.1));
-      if (elapsed > 1e-5) {
-        const float instantFps = static_cast<float>(1.0 / elapsed);
-        gState.smoothedFps = gState.smoothedFps * 0.9f + instantFps * 0.1f;
+      gState.fpsWindowFrames++;
+      const double windowElapsed =
+          std::chrono::duration<double>(now - gState.fpsWindowStart).count();
+      if (windowElapsed >= 0.5) {
+        gState.measuredFps = static_cast<float>(
+            static_cast<double>(gState.fpsWindowFrames) / windowElapsed);
+        gState.fpsWindowStart = now;
+        gState.fpsWindowFrames = 0;
+      } else if (gState.measuredFps <= 0.0f && elapsed > 1e-5) {
+        gState.measuredFps = static_cast<float>(1.0 / elapsed);
       }
+    } else {
+      gState.fpsWindowStart = now;
+      gState.fpsWindowFrames = 0;
     }
     gState.lastFrameTime = now;
     gState.hasLastFrameTime = true;
     gState.totalTimeSec += dt;
 
-    // Loop audio smoothly if it reaches the end of the track.
     const double dur = gState.audio->durationSeconds();
     double playTime = gState.fallbackPlayTimeSec;
     if (gState.audio->hasTrack() && gState.audio->isAudioDeviceReady()) {
@@ -302,6 +516,7 @@ Java_dev_vorlie_iotastudio_IotaNative_nativeRenderFrame(JNIEnv* env, jobject /*t
     computeRenderResolution(gState.project,
                             gState.surfaceWidth,
                             gState.surfaceHeight,
+                            gState.maxRenderEdge,
                             renderW,
                             renderH,
                             scaleX,
@@ -315,14 +530,13 @@ Java_dev_vorlie_iotastudio_IotaNative_nativeRenderFrame(JNIEnv* env, jobject /*t
     timing.playAccumTimeSec = playTime;
     timing.isExporting = false;
     timing.fxaaEnabled = true;
-    timing.fpsStat = gState.smoothedFps;
+    timing.fpsStat = gState.measuredFps;
 
     iota::engine::RenderFrameStats stats;
     gState.device->beginFrame();
     const auto finalRt = gState.renderer->renderFrame(
         gState.project, *gState.audio, timing, renderW, renderH, {}, &stats);
 
-    // Present final offscreen texture onto default FBO 0 (letterboxed/pillarboxed).
     gState.device->bindRenderTarget({}, gState.surfaceWidth, gState.surfaceHeight);
     gState.device->setScissor(false);
     gState.device->setBlendMode(iota::core::BlendMode::Opaque);
@@ -338,7 +552,7 @@ Java_dev_vorlie_iotastudio_IotaNative_nativeRenderFrame(JNIEnv* env, jobject /*t
     }
     gState.device->endFrame();
 
-    telemetry[0] = gState.smoothedFps;
+    telemetry[0] = gState.measuredFps;
     telemetry[1] = static_cast<float>(stats.activeParticles);
     telemetry[2] = static_cast<float>(stats.drawCalls);
     telemetry[3] = static_cast<float>(playTime);
@@ -377,6 +591,7 @@ Java_dev_vorlie_iotastudio_IotaNative_nativeLoadProjectBytes(JNIEnv* env,
   {
     std::lock_guard<std::mutex> lock(gState.mutex);
     gState.project = std::move(*loaded);
+    syncAllCustomShadersLocked();
     gState.pendingProjectReset = true;
   }
   IOTA_LOGI("Loaded project (%zu bytes, %zu compositions)",
@@ -409,7 +624,53 @@ Java_dev_vorlie_iotastudio_IotaNative_nativeLoadAudioFile(JNIEnv* env,
   if (gState.playing) {
     gState.audio->play();
   }
-  IOTA_LOGI("Loaded audio: %s (%.1fs)", pathStr.c_str(), gState.audio->durationSeconds());
+  IOTA_LOGI("Loaded audio file: %s (%.1fs)", pathStr.c_str(), gState.audio->durationSeconds());
+  return env->NewStringUTF("");
+}
+
+JNIEXPORT jstring JNICALL
+Java_dev_vorlie_iotastudio_IotaNative_nativeLoadAudioPcm(JNIEnv* env,
+                                                         jobject /*thiz*/,
+                                                         jfloatArray pcmArray,
+                                                         jint sampleRate,
+                                                         jint channels,
+                                                         jstring title) {
+  if (!pcmArray || sampleRate <= 0 || channels <= 0) {
+    return env->NewStringUTF("Invalid PCM audio buffer");
+  }
+  const jsize len = env->GetArrayLength(pcmArray);
+  if (len <= 0) {
+    return env->NewStringUTF("Empty PCM buffer");
+  }
+
+  iota::audio::AudioTrackData track;
+  track.sampleRate = static_cast<int>(sampleRate);
+  track.channels = static_cast<int>(channels);
+  if (title) {
+    const char* tChars = env->GetStringUTFChars(title, nullptr);
+    if (tChars) track.title = tChars;
+    env->ReleaseStringUTFChars(title, tChars);
+  }
+  track.interleavedPcm.resize(static_cast<size_t>(len));
+  env->GetFloatArrayRegion(pcmArray, 0, len, track.interleavedPcm.data());
+  iota::audio::rebuildMonoAndDuration(track);
+
+  std::lock_guard<std::mutex> lock(gState.mutex);
+  ensureAudioInitializedLocked();
+  std::string err;
+  if (!gState.audio->loadTrack(std::move(track), &err)) {
+    IOTA_LOGE("AudioEngine::loadTrack(PCM) failed: %s", err.c_str());
+    return env->NewStringUTF(err.empty() ? "Failed to load PCM audio" : err.c_str());
+  }
+  gState.audio->setVolume(1.0f);
+  gState.audio->seekSeconds(0.0);
+  gState.fallbackPlayTimeSec = 0.0;
+  if (gState.playing) {
+    gState.audio->play();
+  }
+  IOTA_LOGI("Loaded MediaCodec PCM audio: %.1fs @ %d Hz",
+            gState.audio->durationSeconds(),
+            static_cast<int>(sampleRate));
   return env->NewStringUTF("");
 }
 
@@ -437,6 +698,235 @@ Java_dev_vorlie_iotastudio_IotaNative_nativeSeek(JNIEnv* /*env*/,
   gState.fallbackPlayTimeSec = clamped;
   if (gState.audio && gState.audio->hasTrack()) {
     gState.audio->seekSeconds(clamped);
+  }
+}
+
+JNIEXPORT jstring JNICALL
+Java_dev_vorlie_iotastudio_IotaNative_nativeGetSceneJson(JNIEnv* env, jobject /*thiz*/) {
+  std::lock_guard<std::mutex> lock(gState.mutex);
+  syncAllCustomShadersLocked();
+
+  nlohmann::json root;
+  root["mainCompIndex"] = iota::model::resolveMainCompositionIndex(gState.project);
+  nlohmann::json comps = nlohmann::json::array();
+
+  for (size_t ci = 0; ci < gState.project.compositions.size(); ++ci) {
+    const auto& comp = gState.project.compositions[ci];
+    nlohmann::json cJson;
+    cJson["index"] = static_cast<int>(ci);
+    cJson["name"] = comp.displayName.empty() ? ("Comp " + std::to_string(ci + 1)) : comp.displayName;
+    nlohmann::json layers = nlohmann::json::array();
+
+    for (size_t ei = 0; ei < comp.elements.size(); ++ei) {
+      const auto& el = comp.elements[ei];
+      if (el.type == iota::model::ElementType::AudioProvider) continue;
+      const std::string fallbackName = std::string(iota::model::elementTypeToString(el.type));
+      layers.push_back({
+          {"elemIndex", static_cast<int>(ei)},
+          {"effectIndex", -1},
+          {"name", el.displayName.empty() ? fallbackName : el.displayName},
+          {"type", fallbackName},
+          {"visible", el.props.getBool("visible", true)},
+          {"props", serializeElementProps(el)},
+      });
+      for (size_t fi = 0; fi < el.effects.size(); ++fi) {
+        const auto& fx = el.effects[fi];
+        const std::string fxType = std::string(iota::model::elementTypeToString(fx.type));
+        layers.push_back({
+            {"elemIndex", static_cast<int>(ei)},
+            {"effectIndex", static_cast<int>(fi)},
+            {"name", "↳ " + (fx.displayName.empty() ? fxType : fx.displayName)},
+            {"type", fxType},
+            {"visible", fx.props.getBool("visible", true)},
+            {"props", serializeElementProps(fx)},
+        });
+      }
+    }
+    for (size_t fi = 0; fi < comp.effects.size(); ++fi) {
+      const auto& fx = comp.effects[fi];
+      const std::string fxType = std::string(iota::model::elementTypeToString(fx.type));
+      layers.push_back({
+          {"elemIndex", -1},
+          {"effectIndex", static_cast<int>(fi)},
+          {"name", "FX: " + (fx.displayName.empty() ? fxType : fx.displayName)},
+          {"type", fxType},
+          {"visible", fx.props.getBool("visible", true)},
+          {"props", serializeElementProps(fx)},
+      });
+    }
+
+    cJson["layers"] = std::move(layers);
+    comps.push_back(std::move(cJson));
+  }
+
+  root["compositions"] = std::move(comps);
+  const std::string serialized = root.dump();
+  return env->NewStringUTF(serialized.c_str());
+}
+
+JNIEXPORT void JNICALL
+Java_dev_vorlie_iotastudio_IotaNative_nativeSetLayerVisible(JNIEnv* /*env*/,
+                                                            jobject /*thiz*/,
+                                                            jint compIdx,
+                                                            jint elemIdx,
+                                                            jint effectIdx,
+                                                            jboolean visible) {
+  std::lock_guard<std::mutex> lock(gState.mutex);
+  if (auto* el = findTargetElementLocked(compIdx, elemIdx, effectIdx)) {
+    el->props.setBool("visible", visible == JNI_TRUE);
+  }
+}
+
+JNIEXPORT void JNICALL
+Java_dev_vorlie_iotastudio_IotaNative_nativeSetPropertyFloat(JNIEnv* env,
+                                                             jobject /*thiz*/,
+                                                             jint compIdx,
+                                                             jint elemIdx,
+                                                             jint effectIdx,
+                                                             jstring key,
+                                                             jfloat value) {
+  if (!key) return;
+  const char* kChars = env->GetStringUTFChars(key, nullptr);
+  std::string keyStr = kChars ? kChars : "";
+  env->ReleaseStringUTFChars(key, kChars);
+
+  std::lock_guard<std::mutex> lock(gState.mutex);
+  if (auto* el = findTargetElementLocked(compIdx, elemIdx, effectIdx)) {
+    if (auto* entry = el->props.find(keyStr)) {
+      std::string head;
+      bool hasBounds = false;
+      float minVal = 0.0f;
+      float maxVal = 1.0f;
+      parseTypeTagBounds(entry->typeTag, head, hasBounds, minVal, maxVal);
+      if (head == "mvarf") {
+        auto mv = el->props.getMVar(keyStr);
+        if (mv.slots.empty()) {
+          mv = iota::model::MVariableFloat::constant(value);
+        } else {
+          mv.slots[0].a = value;
+          mv.slots[0].b = value;
+        }
+        el->props.setMVar(keyStr, mv, entry->typeTag, entry->groupTag);
+      } else {
+        el->props.setFloat(keyStr, value, minVal, maxVal, entry->groupTag);
+      }
+    } else {
+      el->props.setFloat(keyStr, value);
+    }
+  }
+}
+
+JNIEXPORT void JNICALL
+Java_dev_vorlie_iotastudio_IotaNative_nativeSetPropertyInt(JNIEnv* env,
+                                                           jobject /*thiz*/,
+                                                           jint compIdx,
+                                                           jint elemIdx,
+                                                           jint effectIdx,
+                                                           jstring key,
+                                                           jint value) {
+  if (!key) return;
+  const char* kChars = env->GetStringUTFChars(key, nullptr);
+  std::string keyStr = kChars ? kChars : "";
+  env->ReleaseStringUTFChars(key, kChars);
+
+  std::lock_guard<std::mutex> lock(gState.mutex);
+  if (auto* el = findTargetElementLocked(compIdx, elemIdx, effectIdx)) {
+    if (auto* entry = el->props.find(keyStr)) {
+      std::string head;
+      bool hasBounds = false;
+      float minVal = 0.0f;
+      float maxVal = 100.0f;
+      parseTypeTagBounds(entry->typeTag, head, hasBounds, minVal, maxVal);
+      el->props.setInt(keyStr,
+                       static_cast<int>(value),
+                       static_cast<int>(minVal),
+                       static_cast<int>(maxVal),
+                       entry->groupTag,
+                       head.empty() ? "i" : head);
+    } else {
+      el->props.setInt(keyStr, static_cast<int>(value));
+    }
+  }
+}
+
+JNIEXPORT void JNICALL
+Java_dev_vorlie_iotastudio_IotaNative_nativeSetPropertyBool(JNIEnv* env,
+                                                            jobject /*thiz*/,
+                                                            jint compIdx,
+                                                            jint elemIdx,
+                                                            jint effectIdx,
+                                                            jstring key,
+                                                            jboolean value) {
+  if (!key) return;
+  const char* kChars = env->GetStringUTFChars(key, nullptr);
+  std::string keyStr = kChars ? kChars : "";
+  env->ReleaseStringUTFChars(key, kChars);
+
+  std::lock_guard<std::mutex> lock(gState.mutex);
+  if (auto* el = findTargetElementLocked(compIdx, elemIdx, effectIdx)) {
+    el->props.setBool(keyStr, value == JNI_TRUE);
+  }
+}
+
+JNIEXPORT void JNICALL
+Java_dev_vorlie_iotastudio_IotaNative_nativeSetPropertyColor(JNIEnv* env,
+                                                             jobject /*thiz*/,
+                                                             jint compIdx,
+                                                             jint elemIdx,
+                                                             jint effectIdx,
+                                                             jstring key,
+                                                             jint argb) {
+  if (!key) return;
+  const char* kChars = env->GetStringUTFChars(key, nullptr);
+  std::string keyStr = kChars ? kChars : "";
+  env->ReleaseStringUTFChars(key, kChars);
+
+  const uint32_t u = static_cast<uint32_t>(argb);
+  const iota::core::ColorRgba rgba{
+      static_cast<uint8_t>((u >> 16) & 0xFFu),
+      static_cast<uint8_t>((u >> 8) & 0xFFu),
+      static_cast<uint8_t>(u & 0xFFu),
+      static_cast<uint8_t>((u >> 24) & 0xFFu),
+  };
+
+  std::lock_guard<std::mutex> lock(gState.mutex);
+  if (auto* el = findTargetElementLocked(compIdx, elemIdx, effectIdx)) {
+    std::string tag = "crgba";
+    std::string group = "1_appearance";
+    if (auto* entry = el->props.find(keyStr)) {
+      if (!entry->typeTag.empty()) tag = entry->typeTag;
+      if (!entry->groupTag.empty()) group = entry->groupTag;
+    }
+    el->props.setColorArgb(keyStr, rgba, tag, group);
+  }
+}
+
+JNIEXPORT void JNICALL
+Java_dev_vorlie_iotastudio_IotaNative_nativeOrbitCamera(JNIEnv* /*env*/,
+                                                        jobject /*thiz*/,
+                                                        jfloat deltaYawDeg,
+                                                        jfloat deltaPitchDeg) {
+  std::lock_guard<std::mutex> lock(gState.mutex);
+  for (auto& comp : gState.project.compositions) {
+    for (auto& el : comp.elements) {
+      if (el.type == iota::model::ElementType::ParticleForm) {
+        const float yaw = el.props.getFloat("cameraOrbitYaw", 0.0f) + deltaYawDeg;
+        const float pitch = std::clamp(
+            el.props.getFloat("cameraOrbitPitch", 18.0f) + deltaPitchDeg, -85.0f, 85.0f);
+        el.props.setFloat("cameraOrbitYaw", std::fmod(yaw + 540.0f, 360.0f) - 180.0f, -180.0f, 180.0f, "4_camera");
+        el.props.setFloat("cameraOrbitPitch", pitch, -85.0f, 85.0f, "4_camera");
+      } else if (el.type == iota::model::ElementType::CustomShader) {
+        if (el.props.contains("u_cameraTilt")) {
+          const float tilt = std::clamp(
+              el.props.getFloat("u_cameraTilt", 0.24f) + deltaPitchDeg * 0.008f, -1.2f, 1.2f);
+          el.props.setFloat("u_cameraTilt", tilt, -1.2f, 1.2f, "2_shaderParams");
+        }
+        if (el.props.contains("u_cameraYaw")) {
+          const float yaw = el.props.getFloat("u_cameraYaw", 0.0f) + deltaYawDeg * 0.015f;
+          el.props.setFloat("u_cameraYaw", yaw, -3.14159f, 3.14159f, "2_shaderParams");
+        }
+      }
+    }
   }
 }
 

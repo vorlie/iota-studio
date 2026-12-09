@@ -21,6 +21,7 @@ target_link_libraries(iota_android
     iota_audio
     iota_model
     iota_core
+    nlohmann_json::nlohmann_json
     android
     EGL
     GLESv3
