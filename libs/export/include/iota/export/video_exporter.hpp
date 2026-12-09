@@ -23,7 +23,9 @@
 #include <filesystem>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace iota::export_video {
@@ -31,6 +33,7 @@ namespace iota::export_video {
 enum class VideoCodec {
   H264 = 0,
   H265 = 1,
+  AV1 = 2,
 };
 
 enum class VideoEncoderBackend {
@@ -53,6 +56,12 @@ enum class EncoderPreset {
 [[nodiscard]] const char* encoderPresetDisplayName(EncoderPreset preset) noexcept;
 [[nodiscard]] const char* ffmpegEncoderName(VideoEncoderBackend backend, VideoCodec codec) noexcept;
 [[nodiscard]] std::string resolvedEncoderDisplayName(VideoEncoderBackend backend, VideoCodec codec);
+
+/// Formats seconds as "MM:SS.mmm" (e.g. 89.5 -> "01:29.500").
+[[nodiscard]] std::string formatExportTimecode(double seconds);
+
+/// Parses "MM:SS.mmm", "MM:SS:mmm", "MM:SS", "HH:MM:SS.mmm", or plain seconds into seconds.
+[[nodiscard]] std::optional<double> parseExportTimecode(std::string_view text) noexcept;
 
 struct ExportSettings {
   std::filesystem::path outputPath = "output.mp4";
@@ -78,14 +87,19 @@ struct HardwareEncoderCapabilities {
   bool ffmpegAvailable = false;
   bool cpuH264 = false;
   bool cpuH265 = false;
+  bool cpuAv1 = false;
   bool nvencH264 = false;
   bool nvencH265 = false;
+  bool nvencAv1 = false;
   bool amfH264 = false;
   bool amfH265 = false;
+  bool amfAv1 = false;
   bool qsvH264 = false;
   bool qsvH265 = false;
+  bool qsvAv1 = false;
   bool vaapiH264 = false;
   bool vaapiH265 = false;
+  bool vaapiAv1 = false;
 
   [[nodiscard]] bool supports(VideoEncoderBackend backend, VideoCodec codec) const noexcept;
   [[nodiscard]] bool hasAnyHardware() const noexcept;

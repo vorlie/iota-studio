@@ -3583,6 +3583,12 @@ void EditorApp::drawExportModal() {
     openExportModal_ = false;
     exportModalError_.clear();
     exportModalSuccess_.clear();
+    {
+      const std::string sStr = iota::export_video::formatExportTimecode(exportCfg_.startSec);
+      const std::string eStr = iota::export_video::formatExportTimecode(exportCfg_.endSec);
+      std::snprintf(exportStartTcBuf_, sizeof(exportStartTcBuf_), "%s", sStr.c_str());
+      std::snprintf(exportEndTcBuf_, sizeof(exportEndTcBuf_), "%s", eStr.c_str());
+    }
     if (!encoderProbe_.snapshot().probed && !encoderProbe_.isProbing()) {
       encoderProbe_.startAsync();
     }
@@ -3673,6 +3679,7 @@ void EditorApp::drawExportModal() {
     static constexpr iota::export_video::VideoCodec kCodecs[] = {
         iota::export_video::VideoCodec::H264,
         iota::export_video::VideoCodec::H265,
+        iota::export_video::VideoCodec::AV1,
     };
     if (ImGui::BeginCombo("Video Codec", iota::export_video::videoCodecDisplayName(exportCfg_.codec))) {
       for (auto codec : kCodecs) {
@@ -3686,7 +3693,8 @@ void EditorApp::drawExportModal() {
     }
     showWrappedTooltip(
         "H.264 / AVC offers maximum compatibility with Discord, YouTube, and mobile players.\n"
-        "H.265 / HEVC produces smaller files at the same bitrate, especially fast with GPU hardware.");
+        "H.265 / HEVC produces smaller files at the same bitrate.\n"
+        "AV1 delivers the highest compression efficiency (supports NVENC, VA-API, AMF, QSV, and CPU SVT-AV1).");
 
     auto backendOptionLabel = [&](iota::export_video::VideoEncoderBackend b) -> std::string {
       std::string lbl = iota::export_video::videoEncoderBackendDisplayName(b);
@@ -3759,7 +3767,7 @@ void EditorApp::drawExportModal() {
     ImGui::Checkbox("Auto-fallback to CPU if hardware encoder fails", &exportCfg_.fallbackToCpuOnError);
     showWrappedTooltip(
         "When enabled, if a selected GPU encoder is unavailable on the current GPU or driver, export "
-        "automatically falls back to CPU Software (libx264 / libx265) instead of aborting.");
+        "automatically falls back to CPU Software (libx264 / libx265 / libsvtav1) instead of aborting.");
     ImGui::Checkbox("FXAA Anti-Aliasing", &exportCfg_.fxaa);
 
     if (probingHw) {
@@ -3781,11 +3789,71 @@ void EditorApp::drawExportModal() {
     ImGui::EndDisabled();
 
     ImGui::SeparatorText("Time Range & Output");
-    if (ImGui::InputDouble("Start Time (sec)", &exportCfg_.startSec, 0.5, 5.0, "%.2f")) {
-      exportCfg_.startSec = std::max(0.0, exportCfg_.startSec);
+    auto syncExportTimecodeBuffers = [&]() {
+      const std::string sStr = iota::export_video::formatExportTimecode(exportCfg_.startSec);
+      const std::string eStr = iota::export_video::formatExportTimecode(exportCfg_.endSec);
+      std::snprintf(exportStartTcBuf_, sizeof(exportStartTcBuf_), "%s", sStr.c_str());
+      std::snprintf(exportEndTcBuf_, sizeof(exportEndTcBuf_), "%s", eStr.c_str());
+    };
+    if (ImGui::Checkbox("Use MM:SS.mmm time format", &exportUseTimecode_)) {
+      syncExportTimecodeBuffers();
     }
-    if (ImGui::InputDouble("End Time (sec, 0 = full)", &exportCfg_.endSec, 0.5, 5.0, "%.2f")) {
-      exportCfg_.endSec = std::max(0.0, exportCfg_.endSec);
+    showWrappedTooltip(
+        "Enter Start / End times as minutes:seconds.milliseconds (e.g. 01:29.500 or 01:29:500) instead of decimal seconds.");
+
+    if (exportUseTimecode_) {
+      if (ImGui::InputText("Start Time (MM:SS.mmm)", exportStartTcBuf_, sizeof(exportStartTcBuf_),
+                           ImGuiInputTextFlags_EnterReturnsTrue)) {
+        if (auto parsed = iota::export_video::parseExportTimecode(exportStartTcBuf_)) {
+          exportCfg_.startSec = std::max(0.0, *parsed);
+        }
+        syncExportTimecodeBuffers();
+      }
+      if (ImGui::IsItemDeactivatedAfterEdit()) {
+        if (auto parsed = iota::export_video::parseExportTimecode(exportStartTcBuf_)) {
+          exportCfg_.startSec = std::max(0.0, *parsed);
+        }
+        syncExportTimecodeBuffers();
+      }
+
+      if (ImGui::InputText("End Time (MM:SS.mmm, 0 = full)", exportEndTcBuf_, sizeof(exportEndTcBuf_),
+                           ImGuiInputTextFlags_EnterReturnsTrue)) {
+        if (auto parsed = iota::export_video::parseExportTimecode(exportEndTcBuf_)) {
+          exportCfg_.endSec = std::max(0.0, *parsed);
+        }
+        syncExportTimecodeBuffers();
+      }
+      if (ImGui::IsItemDeactivatedAfterEdit()) {
+        if (auto parsed = iota::export_video::parseExportTimecode(exportEndTcBuf_)) {
+          exportCfg_.endSec = std::max(0.0, *parsed);
+        }
+        syncExportTimecodeBuffers();
+      }
+      ImGui::SameLine();
+      if (ImGui::SmallButton("Full")) {
+        exportCfg_.startSec = 0.0;
+        exportCfg_.endSec = 0.0;
+        syncExportTimecodeBuffers();
+      }
+    } else {
+      if (ImGui::InputDouble("Start Time (sec)", &exportCfg_.startSec, 0.5, 5.0, "%.3f")) {
+        exportCfg_.startSec = std::max(0.0, exportCfg_.startSec);
+        syncExportTimecodeBuffers();
+      }
+      if (ImGui::InputDouble("End Time (sec, 0 = full)", &exportCfg_.endSec, 0.5, 5.0, "%.3f")) {
+        exportCfg_.endSec = std::max(0.0, exportCfg_.endSec);
+        syncExportTimecodeBuffers();
+      }
+    }
+    {
+      const double effEnd = (exportCfg_.endSec > exportCfg_.startSec)
+                                ? exportCfg_.endSec
+                                : std::max(exportCfg_.startSec, audio_.durationSeconds());
+      const double effDur = std::max(0.0, effEnd - exportCfg_.startSec);
+      ImGui::TextDisabled("Export span: %s -> %s  (Duration: %s)",
+                          iota::export_video::formatExportTimecode(exportCfg_.startSec).c_str(),
+                          iota::export_video::formatExportTimecode(effEnd).c_str(),
+                          iota::export_video::formatExportTimecode(effDur).c_str());
     }
 
     char outBuf[1024]{};

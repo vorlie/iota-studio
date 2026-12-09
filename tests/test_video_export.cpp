@@ -236,6 +236,57 @@ TEST_CASE("Video export labels, encoder mapping, and fallback resolution") {
     CHECK(autoVaPlan.ffmpegEncoder == "h264_vaapi");
 #endif
   }
+
+  SUBCASE("AV1 codec encoder names, SVT-AV1 numeric presets, and capability summary") {
+    CHECK(std::string(ffmpegEncoderName(VideoEncoderBackend::CpuSoftware, VideoCodec::AV1)) == "libsvtav1");
+    CHECK(std::string(ffmpegEncoderName(VideoEncoderBackend::NvidiaNvenc, VideoCodec::AV1)) == "av1_nvenc");
+    CHECK(std::string(ffmpegEncoderName(VideoEncoderBackend::LinuxVaApi, VideoCodec::AV1)) == "av1_vaapi");
+    CHECK(std::string(ffmpegEncoderName(VideoEncoderBackend::AmdAmf, VideoCodec::AV1)) == "av1_amf");
+    CHECK(std::string(ffmpegEncoderName(VideoEncoderBackend::IntelQsv, VideoCodec::AV1)) == "av1_qsv");
+
+    HardwareEncoderCapabilities av1Caps;
+    av1Caps.probed = true;
+    av1Caps.ffmpegAvailable = true;
+    av1Caps.cpuAv1 = true;
+    av1Caps.vaapiAv1 = true;
+    av1Caps.nvencAv1 = true;
+
+    CHECK(av1Caps.supports(VideoEncoderBackend::CpuSoftware, VideoCodec::AV1));
+    CHECK(av1Caps.supports(VideoEncoderBackend::NvidiaNvenc, VideoCodec::AV1));
+    CHECK(av1Caps.supports(VideoEncoderBackend::LinuxVaApi, VideoCodec::AV1));
+    CHECK(av1Caps.summaryText().find("NVIDIA NVENC (AV1)") != std::string::npos);
+
+    ExportSettings cfg;
+    cfg.codec = VideoCodec::AV1;
+    cfg.encoderBackend = VideoEncoderBackend::CpuSoftware;
+    cfg.encoderPreset = EncoderPreset::Balanced;
+    auto cpuPlan = resolveEncoderSelection(cfg, av1Caps);
+    CHECK(cpuPlan.ok);
+    CHECK(cpuPlan.ffmpegEncoder == "libsvtav1");
+    const auto cpuCmd = buildFfmpegExportCommand(cfg, cpuPlan, 1280, 720, 0.0, 5.0, {}, false);
+    CHECK(cpuCmd.find(L"-c:v libsvtav1") != std::wstring::npos);
+    CHECK(cpuCmd.find(L"-preset 6") != std::wstring::npos);
+    CHECK(cpuCmd.find(L"-tag:v hvc1") == std::wstring::npos);
+
+    cfg.encoderPreset = EncoderPreset::Fast;
+    const auto fastCmd = buildFfmpegExportCommand(cfg, cpuPlan, 1280, 720, 0.0, 5.0, {}, false);
+    CHECK(fastCmd.find(L"-preset 8") != std::wstring::npos);
+  }
+
+  SUBCASE("MM:SS.mmm export timecode formatting and parsing") {
+    CHECK(formatExportTimecode(0.0) == "00:00.000");
+    CHECK(formatExportTimecode(89.5) == "01:29.500");
+    CHECK(formatExportTimecode(270.305) == "04:30.305");
+    CHECK(formatExportTimecode(-5.0) == "00:00.000");
+
+    CHECK(parseExportTimecode("01:29.500").value_or(-1.0) == doctest::Approx(89.5));
+    CHECK(parseExportTimecode("01:29:500").value_or(-1.0) == doctest::Approx(89.5));
+    CHECK(parseExportTimecode("1:30").value_or(-1.0) == doctest::Approx(90.0));
+    CHECK(parseExportTimecode("45.25").value_or(-1.0) == doctest::Approx(45.25));
+    CHECK(parseExportTimecode("01:02:03.250").value_or(-1.0) == doctest::Approx(3723.25));
+    CHECK(!parseExportTimecode("").has_value());
+    CHECK(!parseExportTimecode("abc").has_value());
+  }
 }
 
 TEST_CASE("HardwareEncoderProbe async cancellation and lifecycle are crash-safe") {

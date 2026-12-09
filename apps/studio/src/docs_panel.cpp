@@ -169,7 +169,7 @@ void drawQuickStartPage() {
     ImGui::Bullet();
     ImGui::TextWrapped("Enable the Live MCP Bridge from the MCP menu to inspect or edit compositions, layers, keyframes, and shaders programmatically from compatible AI assistants.");
     ImGui::Bullet();
-    ImGui::TextWrapped("Video Export supports H.264 / H.265 / ProRes MP4/MOV with hardware encoders (NVENC, VAAPI, AMF, Quick Sync, VideoToolbox) and automatic CPU libx264/libx265 fallback. Uncompressed PCM WAV audio works without external codecs.");
+    ImGui::TextWrapped("Video Export supports H.264 / H.265 / AV1 MP4 with hardware encoders (NVENC, VAAPI, AMF, Quick Sync) and automatic CPU libx264/libx265/libsvtav1 fallback. Uncompressed PCM WAV audio works without external codecs.");
     ImGui::Bullet();
     ImGui::TextColored(ImVec4(1.0f, 0.78f, 0.35f, 1.0f),
                        "Backup Warning: Saving over an external legacy mobile .viz preset in Iota Studio updates its schema and makes that overwritten file incompatible with the legacy mobile player.");

@@ -261,6 +261,9 @@ class EditorApp {
   std::string exportModalError_;
   std::string exportModalSuccess_;
   bool openExportModal_ = false;
+  bool exportUseTimecode_ = false;
+  char exportStartTcBuf_[32] = "00:00.000";
+  char exportEndTcBuf_[32] = "00:00.000";
 #else
   int targetFpsSetting_ = 60;
 #endif

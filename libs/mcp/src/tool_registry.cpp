@@ -2973,14 +2973,19 @@ nlohmann::json executeMcpTool(IStudioBridgeTarget& target,
          {
              {"cpu_h264", caps.cpuH264},
              {"cpu_h265", caps.cpuH265},
+             {"cpu_av1", caps.cpuAv1},
              {"nvenc_h264", caps.nvencH264},
              {"nvenc_h265", caps.nvencH265},
+             {"nvenc_av1", caps.nvencAv1},
              {"vaapi_h264", caps.vaapiH264},
              {"vaapi_h265", caps.vaapiH265},
+             {"vaapi_av1", caps.vaapiAv1},
              {"amf_h264", caps.amfH264},
              {"amf_h265", caps.amfH265},
+             {"amf_av1", caps.amfAv1},
              {"qsv_h264", caps.qsvH264},
              {"qsv_h265", caps.qsvH265},
+             {"qsv_av1", caps.qsvAv1},
          }},
     });
   }
@@ -3021,12 +3026,14 @@ nlohmann::json executeMcpTool(IStudioBridgeTarget& target,
     }
 
     const std::string codecStr = args.value("codec", std::string("h264"));
-    if (eqCI(codecStr, "h265") || eqCI(codecStr, "hevc")) {
+    if (eqCI(codecStr, "av1")) {
+      cfg.codec = iota::export_video::VideoCodec::AV1;
+    } else if (eqCI(codecStr, "h265") || eqCI(codecStr, "hevc")) {
       cfg.codec = iota::export_video::VideoCodec::H265;
     } else if (eqCI(codecStr, "h264") || eqCI(codecStr, "avc")) {
       cfg.codec = iota::export_video::VideoCodec::H264;
     } else {
-      return makeToolErr("Invalid codec '" + codecStr + "'. Use 'h264' or 'h265'.");
+      return makeToolErr("Invalid codec '" + codecStr + "'. Use 'h264', 'h265', or 'av1'.");
     }
 
     const std::string backendStr = args.value("encoder_backend", std::string("auto"));

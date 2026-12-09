@@ -116,7 +116,15 @@ std::string trimWhitespace(std::string_view s) {
 }
 
 const char* codecShortLabel(VideoCodec codec) noexcept {
-  return (codec == VideoCodec::H265) ? "H.265 / HEVC" : "H.264 / AVC";
+  switch (codec) {
+    case VideoCodec::AV1:
+      return "AV1";
+    case VideoCodec::H265:
+      return "H.265 / HEVC";
+    case VideoCodec::H264:
+    default:
+      return "H.264 / AVC";
+  }
 }
 
 const char* backendShortLabel(VideoEncoderBackend backend) noexcept {
@@ -165,7 +173,9 @@ std::string detectVaapiDevicePath() {
 #endif
 }
 
-std::pair<const char*, const char*> presetCliArgPair(VideoEncoderBackend backend, EncoderPreset preset) noexcept {
+std::pair<const char*, const char*> presetCliArgPair(VideoEncoderBackend backend,
+                                                     VideoCodec codec,
+                                                     EncoderPreset preset) noexcept {
   switch (backend) {
     case VideoEncoderBackend::LinuxVaApi:
       return {"", ""};
@@ -190,9 +200,30 @@ std::pair<const char*, const char*> presetCliArgPair(VideoEncoderBackend backend
           return {"-quality", "balanced"};
       }
     case VideoEncoderBackend::IntelQsv:
+      switch (preset) {
+        case EncoderPreset::Fast:
+          return {"-preset", "veryfast"};
+        case EncoderPreset::Quality:
+          return {"-preset", "slow"};
+        case EncoderPreset::Balanced:
+        default:
+          return {"-preset", "medium"};
+      }
     case VideoEncoderBackend::CpuSoftware:
     case VideoEncoderBackend::Auto:
     default:
+      if (codec == VideoCodec::AV1) {
+        // libsvtav1 numeric speed presets (0=slowest/best, 13=fastest)
+        switch (preset) {
+          case EncoderPreset::Fast:
+            return {"-preset", "8"};
+          case EncoderPreset::Quality:
+            return {"-preset", "4"};
+          case EncoderPreset::Balanced:
+          default:
+            return {"-preset", "6"};
+        }
+      }
       switch (preset) {
         case EncoderPreset::Fast:
           return {"-preset", "veryfast"};
@@ -209,26 +240,30 @@ void setCapFlag(HardwareEncoderCapabilities& caps,
                 VideoEncoderBackend backend,
                 VideoCodec codec,
                 bool supported) noexcept {
-  const bool h265 = (codec == VideoCodec::H265);
   switch (backend) {
     case VideoEncoderBackend::CpuSoftware:
-      if (h265) caps.cpuH265 = supported;
+      if (codec == VideoCodec::AV1) caps.cpuAv1 = supported;
+      else if (codec == VideoCodec::H265) caps.cpuH265 = supported;
       else caps.cpuH264 = supported;
       break;
     case VideoEncoderBackend::NvidiaNvenc:
-      if (h265) caps.nvencH265 = supported;
+      if (codec == VideoCodec::AV1) caps.nvencAv1 = supported;
+      else if (codec == VideoCodec::H265) caps.nvencH265 = supported;
       else caps.nvencH264 = supported;
       break;
     case VideoEncoderBackend::AmdAmf:
-      if (h265) caps.amfH265 = supported;
+      if (codec == VideoCodec::AV1) caps.amfAv1 = supported;
+      else if (codec == VideoCodec::H265) caps.amfH265 = supported;
       else caps.amfH264 = supported;
       break;
     case VideoEncoderBackend::IntelQsv:
-      if (h265) caps.qsvH265 = supported;
+      if (codec == VideoCodec::AV1) caps.qsvAv1 = supported;
+      else if (codec == VideoCodec::H265) caps.qsvH265 = supported;
       else caps.qsvH264 = supported;
       break;
     case VideoEncoderBackend::LinuxVaApi:
-      if (h265) caps.vaapiH265 = supported;
+      if (codec == VideoCodec::AV1) caps.vaapiAv1 = supported;
+      else if (codec == VideoCodec::H265) caps.vaapiH265 = supported;
       else caps.vaapiH264 = supported;
       break;
     case VideoEncoderBackend::Auto:
@@ -611,7 +646,7 @@ bool probeEncoderWithFlags(VideoEncoderBackend backend,
   }
   const std::string enc = ffmpegEncoderName(backend, codec);
   const std::string pix = pixelFormatForBackend(backend);
-  const auto presetPair = presetCliArgPair(backend, EncoderPreset::Fast);
+  const auto presetPair = presetCliArgPair(backend, codec, EncoderPreset::Fast);
 
   std::vector<std::string> args;
   if (backend == VideoEncoderBackend::LinuxVaApi) {
@@ -744,6 +779,8 @@ HardwareEncoderCapabilities probeMinimalCapabilitiesForSelection(const ExportSet
 
 const char* videoCodecDisplayName(VideoCodec codec) noexcept {
   switch (codec) {
+    case VideoCodec::AV1:
+      return "AV1 (Best Compression)";
     case VideoCodec::H265:
       return "H.265 / HEVC (Smaller Files)";
     case VideoCodec::H264:
@@ -755,7 +792,7 @@ const char* videoCodecDisplayName(VideoCodec codec) noexcept {
 const char* videoEncoderBackendDisplayName(VideoEncoderBackend backend) noexcept {
   switch (backend) {
     case VideoEncoderBackend::CpuSoftware:
-      return "CPU Software (x264 / x265)";
+      return "CPU Software (x264 / x265 / SVT-AV1)";
     case VideoEncoderBackend::NvidiaNvenc:
       return "GPU: NVIDIA NVENC";
     case VideoEncoderBackend::LinuxVaApi:
@@ -783,21 +820,92 @@ const char* encoderPresetDisplayName(EncoderPreset preset) noexcept {
 }
 
 const char* ffmpegEncoderName(VideoEncoderBackend backend, VideoCodec codec) noexcept {
-  const bool hevc = (codec == VideoCodec::H265);
   switch (backend) {
     case VideoEncoderBackend::NvidiaNvenc:
-      return hevc ? "hevc_nvenc" : "h264_nvenc";
+      if (codec == VideoCodec::AV1) return "av1_nvenc";
+      return (codec == VideoCodec::H265) ? "hevc_nvenc" : "h264_nvenc";
     case VideoEncoderBackend::LinuxVaApi:
-      return hevc ? "hevc_vaapi" : "h264_vaapi";
+      if (codec == VideoCodec::AV1) return "av1_vaapi";
+      return (codec == VideoCodec::H265) ? "hevc_vaapi" : "h264_vaapi";
     case VideoEncoderBackend::AmdAmf:
-      return hevc ? "hevc_amf" : "h264_amf";
+      if (codec == VideoCodec::AV1) return "av1_amf";
+      return (codec == VideoCodec::H265) ? "hevc_amf" : "h264_amf";
     case VideoEncoderBackend::IntelQsv:
-      return hevc ? "hevc_qsv" : "h264_qsv";
+      if (codec == VideoCodec::AV1) return "av1_qsv";
+      return (codec == VideoCodec::H265) ? "hevc_qsv" : "h264_qsv";
     case VideoEncoderBackend::CpuSoftware:
     case VideoEncoderBackend::Auto:
     default:
-      return hevc ? "libx265" : "libx264";
+      if (codec == VideoCodec::AV1) return "libsvtav1";
+      return (codec == VideoCodec::H265) ? "libx265" : "libx264";
   }
+}
+
+std::string formatExportTimecode(double seconds) {
+  const double clamped = std::max(0.0, seconds);
+  const int64_t totalMs = static_cast<int64_t>(std::llround(clamped * 1000.0));
+  const int64_t mins = totalMs / 60000;
+  const int64_t secs = (totalMs % 60000) / 1000;
+  const int64_t ms = totalMs % 1000;
+  char buf[32]{};
+  std::snprintf(buf, sizeof(buf), "%02lld:%02lld.%03lld",
+                static_cast<long long>(mins),
+                static_cast<long long>(secs),
+                static_cast<long long>(ms));
+  return std::string(buf);
+}
+
+std::optional<double> parseExportTimecode(std::string_view text) noexcept {
+  // Trim whitespace
+  while (!text.empty() && (text.front() == ' ' || text.front() == '\t')) text.remove_prefix(1);
+  while (!text.empty() && (text.back() == ' ' || text.back() == '\t')) text.remove_suffix(1);
+  if (text.empty()) return std::nullopt;
+
+  auto parseNum = [](std::string_view s, double& out) noexcept -> bool {
+    if (s.empty()) return false;
+    std::string tmp(s);
+    char* end = nullptr;
+    out = std::strtod(tmp.c_str(), &end);
+    return end != tmp.c_str() && *end == '\0' && std::isfinite(out) && out >= 0.0;
+  };
+
+  // Split by ':'
+  std::string_view parts[3];
+  int count = 0;
+  size_t pos = 0;
+  while (pos <= text.size() && count < 3) {
+    const size_t colon = text.find(':', pos);
+    if (colon == std::string_view::npos) {
+      parts[count++] = text.substr(pos);
+      break;
+    }
+    parts[count++] = text.substr(pos, colon - pos);
+    pos = colon + 1;
+  }
+  if (pos <= text.size() && text.find(':', pos) != std::string_view::npos && count == 3) {
+    return std::nullopt;
+  }
+
+  if (count == 1) {
+    double secs = 0.0;
+    return parseNum(parts[0], secs) ? std::optional<double>(secs) : std::nullopt;
+  }
+  if (count == 2) {
+    // MM:SS or MM:SS.mmm
+    double mins = 0.0, secs = 0.0;
+    if (!parseNum(parts[0], mins) || !parseNum(parts[1], secs)) return std::nullopt;
+    return mins * 60.0 + secs;
+  }
+  // count == 3: either MM:SS:mmm (if 3rd part has no dot and looks like ms, or user typed M:S:ms)
+  // vs HH:MM:SS.mmm (if 3rd part has a dot or 1st/2nd are hours/minutes).
+  // Convention: if 3rd part contains '.', treat as HH:MM:SS.mmm; otherwise treat as MM:SS:mmm!
+  double a = 0.0, b = 0.0, c = 0.0;
+  if (!parseNum(parts[0], a) || !parseNum(parts[1], b) || !parseNum(parts[2], c)) return std::nullopt;
+  if (parts[2].find('.') != std::string_view::npos) {
+    return a * 3600.0 + b * 60.0 + c;
+  }
+  // MM:SS:mmm
+  return a * 60.0 + b + c * 0.001;
 }
 
 std::string resolvedEncoderDisplayName(VideoEncoderBackend backend, VideoCodec codec) {
@@ -819,7 +927,6 @@ std::string resolvedEncoderDisplayName(VideoEncoderBackend backend, VideoCodec c
 }
 
 bool HardwareEncoderCapabilities::supports(VideoEncoderBackend backend, VideoCodec codec) const noexcept {
-  const bool h265 = (codec == VideoCodec::H265);
   switch (backend) {
     case VideoEncoderBackend::Auto:
       return supports(VideoEncoderBackend::NvidiaNvenc, codec) ||
@@ -828,22 +935,30 @@ bool HardwareEncoderCapabilities::supports(VideoEncoderBackend backend, VideoCod
              supports(VideoEncoderBackend::IntelQsv, codec) ||
              supports(VideoEncoderBackend::CpuSoftware, codec);
     case VideoEncoderBackend::CpuSoftware:
-      return h265 ? cpuH265 : cpuH264;
+      if (codec == VideoCodec::AV1) return cpuAv1;
+      return (codec == VideoCodec::H265) ? cpuH265 : cpuH264;
     case VideoEncoderBackend::NvidiaNvenc:
-      return h265 ? nvencH265 : nvencH264;
+      if (codec == VideoCodec::AV1) return nvencAv1;
+      return (codec == VideoCodec::H265) ? nvencH265 : nvencH264;
     case VideoEncoderBackend::LinuxVaApi:
-      return h265 ? vaapiH265 : vaapiH264;
+      if (codec == VideoCodec::AV1) return vaapiAv1;
+      return (codec == VideoCodec::H265) ? vaapiH265 : vaapiH264;
     case VideoEncoderBackend::AmdAmf:
-      return h265 ? amfH265 : amfH264;
+      if (codec == VideoCodec::AV1) return amfAv1;
+      return (codec == VideoCodec::H265) ? amfH265 : amfH264;
     case VideoEncoderBackend::IntelQsv:
-      return h265 ? qsvH265 : qsvH264;
+      if (codec == VideoCodec::AV1) return qsvAv1;
+      return (codec == VideoCodec::H265) ? qsvH265 : qsvH264;
     default:
       return false;
   }
 }
 
 bool HardwareEncoderCapabilities::hasAnyHardware() const noexcept {
-  return nvencH264 || nvencH265 || vaapiH264 || vaapiH265 || amfH264 || amfH265 || qsvH264 || qsvH265;
+  return nvencH264 || nvencH265 || nvencAv1 ||
+         vaapiH264 || vaapiH265 || vaapiAv1 ||
+         amfH264 || amfH265 || amfAv1 ||
+         qsvH264 || qsvH265 || qsvAv1;
 }
 
 std::string HardwareEncoderCapabilities::summaryText() const {
@@ -854,26 +969,28 @@ std::string HardwareEncoderCapabilities::summaryText() const {
     return std::string("FFmpeg executable (") + kFfmpegExeName + ") not found.";
   }
 
-  auto formatPair = [](const char* name, bool h264, bool h265) -> std::string {
-    if (!h264 && !h265) return {};
+  auto formatCodecs = [](const char* name, bool h264, bool h265, bool av1) -> std::string {
+    if (!h264 && !h265 && !av1) return {};
     std::string out = name;
     out += " (";
-    if (h264 && h265) {
-      out += "H.264, H.265";
-    } else if (h264) {
-      out += "H.264";
-    } else {
-      out += "H.265";
-    }
+    bool first = true;
+    auto add = [&](const char* lbl) {
+      if (!first) out += ", ";
+      out += lbl;
+      first = false;
+    };
+    if (h264) add("H.264");
+    if (h265) add("H.265");
+    if (av1) add("AV1");
     out += ")";
     return out;
   };
 
   std::vector<std::string> gpus;
-  if (auto s = formatPair("NVIDIA NVENC", nvencH264, nvencH265); !s.empty()) gpus.push_back(std::move(s));
-  if (auto s = formatPair("Linux VA-API", vaapiH264, vaapiH265); !s.empty()) gpus.push_back(std::move(s));
-  if (auto s = formatPair("AMD AMF", amfH264, amfH265); !s.empty()) gpus.push_back(std::move(s));
-  if (auto s = formatPair("Intel QSV", qsvH264, qsvH265); !s.empty()) gpus.push_back(std::move(s));
+  if (auto s = formatCodecs("NVIDIA NVENC", nvencH264, nvencH265, nvencAv1); !s.empty()) gpus.push_back(std::move(s));
+  if (auto s = formatCodecs("Linux VA-API", vaapiH264, vaapiH265, vaapiAv1); !s.empty()) gpus.push_back(std::move(s));
+  if (auto s = formatCodecs("AMD AMF", amfH264, amfH265, amfAv1); !s.empty()) gpus.push_back(std::move(s));
+  if (auto s = formatCodecs("Intel QSV", qsvH264, qsvH265, qsvAv1); !s.empty()) gpus.push_back(std::move(s));
 
   if (gpus.empty()) {
     return "No GPU encoder detected — CPU Software available";
@@ -964,7 +1081,7 @@ std::vector<std::string> buildFfmpegExportArgs(const ExportSettings& settings,
       plan.ffmpegEncoder.empty() ? ffmpegEncoderName(effectiveBackend, plan.codec) : plan.ffmpegEncoder;
   const std::string pix =
       plan.pixelFormat.empty() ? pixelFormatForBackend(effectiveBackend) : plan.pixelFormat;
-  const auto presetPair = presetCliArgPair(effectiveBackend, settings.encoderPreset);
+  const auto presetPair = presetCliArgPair(effectiveBackend, plan.codec, settings.encoderPreset);
 
   std::vector<std::string> args = {
       kFfmpegExeName,
@@ -1076,16 +1193,21 @@ HardwareEncoderCapabilities probeHardwareEncodersSync() {
 
   caps.nvencH264 = probeEncoderWithFlags(VideoEncoderBackend::NvidiaNvenc, VideoCodec::H264, nullptr, nullptr, nullptr, nullptr);
   caps.nvencH265 = probeEncoderWithFlags(VideoEncoderBackend::NvidiaNvenc, VideoCodec::H265, nullptr, nullptr, nullptr, nullptr);
+  caps.nvencAv1  = probeEncoderWithFlags(VideoEncoderBackend::NvidiaNvenc, VideoCodec::AV1,  nullptr, nullptr, nullptr, nullptr);
 #ifndef _WIN32
   caps.vaapiH264 = probeEncoderWithFlags(VideoEncoderBackend::LinuxVaApi, VideoCodec::H264, nullptr, nullptr, nullptr, nullptr);
   caps.vaapiH265 = probeEncoderWithFlags(VideoEncoderBackend::LinuxVaApi, VideoCodec::H265, nullptr, nullptr, nullptr, nullptr);
+  caps.vaapiAv1  = probeEncoderWithFlags(VideoEncoderBackend::LinuxVaApi, VideoCodec::AV1,  nullptr, nullptr, nullptr, nullptr);
 #endif
   caps.amfH264 = probeEncoderWithFlags(VideoEncoderBackend::AmdAmf, VideoCodec::H264, nullptr, nullptr, nullptr, nullptr);
   caps.amfH265 = probeEncoderWithFlags(VideoEncoderBackend::AmdAmf, VideoCodec::H265, nullptr, nullptr, nullptr, nullptr);
+  caps.amfAv1  = probeEncoderWithFlags(VideoEncoderBackend::AmdAmf, VideoCodec::AV1,  nullptr, nullptr, nullptr, nullptr);
   caps.qsvH264 = probeEncoderWithFlags(VideoEncoderBackend::IntelQsv, VideoCodec::H264, nullptr, nullptr, nullptr, nullptr);
   caps.qsvH265 = probeEncoderWithFlags(VideoEncoderBackend::IntelQsv, VideoCodec::H265, nullptr, nullptr, nullptr, nullptr);
+  caps.qsvAv1  = probeEncoderWithFlags(VideoEncoderBackend::IntelQsv, VideoCodec::AV1,  nullptr, nullptr, nullptr, nullptr);
   caps.cpuH264 = probeEncoderWithFlags(VideoEncoderBackend::CpuSoftware, VideoCodec::H264, nullptr, nullptr, nullptr, nullptr);
   caps.cpuH265 = probeEncoderWithFlags(VideoEncoderBackend::CpuSoftware, VideoCodec::H265, nullptr, nullptr, nullptr, nullptr);
+  caps.cpuAv1  = probeEncoderWithFlags(VideoEncoderBackend::CpuSoftware, VideoCodec::AV1,  nullptr, nullptr, nullptr, nullptr);
   return caps;
 }
 
@@ -1112,16 +1234,21 @@ struct HardwareEncoderProbe::Impl {
     static constexpr ProbeStep kSteps[] = {
         {VideoEncoderBackend::NvidiaNvenc, VideoCodec::H264},
         {VideoEncoderBackend::NvidiaNvenc, VideoCodec::H265},
+        {VideoEncoderBackend::NvidiaNvenc, VideoCodec::AV1},
 #ifndef _WIN32
         {VideoEncoderBackend::LinuxVaApi, VideoCodec::H264},
         {VideoEncoderBackend::LinuxVaApi, VideoCodec::H265},
+        {VideoEncoderBackend::LinuxVaApi, VideoCodec::AV1},
 #endif
         {VideoEncoderBackend::AmdAmf, VideoCodec::H264},
         {VideoEncoderBackend::AmdAmf, VideoCodec::H265},
+        {VideoEncoderBackend::AmdAmf, VideoCodec::AV1},
         {VideoEncoderBackend::IntelQsv, VideoCodec::H264},
         {VideoEncoderBackend::IntelQsv, VideoCodec::H265},
+        {VideoEncoderBackend::IntelQsv, VideoCodec::AV1},
         {VideoEncoderBackend::CpuSoftware, VideoCodec::H264},
         {VideoEncoderBackend::CpuSoftware, VideoCodec::H265},
+        {VideoEncoderBackend::CpuSoftware, VideoCodec::AV1},
     };
 
     if (result.ffmpegAvailable) {
