@@ -96,10 +96,21 @@ float hue2rgb(float p, float q, float t) noexcept {
 std::optional<float> parseFloat(std::string_view sv) noexcept {
   sv = trim(sv);
   if (sv.empty()) return std::nullopt;
+#if defined(__ANDROID__)
+  if (sv.size() >= 64) return std::nullopt;
+  char buf[64];
+  std::memcpy(buf, sv.data(), sv.size());
+  buf[sv.size()] = '\0';
+  char* end = nullptr;
+  const float val = std::strtof(buf, &end);
+  if (end != buf + sv.size() || !std::isfinite(val)) return std::nullopt;
+  return val;
+#else
   float val = 0.0f;
   auto [ptr, ec] = std::from_chars(sv.data(), sv.data() + sv.size(), val);
   if (ec != std::errc() || ptr != sv.data() + sv.size()) return std::nullopt;
   return val;
+#endif
 }
 
 } // namespace

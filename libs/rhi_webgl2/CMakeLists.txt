@@ -27,4 +27,8 @@ target_link_libraries(iota_rhi_webgl2
     iota_rhi
 )
 
+if(ANDROID)
+  target_link_libraries(iota_rhi_webgl2 PUBLIC GLESv3 EGL)
+endif()
+
 iota_configure_target(iota_rhi_webgl2)

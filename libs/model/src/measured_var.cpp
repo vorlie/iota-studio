@@ -27,8 +27,20 @@ namespace {
 bool tryParseFloat(std::string_view sv, float& out) noexcept {
   sv = iota::core::trim(sv);
   if (sv.empty()) return false;
+#if defined(__ANDROID__)
+  if (sv.size() >= 64) return false;
+  char buf[64];
+  std::memcpy(buf, sv.data(), sv.size());
+  buf[sv.size()] = '\0';
+  char* end = nullptr;
+  const float val = std::strtof(buf, &end);
+  if (end != buf + sv.size() || !std::isfinite(val)) return false;
+  out = val;
+  return true;
+#else
   auto [ptr, ec] = std::from_chars(sv.data(), sv.data() + sv.size(), out);
   return ec == std::errc() && ptr == sv.data() + sv.size();
+#endif
 }
 
 } // namespace

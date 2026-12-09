@@ -28,6 +28,8 @@ target_compile_definitions(iota_core PUBLIC IOTA_STUDIO_VERSION="${PROJECT_VERSI
 target_link_libraries(iota_core PRIVATE miniz nlohmann_json::nlohmann_json)
 if(WIN32)
   target_link_libraries(iota_core PRIVATE winhttp psapi)
+elseif(ANDROID)
+  target_link_libraries(iota_core PRIVATE log)
 elseif(UNIX AND NOT APPLE AND NOT EMSCRIPTEN)
   target_link_libraries(iota_core PRIVATE Threads::Threads ${CMAKE_DL_LIBS})
   find_package(CURL QUIET)

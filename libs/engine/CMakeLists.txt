@@ -43,7 +43,7 @@ target_link_libraries(iota_engine
 
 if(WIN32)
   target_link_libraries(iota_engine PRIVATE dwrite)
-elseif(UNIX AND NOT APPLE AND NOT EMSCRIPTEN)
+elseif(UNIX AND NOT APPLE AND NOT EMSCRIPTEN AND NOT ANDROID)
   find_package(Freetype QUIET)
   find_package(Fontconfig QUIET)
   find_package(PkgConfig QUIET)
@@ -65,7 +65,7 @@ endif()
 
 set(IOTA_FFMPEG_RUNTIME_DLLS "" CACHE INTERNAL "Runtime FFmpeg shared DLLs to copy next to Windows executables")
 set(_iota_libav_enabled FALSE)
-if(IOTA_ENABLE_LIBAV AND NOT EMSCRIPTEN)
+if(IOTA_ENABLE_LIBAV AND NOT EMSCRIPTEN AND NOT ANDROID)
   if(WIN32 AND IOTA_FFMPEG_DEV_DIR AND EXISTS "${IOTA_FFMPEG_DEV_DIR}/include/libavformat/avformat.h")
     find_library(_AVFORMAT_LIB NAMES avformat avformat.dll.a PATHS "${IOTA_FFMPEG_DEV_DIR}/lib" NO_DEFAULT_PATH)
     find_library(_AVCODEC_LIB NAMES avcodec avcodec.dll.a PATHS "${IOTA_FFMPEG_DEV_DIR}/lib" NO_DEFAULT_PATH)

@@ -16,8 +16,10 @@
 #include "iota/rhi/webgl2_device.hpp"
 
 #include <GLES3/gl3.h>
+#ifdef __EMSCRIPTEN__
 #include <emscripten/html5.h>
 #include <emscripten/html5_webgl.h>
+#endif
 #include <glm/gtc/type_ptr.hpp>
 
 #include <algorithm>
@@ -386,6 +388,7 @@ bool WebGl2RenderDevice::initialize(std::string* outError) {
     return true;
   }
 
+#ifdef __EMSCRIPTEN__
   const EMSCRIPTEN_WEBGL_CONTEXT_HANDLE ctx = emscripten_webgl_get_current_context();
   if (ctx <= 0) {
     if (outError) {
@@ -399,6 +402,20 @@ bool WebGl2RenderDevice::initialize(std::string* outError) {
       (emscripten_webgl_enable_extension(ctx, "EXT_color_buffer_half_float") == EM_TRUE);
   impl_->hasFloatLinear =
       (emscripten_webgl_enable_extension(ctx, "OES_texture_float_linear") == EM_TRUE);
+#else
+  GLint numExtensions = 0;
+  glGetIntegerv(GL_NUM_EXTENSIONS, &numExtensions);
+  for (GLint i = 0; i < numExtensions; ++i) {
+    const auto* extPtr = reinterpret_cast<const char*>(glGetStringi(GL_EXTENSIONS, static_cast<GLuint>(i)));
+    if (!extPtr) continue;
+    const std::string_view ext(extPtr);
+    if (ext == "GL_EXT_color_buffer_float" || ext == "GL_EXT_color_buffer_half_float") {
+      impl_->hasColorBufferFloat = true;
+    } else if (ext == "GL_OES_texture_float_linear") {
+      impl_->hasFloatLinear = true;
+    }
+  }
+#endif
 
   // 1. Static fullscreen clip-space quad
   static constexpr VertexPosColUv kFullscreenQuad[4] = {

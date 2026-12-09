@@ -21,7 +21,7 @@
 
 #ifdef _WIN32
 #include <windows.h>
-#elif !defined(__EMSCRIPTEN__)
+#elif !defined(__EMSCRIPTEN__) && !defined(__ANDROID__)
 #include <errno.h>
 #include <fcntl.h>
 #include <sys/wait.h>
@@ -40,7 +40,7 @@ namespace iota::audio {
 
 namespace {
 
-#if !defined(__EMSCRIPTEN__)
+#if !defined(__EMSCRIPTEN__) && !defined(__ANDROID__)
 #ifdef _WIN32
 std::wstring quoteWindowsArg(const std::wstring& arg) {
   if (arg.find_first_of(L" \t\n\v\"") == std::wstring::npos && !arg.empty()) {
@@ -415,12 +415,12 @@ std::optional<AudioTrackData> decodeAudioFile(const std::filesystem::path& path,
   }
 
   std::string ffmpegErr;
-#if !defined(__EMSCRIPTEN__)
+#if !defined(__EMSCRIPTEN__) && !defined(__ANDROID__)
   if (auto track = decodeWithFfmpeg(path, targetSampleRate, &ffmpegErr)) {
     return track;
   }
 #else
-  ffmpegErr = "FFmpeg unavailable in browser build";
+  ffmpegErr = "FFmpeg unavailable on this platform";
 #endif
 
   std::string maErr;

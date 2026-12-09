@@ -33,7 +33,7 @@ option(IOTA_ENABLE_LIBAV "Enable Video layer decoding via shared FFmpeg libav* l
 set(IOTA_FFMPEG_DEV_DIR "" CACHE PATH "Optional path to shared FFmpeg SDK directory (include/lib/bin)")
 set(IOTA_DISCORD_SDK_DIR "" CACHE PATH "Path to extracted Discord Social SDK directory")
 
-if(EMSCRIPTEN)
+if(EMSCRIPTEN OR ANDROID)
   set(IOTA_BUILD_TESTS OFF CACHE BOOL "" FORCE)
   set(IOTA_BUILD_MCP OFF CACHE BOOL "" FORCE)
   set(IOTA_ENABLE_DISCORD_RPC OFF CACHE BOOL "" FORCE)
@@ -44,7 +44,7 @@ endif()
 include(FetchContent)
 include(GNUInstallDirs)
 
-if(NOT EMSCRIPTEN)
+if(NOT EMSCRIPTEN AND NOT ANDROID)
   find_package(OpenGL REQUIRED)
   find_package(Threads REQUIRED)
 endif()
@@ -76,6 +76,9 @@ set(KISSFFT_DATATYPE "float" CACHE STRING "" FORCE)
 set(DOCTEST_WITH_TESTS OFF CACHE BOOL "" FORCE)
 set(DOCTEST_NO_INSTALL ON CACHE BOOL "" FORCE)
 set(MINIAUDIO_INSTALL OFF CACHE BOOL "" FORCE)
+set(MINIAUDIO_NO_LIBVORBIS ON CACHE BOOL "" FORCE)
+set(MINIAUDIO_NO_LIBOPUS ON CACHE BOOL "" FORCE)
+set(MINIAUDIO_NO_EXTRA_NODES ON CACHE BOOL "" FORCE)
 
 FetchContent_Declare(
   nlohmann_json
@@ -145,7 +148,16 @@ FetchContent_Declare(
   GIT_TAG 50cf9231acc1a1e32ee9f00ca274bbe5990e2c4f
 )
 
-if(EMSCRIPTEN)
+if(ANDROID)
+  FetchContent_MakeAvailable(
+    nlohmann_json
+    glm
+    miniaudio
+    kissfft
+    miniz
+    stb
+  )
+elseif(EMSCRIPTEN)
   FetchContent_MakeAvailable(
     nlohmann_json
     imgui
@@ -177,6 +189,7 @@ else()
 endif()
 
 # --- Wrapper targets for header-only / source-only third-party libs ---
+if(NOT ANDROID)
 add_library(imgui_docking STATIC
   "${imgui_SOURCE_DIR}/imgui.cpp"
   "${imgui_SOURCE_DIR}/imgui_draw.cpp"
@@ -209,6 +222,7 @@ if(MSVC)
   target_compile_options(imgui_color_text_edit_lib PRIVATE /W0 /EHsc /utf-8)
   target_compile_definitions(imgui_color_text_edit_lib PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN _CRT_SECURE_NO_WARNINGS)
 endif()
+endif() # NOT ANDROID
 
 add_library(miniaudio_hdr INTERFACE)
 target_include_directories(miniaudio_hdr SYSTEM INTERFACE "${miniaudio_SOURCE_DIR}")
@@ -365,7 +379,7 @@ add_subdirectory(libs/preset_io)
 add_subdirectory(libs/dsp)
 add_subdirectory(libs/audio)
 add_subdirectory(libs/rhi)
-if(EMSCRIPTEN)
+if(EMSCRIPTEN OR ANDROID)
   add_subdirectory(libs/rhi_webgl2)
 else()
   add_subdirectory(libs/rhi_gl45)
@@ -379,7 +393,9 @@ if(IOTA_BUILD_MCP)
   add_subdirectory(libs/mcp)
   add_subdirectory(apps/mcp)
 endif()
-add_subdirectory(apps/studio)
+if(NOT ANDROID)
+  add_subdirectory(apps/studio)
+endif()
 
 if(IOTA_BUILD_TESTS)
   enable_testing()
