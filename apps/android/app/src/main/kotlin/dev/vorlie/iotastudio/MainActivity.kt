@@ -26,7 +26,6 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -46,7 +45,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
@@ -78,6 +79,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -95,6 +98,7 @@ import kotlin.math.roundToInt
 private val StudioBg = Color(0xFF0B0D12)
 private val StudioSurface = Color(0xD4121620)
 private val StudioSurfaceSolid = Color(0xFF151A26)
+private val StudioModalBg = Color(0xF510141E)
 private val StudioBorder = Color(0xFF283146)
 private val StudioAccent = Color(0xFF38D4FF)
 private val StudioText = Color(0xFFF1F5F9)
@@ -115,14 +119,15 @@ private val IotaDarkColorScheme = darkColorScheme(
 private data class BundledTemplate(
     val id: String,
     val label: String,
+    val subtitle: String,
     val assetFile: String,
 )
 
 private val BundledTemplates = listOf(
-    BundledTemplate("particle_form", "Particle Form", "particle_form.iota"),
-    BundledTemplate("black_hole", "Black Hole", "black_hole.iota"),
-    BundledTemplate("beyond_sdr", "Beyond SDR", "beyond_sdr.iota"),
-    BundledTemplate("blaze_halo", "Blaze Halo", "blaze_halo.iota"),
+    BundledTemplate("particle_form", "Particle Form", "3D GPU particle field + HDR bloom", "particle_form.iota"),
+    BundledTemplate("black_hole", "Black Hole", "Relativistic raymarch + 360° lensing (heavy)", "black_hole.iota"),
+    BundledTemplate("beyond_sdr", "Beyond SDR", "HDR bloom & audio-reactive showcase", "beyond_sdr.iota"),
+    BundledTemplate("blaze_halo", "Blaze Halo", "Radial audio spectrum halo", "blaze_halo.iota"),
 )
 
 private data class QualityPreset(val label: String, val maxEdge: Int)
@@ -157,10 +162,16 @@ private fun IotaPlayerScreen() {
     val activity = context as? Activity
     val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
-    val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+    val configuration = LocalConfiguration.current
+    val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+    val screenWidthDp = configuration.screenWidthDp
+    val screenHeightDp = configuration.screenHeightDp
+    val isCompactWidth = screenWidthDp < 420
+    val landscapeInspectorWidth = (screenWidthDp * 0.38f).dp.coerceIn(240.dp, 330.dp)
 
     var hudVisible by remember { mutableStateOf(true) }
     var inspectorOpen by remember { mutableStateOf(false) }
+    var projectsModalOpen by remember { mutableStateOf(false) }
     var qualityIndex by remember { mutableIntStateOf(0) }
     var sceneSnapshot by remember { mutableStateOf(SceneSnapshot(0, emptyList())) }
 
@@ -293,6 +304,27 @@ private fun IotaPlayerScreen() {
         }
     }
 
+    // Projects & Media Modal
+    if (projectsModalOpen) {
+        ProjectsModal(
+            activePresetLabel = activePresetLabel,
+            activeAudioLabel = activeAudioLabel,
+            onSelectTemplate = { tpl ->
+                loadAssetTemplate(tpl)
+                projectsModalOpen = false
+            },
+            onOpenProject = {
+                projectsModalOpen = false
+                openProjectLauncher.launch(arrayOf("*/*"))
+            },
+            onPickAudio = {
+                projectsModalOpen = false
+                openAudioLauncher.launch(arrayOf("audio/*"))
+            },
+            onDismiss = { projectsModalOpen = false }
+        )
+    }
+
     // In Landscape, use a true split-pane studio Row so the docked Inspector never overlaps the canvas!
     Row(
         modifier = Modifier
@@ -304,7 +336,7 @@ private fun IotaPlayerScreen() {
                 .weight(1f)
                 .fillMaxHeight()
         ) {
-            // OpenGL ES 3.0 live viewport (automatically resizes cleanly when side Inspector opens/closes)
+            // OpenGL ES 3.0 live viewport
             AndroidView(
                 modifier = Modifier
                     .fillMaxSize()
@@ -394,7 +426,7 @@ private fun IotaPlayerScreen() {
                 modifier = Modifier.fillMaxSize()
             ) {
                 Box(modifier = Modifier.fillMaxSize()) {
-                    // Top Bar: single compact toolbar in Landscape, 2-row studio header in Portrait
+                    // Unified single-row studio top bar (projects live in the modal!)
                     Column(
                         modifier = Modifier
                             .align(Alignment.TopCenter)
@@ -408,101 +440,79 @@ private fun IotaPlayerScreen() {
                                 if (isLandscape) {
                                     Modifier.displayCutoutPadding().padding(horizontal = 12.dp, vertical = 8.dp)
                                 } else {
-                                    Modifier.statusBarsPadding().padding(horizontal = 14.dp, vertical = 10.dp)
+                                    Modifier.statusBarsPadding().padding(
+                                        horizontal = if (isCompactWidth) 10.dp else 14.dp,
+                                        vertical = 10.dp
+                                    )
                                 }
                             )
                     ) {
-                        if (isLandscape) {
-                            // Ultra-clean single-row landscape toolbar
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            // Project selector pill (opens Projects & Media modal)
+                            Surface(
+                                onClick = { projectsModalOpen = true },
+                                color = StudioSurface,
+                                shape = RoundedCornerShape(8.dp),
+                                border = BorderStroke(1.dp, StudioBorder),
+                                modifier = Modifier.weight(1f, fill = false)
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(8.dp)
-                                        .clip(CircleShape)
-                                        .background(StudioAccent)
-                                )
-                                Text(
-                                    text = "IOTA",
-                                    color = StudioText,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    letterSpacing = 1.4.sp
-                                )
-
-                                // Scrollable templates + file buttons in the middle
                                 Row(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .horizontalScroll(rememberScrollState()),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    verticalAlignment = Alignment.CenterVertically
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp)
                                 ) {
-                                    BundledTemplates.forEach { tpl ->
-                                        val selected = activePresetLabel == tpl.label
-                                        Surface(
-                                            onClick = { loadAssetTemplate(tpl) },
-                                            color = if (selected) StudioAccent.copy(alpha = 0.18f) else StudioSurface,
-                                            shape = RoundedCornerShape(7.dp),
-                                            border = BorderStroke(1.dp, if (selected) StudioAccent else StudioBorder)
-                                        ) {
-                                            Text(
-                                                text = tpl.label,
-                                                color = if (selected) StudioAccent else StudioText,
-                                                fontSize = 11.sp,
-                                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
-                                            )
-                                        }
-                                    }
-
-                                    OutlinedButton(
-                                        onClick = { openProjectLauncher.launch(arrayOf("*/*")) },
-                                        shape = RoundedCornerShape(7.dp),
-                                        border = BorderStroke(1.dp, StudioBorder),
-                                        colors = ButtonDefaults.outlinedButtonColors(
-                                            containerColor = StudioSurface,
-                                            contentColor = StudioText
-                                        ),
-                                        contentPadding = PaddingValues(horizontal = 9.dp, vertical = 3.dp),
-                                        modifier = Modifier.height(28.dp)
-                                    ) {
-                                        Text(".iota", fontSize = 11.sp)
-                                    }
-
-                                    OutlinedButton(
-                                        onClick = { openAudioLauncher.launch(arrayOf("audio/*")) },
-                                        shape = RoundedCornerShape(7.dp),
-                                        border = BorderStroke(1.dp, StudioBorder),
-                                        colors = ButtonDefaults.outlinedButtonColors(
-                                            containerColor = StudioSurface,
-                                            contentColor = StudioText
-                                        ),
-                                        contentPadding = PaddingValues(horizontal = 9.dp, vertical = 3.dp),
-                                        modifier = Modifier.height(28.dp)
-                                    ) {
-                                        Text("Audio", fontSize = 11.sp)
-                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .size(7.dp)
+                                            .clip(CircleShape)
+                                            .background(StudioAccent)
+                                    )
+                                    Spacer(modifier = Modifier.width(7.dp))
+                                    Text(
+                                        text = activePresetLabel,
+                                        color = StudioText,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false)
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(
+                                        text = "▾",
+                                        color = StudioMuted,
+                                        fontSize = 10.sp
+                                    )
                                 }
+                            }
 
-                                // Right-hand studio controls: Rotate, Quality, Inspect, FPS
+                            Spacer(modifier = Modifier.width(6.dp))
+
+                            // Right-hand studio controls: Rotate, Quality, Inspect, FPS
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
                                 Surface(
                                     onClick = {
-                                        activity?.requestedOrientation =
+                                        activity?.requestedOrientation = if (isLandscape) {
                                             ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                                        } else {
+                                            ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                                        }
                                     },
                                     color = StudioSurface,
-                                    shape = RoundedCornerShape(7.dp),
+                                    shape = RoundedCornerShape(8.dp),
                                     border = BorderStroke(1.dp, StudioBorder)
                                 ) {
                                     Text(
                                         text = "↻",
                                         color = StudioText,
                                         fontSize = 12.sp,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp)
                                     )
                                 }
 
@@ -513,7 +523,7 @@ private fun IotaPlayerScreen() {
                                         IotaNative.nativeSetRenderQuality(QualityPresets[qualityIndex].maxEdge)
                                     },
                                     color = StudioSurface,
-                                    shape = RoundedCornerShape(7.dp),
+                                    shape = RoundedCornerShape(8.dp),
                                     border = BorderStroke(1.dp, StudioBorder)
                                 ) {
                                     Text(
@@ -521,7 +531,8 @@ private fun IotaPlayerScreen() {
                                         color = StudioText,
                                         fontFamily = FontFamily.Monospace,
                                         fontSize = 11.sp,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                                        fontWeight = FontWeight.Medium,
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 5.dp)
                                     )
                                 }
 
@@ -531,21 +542,24 @@ private fun IotaPlayerScreen() {
                                         inspectorOpen = !inspectorOpen
                                     },
                                     color = if (inspectorOpen) StudioAccent.copy(alpha = 0.2f) else StudioSurface,
-                                    shape = RoundedCornerShape(7.dp),
-                                    border = BorderStroke(1.dp, if (inspectorOpen) StudioAccent else StudioBorder)
+                                    shape = RoundedCornerShape(8.dp),
+                                    border = BorderStroke(
+                                        1.dp,
+                                        if (inspectorOpen) StudioAccent else StudioBorder
+                                    )
                                 ) {
                                     Text(
                                         text = "Inspect",
                                         color = if (inspectorOpen) StudioAccent else StudioText,
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.SemiBold,
-                                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
                                     )
                                 }
 
                                 Surface(
                                     color = StudioSurface,
-                                    shape = RoundedCornerShape(7.dp),
+                                    shape = RoundedCornerShape(8.dp),
                                     border = BorderStroke(1.dp, StudioBorder)
                                 ) {
                                     Text(
@@ -554,194 +568,8 @@ private fun IotaPlayerScreen() {
                                         fontFamily = FontFamily.Monospace,
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.SemiBold,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 5.dp)
                                     )
-                                }
-                            }
-                        } else {
-                            // Portrait 2-row studio header
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.weight(1f)
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(8.dp)
-                                            .clip(CircleShape)
-                                            .background(StudioAccent)
-                                    )
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Column {
-                                        Text(
-                                            text = "IOTA STUDIO",
-                                            color = StudioText,
-                                            fontSize = 12.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            letterSpacing = 1.4.sp
-                                        )
-                                        Text(
-                                            text = activePresetLabel,
-                                            color = StudioMuted,
-                                            fontSize = 11.sp,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                }
-
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
-                                ) {
-                                    Surface(
-                                        onClick = {
-                                            activity?.requestedOrientation =
-                                                ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-                                        },
-                                        color = StudioSurface,
-                                        shape = RoundedCornerShape(8.dp),
-                                        border = BorderStroke(1.dp, StudioBorder)
-                                    ) {
-                                        Text(
-                                            text = "↻",
-                                            color = StudioText,
-                                            fontSize = 12.sp,
-                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp)
-                                        )
-                                    }
-
-                                    val qPreset = QualityPresets[qualityIndex]
-                                    Surface(
-                                        onClick = {
-                                            qualityIndex = (qualityIndex + 1) % QualityPresets.size
-                                            IotaNative.nativeSetRenderQuality(QualityPresets[qualityIndex].maxEdge)
-                                        },
-                                        color = StudioSurface,
-                                        shape = RoundedCornerShape(8.dp),
-                                        border = BorderStroke(1.dp, StudioBorder)
-                                    ) {
-                                        Text(
-                                            text = qPreset.label,
-                                            color = StudioText,
-                                            fontFamily = FontFamily.Monospace,
-                                            fontSize = 11.sp,
-                                            fontWeight = FontWeight.Medium,
-                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 5.dp)
-                                        )
-                                    }
-
-                                    Surface(
-                                        onClick = {
-                                            if (!inspectorOpen) refreshInspector()
-                                            inspectorOpen = !inspectorOpen
-                                        },
-                                        color = if (inspectorOpen) StudioAccent.copy(alpha = 0.2f) else StudioSurface,
-                                        shape = RoundedCornerShape(8.dp),
-                                        border = BorderStroke(
-                                            1.dp,
-                                            if (inspectorOpen) StudioAccent else StudioBorder
-                                        )
-                                    ) {
-                                        Text(
-                                            text = "Inspect",
-                                            color = if (inspectorOpen) StudioAccent else StudioText,
-                                            fontSize = 11.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
-                                        )
-                                    }
-
-                                    Surface(
-                                        color = StudioSurface,
-                                        shape = RoundedCornerShape(8.dp),
-                                        border = BorderStroke(1.dp, StudioBorder)
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 5.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(5.dp)
-                                        ) {
-                                            Text(
-                                                text = "${fps.roundToInt()} FPS",
-                                                color = StudioAccent,
-                                                fontFamily = FontFamily.Monospace,
-                                                fontSize = 11.sp,
-                                                fontWeight = FontWeight.SemiBold
-                                            )
-                                            if (renderW > 0 && renderH > 0) {
-                                                Text(
-                                                    text = "${renderW}×${renderH}",
-                                                    color = StudioMuted,
-                                                    fontFamily = FontFamily.Monospace,
-                                                    fontSize = 10.sp
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-
-                            Spacer(modifier = Modifier.height(10.dp))
-
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(7.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                BundledTemplates.forEach { tpl ->
-                                    val selected = activePresetLabel == tpl.label
-                                    Surface(
-                                        onClick = { loadAssetTemplate(tpl) },
-                                        color = if (selected) StudioAccent.copy(alpha = 0.18f) else StudioSurface,
-                                        shape = RoundedCornerShape(8.dp),
-                                        border = BorderStroke(
-                                            1.dp,
-                                            if (selected) StudioAccent else StudioBorder
-                                        )
-                                    ) {
-                                        Text(
-                                            text = tpl.label,
-                                            color = if (selected) StudioAccent else StudioText,
-                                            fontSize = 11.sp,
-                                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                                        )
-                                    }
-                                }
-
-                                OutlinedButton(
-                                    onClick = { openProjectLauncher.launch(arrayOf("*/*")) },
-                                    shape = RoundedCornerShape(8.dp),
-                                    border = BorderStroke(1.dp, StudioBorder),
-                                    colors = ButtonDefaults.outlinedButtonColors(
-                                        containerColor = StudioSurface,
-                                        contentColor = StudioText
-                                    ),
-                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                                    modifier = Modifier.height(30.dp)
-                                ) {
-                                    Text("Open .iota", fontSize = 11.sp)
-                                }
-
-                                OutlinedButton(
-                                    onClick = { openAudioLauncher.launch(arrayOf("audio/*")) },
-                                    shape = RoundedCornerShape(8.dp),
-                                    border = BorderStroke(1.dp, StudioBorder),
-                                    colors = ButtonDefaults.outlinedButtonColors(
-                                        containerColor = StudioSurface,
-                                        contentColor = StudioText
-                                    ),
-                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                                    modifier = Modifier.height(30.dp)
-                                ) {
-                                    Text("Pick Audio", fontSize = 11.sp)
                                 }
                             }
                         }
@@ -776,9 +604,13 @@ private fun IotaPlayerScreen() {
                             modifier = Modifier
                                 .align(Alignment.BottomCenter)
                                 .navigationBarsPadding()
-                                .padding(start = 12.dp, end = 12.dp, bottom = 94.dp)
+                                .padding(
+                                    start = if (isCompactWidth) 8.dp else 12.dp,
+                                    end = if (isCompactWidth) 8.dp else 12.dp,
+                                    bottom = 88.dp
+                                )
                                 .fillMaxWidth()
-                                .fillMaxHeight(0.36f)
+                                .fillMaxHeight(if (screenHeightDp < 680) 0.42f else 0.38f)
                         ) {
                             InspectorPanel(
                                 scene = sceneSnapshot,
@@ -800,14 +632,17 @@ private fun IotaPlayerScreen() {
                                 if (isLandscape) {
                                     Modifier.displayCutoutPadding().padding(horizontal = 12.dp, vertical = 8.dp)
                                 } else {
-                                    Modifier.navigationBarsPadding().padding(horizontal = 14.dp, vertical = 12.dp)
+                                    Modifier.navigationBarsPadding().padding(
+                                        horizontal = if (isCompactWidth) 10.dp else 14.dp,
+                                        vertical = 10.dp
+                                    )
                                 }
                             )
                     ) {
                         Column(
                             modifier = Modifier.padding(
                                 horizontal = 12.dp,
-                                vertical = if (isLandscape) 6.dp else 10.dp
+                                vertical = if (isLandscape) 6.dp else 9.dp
                             )
                         ) {
                             Row(
@@ -822,7 +657,7 @@ private fun IotaPlayerScreen() {
                                     },
                                     color = StudioAccent,
                                     shape = CircleShape,
-                                    modifier = Modifier.size(if (isLandscape) 30.dp else 36.dp)
+                                    modifier = Modifier.size(if (isLandscape) 30.dp else 34.dp)
                                 ) {
                                     Box(contentAlignment = Alignment.Center) {
                                         Text(
@@ -854,7 +689,7 @@ private fun IotaPlayerScreen() {
                                     ),
                                     modifier = Modifier
                                         .weight(1f)
-                                        .height(if (isLandscape) 24.dp else 32.dp)
+                                        .height(if (isLandscape) 24.dp else 30.dp)
                                 )
 
                                 Text(
@@ -875,7 +710,7 @@ private fun IotaPlayerScreen() {
                             }
 
                             if (!isLandscape) {
-                                Spacer(modifier = Modifier.height(4.dp))
+                                Spacer(modifier = Modifier.height(3.dp))
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -884,17 +719,17 @@ private fun IotaPlayerScreen() {
                                     Text(
                                         text = "♫ $activeAudioLabel",
                                         color = StudioMuted,
-                                        fontSize = 11.sp,
+                                        fontSize = 10.sp,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier.weight(1f)
                                     )
                                     Spacer(modifier = Modifier.width(8.dp))
                                     Text(
-                                        text = if (activeParticles > 0) {
-                                            "$activeParticles pts • ${drawCalls}d • $gpuInfo"
+                                        text = if (renderW > 0 && renderH > 0) {
+                                            "${renderW}×${renderH} • ${drawCalls}d"
                                         } else {
-                                            "${drawCalls}d • $gpuInfo"
+                                            gpuInfo
                                         },
                                         color = StudioMuted,
                                         fontFamily = FontFamily.Monospace,
@@ -918,7 +753,7 @@ private fun IotaPlayerScreen() {
                 exit = shrinkHorizontally(shrinkTowards = Alignment.End),
                 modifier = Modifier
                     .fillMaxHeight()
-                    .width(320.dp)
+                    .width(landscapeInspectorWidth)
                     .background(StudioBg)
                     .displayCutoutPadding()
                     .padding(top = 8.dp, bottom = 8.dp, end = 8.dp, start = 4.dp)
@@ -928,6 +763,175 @@ private fun IotaPlayerScreen() {
                     onSceneMutated = { refreshInspector() },
                     onClose = { inspectorOpen = false }
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ProjectsModal(
+    activePresetLabel: String,
+    activeAudioLabel: String,
+    onSelectTemplate: (BundledTemplate) -> Unit,
+    onOpenProject: () -> Unit,
+    onPickAudio: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            color = StudioModalBg,
+            shape = RoundedCornerShape(16.dp),
+            border = BorderStroke(1.dp, StudioBorder),
+            modifier = Modifier
+                .fillMaxWidth(0.92f)
+                .padding(vertical = 20.dp)
+        ) {
+            Column(
+                modifier = Modifier
+                    .padding(14.dp)
+                    .verticalScroll(rememberScrollState())
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            modifier = Modifier
+                                .size(8.dp)
+                                .clip(CircleShape)
+                                .background(StudioAccent)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "PROJECTS & MEDIA",
+                            color = StudioText,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 1.4.sp
+                        )
+                    }
+                    Surface(
+                        onClick = onDismiss,
+                        color = StudioSurfaceSolid,
+                        shape = RoundedCornerShape(6.dp),
+                        border = BorderStroke(1.dp, StudioBorder)
+                    ) {
+                        Text(
+                            text = "✕",
+                            color = StudioMuted,
+                            fontSize = 11.sp,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                // File import actions
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = onOpenProject,
+                        shape = RoundedCornerShape(9.dp),
+                        border = BorderStroke(1.dp, StudioAccent.copy(alpha = 0.7f)),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = StudioAccent.copy(alpha = 0.12f),
+                            contentColor = StudioAccent
+                        ),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Open .iota", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    }
+
+                    OutlinedButton(
+                        onClick = onPickAudio,
+                        shape = RoundedCornerShape(9.dp),
+                        border = BorderStroke(1.dp, StudioBorder),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = StudioSurfaceSolid,
+                            contentColor = StudioText
+                        ),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Pick Audio", fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = "♫ $activeAudioLabel",
+                    color = StudioMuted,
+                    fontSize = 10.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+
+                Spacer(modifier = Modifier.height(10.dp))
+                HorizontalDivider(color = StudioBorder, thickness = 1.dp)
+                Spacer(modifier = Modifier.height(10.dp))
+
+                Text(
+                    text = "BUNDLED TEMPLATES",
+                    color = StudioMuted,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = 1.1.sp
+                )
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    BundledTemplates.forEach { tpl ->
+                        val selected = activePresetLabel == tpl.label
+                        Surface(
+                            onClick = { onSelectTemplate(tpl) },
+                            color = if (selected) StudioAccent.copy(alpha = 0.14f) else StudioSurfaceSolid,
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, if (selected) StudioAccent else StudioBorder),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = tpl.label,
+                                        color = if (selected) StudioAccent else StudioText,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    Text(
+                                        text = tpl.subtitle,
+                                        color = StudioMuted,
+                                        fontSize = 11.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                if (selected) {
+                                    Text(
+                                        text = "ACTIVE",
+                                        color = StudioAccent,
+                                        fontFamily = FontFamily.Monospace,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
     }

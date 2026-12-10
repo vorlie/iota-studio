@@ -4,12 +4,15 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -22,14 +25,13 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -37,7 +39,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -48,6 +53,8 @@ import kotlin.math.roundToInt
 
 private val PanelBg = Color(0xEB10141E)
 private val CardBg = Color(0xFF171C2A)
+private val CardFill = Color(0x3338D4FF)
+private val CardFillActive = Color(0x4D38D4FF)
 private val PanelBorder = Color(0xFF283146)
 private val Accent = Color(0xFF38D4FF)
 private val TextPrimary = Color(0xFFF1F5F9)
@@ -175,24 +182,34 @@ fun InspectorPanel(
 
     Surface(
         color = PanelBg,
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(14.dp),
         border = BorderStroke(1.dp, PanelBorder),
         modifier = modifier
     ) {
-        Column(modifier = Modifier.fillMaxSize().padding(12.dp)) {
-            // Header
+        Column(modifier = Modifier.fillMaxSize().padding(10.dp)) {
+            // Compact Header + gesture hint
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Text(
-                    text = "INSPECTOR",
-                    color = TextPrimary,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 1.4.sp
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = "INSPECTOR",
+                        color = TextPrimary,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.3.sp
+                    )
+                    Text(
+                        text = "drag ↔ · 2×tap reset",
+                        color = TextMuted,
+                        fontSize = 9.sp
+                    )
+                }
                 Surface(
                     onClick = onClose,
                     color = CardBg,
@@ -203,19 +220,19 @@ fun InspectorPanel(
                         text = "✕",
                         color = TextMuted,
                         fontSize = 11.sp,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                     )
                 }
             }
 
             // Composition tabs (shown if multi-comp project like Black Hole)
             if (scene.compositions.size > 1) {
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(6.dp))
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
                     scene.compositions.forEachIndexed { idx, c ->
                         val active = idx == selectedCompIdx
@@ -225,41 +242,41 @@ fun InspectorPanel(
                                 selectedLayerPos = 0
                             },
                             color = if (active) Accent.copy(alpha = 0.18f) else CardBg,
-                            shape = RoundedCornerShape(7.dp),
+                            shape = RoundedCornerShape(6.dp),
                             border = BorderStroke(1.dp, if (active) Accent else PanelBorder)
                         ) {
                             Text(
                                 text = c.name,
                                 color = if (active) Accent else TextMuted,
-                                fontSize = 11.sp,
+                                fontSize = 10.sp,
                                 fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
-                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                             )
                         }
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(6.dp))
 
             // Layer chips with live visibility toggle dot
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
             ) {
                 layers.forEachIndexed { idx, layer ->
                     val selected = idx == safeLayerPos
                     Surface(
                         onClick = { selectedLayerPos = idx },
                         color = if (selected) Accent.copy(alpha = 0.16f) else CardBg,
-                        shape = RoundedCornerShape(8.dp),
+                        shape = RoundedCornerShape(7.dp),
                         border = BorderStroke(1.dp, if (selected) Accent else PanelBorder)
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp)
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
                         ) {
                             Box(
                                 modifier = Modifier
@@ -291,9 +308,9 @@ fun InspectorPanel(
                 }
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
-            HorizontalDivider(color = PanelBorder, thickness = 1.dp)
             Spacer(modifier = Modifier.height(6.dp))
+            HorizontalDivider(color = PanelBorder, thickness = 1.dp)
+            Spacer(modifier = Modifier.height(5.dp))
 
             // Active layer property controls
             if (comp == null || activeLayer == null) {
@@ -303,29 +320,38 @@ fun InspectorPanel(
             } else {
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                    verticalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
                     item(key = "layer_vis_${comp.index}_${activeLayer.elemIndex}_${activeLayer.effectIndex}") {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .height(38.dp)
                                 .clip(RoundedCornerShape(8.dp))
                                 .background(CardBg)
-                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                                .border(1.dp, PanelBorder, RoundedCornerShape(8.dp))
+                                .padding(horizontal = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Column {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
                                 Text(
                                     text = activeLayer.name,
                                     color = TextPrimary,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.SemiBold
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
                                     text = activeLayer.type,
                                     color = TextMuted,
-                                    fontSize = 10.sp
+                                    fontSize = 10.sp,
+                                    maxLines = 1
                                 )
                             }
                             Switch(
@@ -343,7 +369,8 @@ fun InspectorPanel(
                                     checkedThumbColor = Color(0xFF04131A),
                                     checkedTrackColor = Accent,
                                     uncheckedTrackColor = PanelBorder
-                                )
+                                ),
+                                modifier = Modifier.scale(0.76f)
                             )
                         }
                     }
@@ -366,6 +393,162 @@ fun InspectorPanel(
     }
 }
 
+/**
+ * Fat-finger-proof dense numeric scrub bar:
+ * - No single-tap jump (prevents accidental huge value jumps while scrolling or tapping)
+ * - Relative horizontal drag adjusts value smoothly (vertical drag scrolls the list cleanly)
+ * - Double-tap resets to the value when this layer was opened
+ * - Flanking − / + step buttons allow precise 1% or ±1 nudges
+ */
+@Composable
+private fun ScrubNumberBar(
+    label: String,
+    value: Float,
+    initialValue: Float,
+    min: Float,
+    max: Float,
+    step: Float,
+    valueText: String,
+    onValueChanged: (Float) -> Unit,
+    onValueCommitted: () -> Unit,
+) {
+    val lo = min
+    val hi = if (max > min) max else min + 1f
+    val span = (hi - lo).coerceAtLeast(1e-5f)
+    var barWidthPx by remember { mutableIntStateOf(1) }
+    var isDragging by remember { mutableStateOf(false) }
+    val latestValue = remember { mutableFloatStateOf(value) }
+    latestValue.floatValue = value
+
+    val fraction = ((value - lo) / span).coerceIn(0f, 1f)
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(36.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        // Precise − nudge button
+        Surface(
+            onClick = {
+                val next = (latestValue.floatValue - step).coerceIn(lo, hi)
+                onValueChanged(next)
+                onValueCommitted()
+            },
+            color = CardBg,
+            shape = RoundedCornerShape(7.dp),
+            border = BorderStroke(1.dp, PanelBorder),
+            modifier = Modifier.size(width = 28.dp, height = 36.dp)
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Text("−", color = TextMuted, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+
+        // Relative horizontal scrub bar (no tap-to-jump!)
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxHeight()
+                .clip(RoundedCornerShape(7.dp))
+                .background(CardBg)
+                .border(
+                    width = 1.dp,
+                    color = if (isDragging) Accent else PanelBorder,
+                    shape = RoundedCornerShape(7.dp)
+                )
+                .onSizeChanged { barWidthPx = it.width.coerceAtLeast(1) }
+                .pointerInput(lo, hi, initialValue) {
+                    detectTapGestures(
+                        onDoubleTap = {
+                            val reset = initialValue.coerceIn(lo, hi)
+                            onValueChanged(reset)
+                            onValueCommitted()
+                        }
+                    )
+                }
+                .pointerInput(lo, hi) {
+                    detectHorizontalDragGestures(
+                        onDragStart = { isDragging = true },
+                        onDragEnd = {
+                            isDragging = false
+                            onValueCommitted()
+                        },
+                        onDragCancel = {
+                            isDragging = false
+                            onValueCommitted()
+                        },
+                        onHorizontalDrag = { change, dragAmount ->
+                            change.consume()
+                            val deltaNorm = dragAmount / barWidthPx.toFloat()
+                            val next = (latestValue.floatValue + deltaNorm * span).coerceIn(lo, hi)
+                            onValueChanged(next)
+                        }
+                    )
+                }
+        ) {
+            // Subtle fill bar showing current normalized value
+            Box(
+                modifier = Modifier
+                    .fillMaxHeight()
+                    .fillMaxWidth(fraction)
+                    .background(if (isDragging) CardFillActive else CardFill)
+            )
+            // Bottom accent hairline for crisp readability
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .height(2.dp)
+                    .fillMaxWidth(fraction)
+                    .background(Accent.copy(alpha = if (isDragging) 1f else 0.7f))
+            )
+
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 9.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = label,
+                    color = TextPrimary,
+                    fontSize = 11.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = valueText,
+                    color = if (isDragging) TextPrimary else Accent,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium
+                )
+            }
+        }
+
+        // Precise + nudge button
+        Surface(
+            onClick = {
+                val next = (latestValue.floatValue + step).coerceIn(lo, hi)
+                onValueChanged(next)
+                onValueCommitted()
+            },
+            color = CardBg,
+            shape = RoundedCornerShape(7.dp),
+            border = BorderStroke(1.dp, PanelBorder),
+            modifier = Modifier.size(width = 28.dp, height = 36.dp)
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Text("+", color = TextMuted, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+    }
+}
+
 @Composable
 private fun PropertyRow(
     compIdx: Int,
@@ -376,85 +559,44 @@ private fun PropertyRow(
 ) {
     when (prop.kind) {
         "float" -> {
-            var localVal by remember(prop.key, prop.floatVal) { mutableStateOf(prop.floatVal) }
-            val lo = prop.min
-            val hi = if (prop.max > prop.min) prop.max else prop.min + 1f
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(CardBg)
-                    .padding(horizontal = 10.dp, vertical = 6.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(prop.label, color = TextPrimary, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(
-                        text = "%.2f".format(localVal),
-                        color = Accent,
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 11.sp
-                    )
-                }
-                Slider(
-                    value = localVal.coerceIn(lo, hi),
-                    onValueChange = { v ->
-                        localVal = v
-                        IotaNative.nativeSetPropertyFloat(compIdx, elemIdx, effectIdx, prop.key, v)
-                    },
-                    onValueChangeFinished = onCommitted,
-                    valueRange = lo..hi,
-                    colors = SliderDefaults.colors(
-                        thumbColor = Accent,
-                        activeTrackColor = Accent,
-                        inactiveTrackColor = PanelBorder
-                    ),
-                    modifier = Modifier.height(28.dp)
-                )
-            }
+            val initialVal = remember(compIdx, elemIdx, effectIdx, prop.key) { prop.floatVal }
+            var localVal by remember(prop.key, prop.floatVal) { mutableFloatStateOf(prop.floatVal) }
+            val span = (prop.max - prop.min).coerceAtLeast(0.01f)
+            val step = (span / 50f).coerceAtLeast(0.01f)
+            ScrubNumberBar(
+                label = prop.label,
+                value = localVal,
+                initialValue = initialVal,
+                min = prop.min,
+                max = prop.max,
+                step = step,
+                valueText = "%.2f".format(localVal),
+                onValueChanged = { v ->
+                    localVal = v
+                    IotaNative.nativeSetPropertyFloat(compIdx, elemIdx, effectIdx, prop.key, v)
+                },
+                onValueCommitted = onCommitted
+            )
         }
 
         "int" -> {
-            var localVal by remember(prop.key, prop.intVal) { mutableStateOf(prop.intVal.toFloat()) }
-            val lo = prop.min
+            val initialVal = remember(compIdx, elemIdx, effectIdx, prop.key) { prop.intVal.toFloat() }
+            var localVal by remember(prop.key, prop.intVal) { mutableFloatStateOf(prop.intVal.toFloat()) }
             val hi = if (prop.max > prop.min) prop.max else prop.min + 10f
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(CardBg)
-                    .padding(horizontal = 10.dp, vertical = 6.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(prop.label, color = TextPrimary, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(
-                        text = "${localVal.roundToInt()}",
-                        color = Accent,
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 11.sp
-                    )
-                }
-                Slider(
-                    value = localVal.coerceIn(lo, hi),
-                    onValueChange = { v ->
-                        localVal = v
-                        IotaNative.nativeSetPropertyInt(compIdx, elemIdx, effectIdx, prop.key, v.roundToInt())
-                    },
-                    onValueChangeFinished = onCommitted,
-                    valueRange = lo..hi,
-                    colors = SliderDefaults.colors(
-                        thumbColor = Accent,
-                        activeTrackColor = Accent,
-                        inactiveTrackColor = PanelBorder
-                    ),
-                    modifier = Modifier.height(28.dp)
-                )
-            }
+            ScrubNumberBar(
+                label = prop.label,
+                value = localVal,
+                initialValue = initialVal,
+                min = prop.min,
+                max = hi,
+                step = 1f,
+                valueText = "${localVal.roundToInt()}",
+                onValueChanged = { v ->
+                    localVal = v
+                    IotaNative.nativeSetPropertyInt(compIdx, elemIdx, effectIdx, prop.key, v.roundToInt())
+                },
+                onValueCommitted = onCommitted
+            )
         }
 
         "bool" -> {
@@ -462,13 +604,22 @@ private fun PropertyRow(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(8.dp))
+                    .height(36.dp)
+                    .clip(RoundedCornerShape(7.dp))
                     .background(CardBg)
-                    .padding(horizontal = 10.dp, vertical = 4.dp),
+                    .border(1.dp, PanelBorder, RoundedCornerShape(7.dp))
+                    .padding(horizontal = 9.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Text(prop.label, color = TextPrimary, fontSize = 11.sp)
+                Text(
+                    text = prop.label,
+                    color = TextPrimary,
+                    fontSize = 11.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
                 Switch(
                     checked = checked,
                     onCheckedChange = { v ->
@@ -480,7 +631,8 @@ private fun PropertyRow(
                         checkedThumbColor = Color(0xFF04131A),
                         checkedTrackColor = Accent,
                         uncheckedTrackColor = PanelBorder
-                    )
+                    ),
+                    modifier = Modifier.scale(0.76f)
                 )
             }
         }
@@ -490,9 +642,10 @@ private fun PropertyRow(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(8.dp))
+                    .clip(RoundedCornerShape(7.dp))
                     .background(CardBg)
-                    .padding(horizontal = 10.dp, vertical = 8.dp)
+                    .border(1.dp, PanelBorder, RoundedCornerShape(7.dp))
+                    .padding(horizontal = 9.dp, vertical = 6.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -502,19 +655,22 @@ private fun PropertyRow(
                     Text(prop.label, color = TextPrimary, fontSize = 11.sp)
                     Box(
                         modifier = Modifier
-                            .size(18.dp)
+                            .size(16.dp)
                             .clip(CircleShape)
                             .background(Color(currentArgb))
                             .border(1.dp, PanelBorder, CircleShape)
                     )
                 }
-                Spacer(modifier = Modifier.height(6.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Spacer(modifier = Modifier.height(5.dp))
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     ColorSwatches.forEach { swatch ->
                         val active = (swatch and 0x00FFFFFF) == (currentArgb and 0x00FFFFFF)
                         Box(
                             modifier = Modifier
-                                .size(22.dp)
+                                .size(24.dp)
                                 .clip(CircleShape)
                                 .background(Color(swatch))
                                 .border(
