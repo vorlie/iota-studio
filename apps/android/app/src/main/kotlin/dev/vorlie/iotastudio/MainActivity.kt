@@ -202,11 +202,23 @@ private fun IotaPlayerScreen() {
 
     val glViewRef = remember { mutableStateOf<GLSurfaceView?>(null) }
 
+    fun pushNativePerfSettings(s: AppSettings) {
+        val qIdx = s.qualityIndex.coerceIn(0, QualityPresets.lastIndex)
+        IotaNative.nativeSetRenderQuality(QualityPresets[qIdx].maxEdge)
+        IotaNative.nativeSetPerfOptions(
+            targetFps = s.resolvedTargetFps(),
+            fxaa = s.fxaaEnabled,
+            precompScale = s.resolvedPrecompScale(),
+            forceSdr = s.fastSdrMode,
+            cubemapInterval = 6,
+            cubemapMaxFace = 256,
+        )
+    }
+
     fun applySettings(updated: AppSettings) {
         settings = updated
         SettingsStore.save(context, updated)
-        val qIdx = updated.qualityIndex.coerceIn(0, QualityPresets.lastIndex)
-        IotaNative.nativeSetRenderQuality(QualityPresets[qIdx].maxEdge)
+        pushNativePerfSettings(updated)
     }
 
     // Apply persisted screen-on flag dynamically
@@ -420,8 +432,7 @@ private fun IotaPlayerScreen() {
                                 override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
                                     val ok = IotaNative.nativeInit()
                                     if (ok) {
-                                        val qIdx = settings.qualityIndex.coerceIn(0, QualityPresets.lastIndex)
-                                        IotaNative.nativeSetRenderQuality(QualityPresets[qIdx].maxEdge)
+                                        pushNativePerfSettings(settings)
                                         val info = IotaNative.nativeGetGpuInfo()
                                         post { gpuInfo = info }
                                         if (!loadedInitialTemplate) {

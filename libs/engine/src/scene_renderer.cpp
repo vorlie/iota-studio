@@ -1136,6 +1136,8 @@ struct SceneRenderer::Impl {
   // Render targets
   std::vector<iota::rhi::RenderTargetHandle> compTargets;
   std::vector<iota::rhi::CubemapTargetHandle> compCubemaps;
+  std::vector<uint64_t> compCubemapLastRenderFrame;
+  uint64_t renderFrameCounter = 0;
   iota::rhi::CubemapTargetHandle dummyCubemap{};
   int activeCubemapFace = -1;  // Index matches Composition index [0..N-1]
   iota::rhi::RenderTargetHandle finalRt{};
@@ -1399,6 +1401,7 @@ struct SceneRenderer::Impl {
         if (cm) device->destroyCubemapRenderTarget(cm);
       }
       compCubemaps.clear();
+      compCubemapLastRenderFrame.clear();
       for (auto* rt : {&blurFullA, &blurFullB, &canvasSnapshotRt, &maskScratchRt, &layerFxRt, &trackMatteRt}) {
         if (*rt) {
           device->destroyRenderTarget(*rt);
@@ -5270,6 +5273,7 @@ void SceneRenderer::resetSimulation() {
   impl_->meshFileCache.clear();
   impl_->cachedEmitterSamples.clear();
   impl_->motionBlurPrevTransforms.clear();
+  impl_->compCubemapLastRenderFrame.assign(impl_->compCubemapLastRenderFrame.size(), 0);
   impl_->twitchPrevPoses.clear();
   for (auto& [id, hist] : impl_->temporalBlurHistories) {
     hist.initialized = false;
@@ -5346,9 +5350,11 @@ iota::rhi::RenderTargetHandle SceneRenderer::renderFrame(const iota::model::Proj
   impl_->rebuildTrackIndex(project);
   const auto& rootCompProps = impl_->resolveAnimatedProps(
       rootCompIdx, -1, project.compositions[static_cast<size_t>(rootCompIdx)].props, queryTime, impl_->scratchAnimComp0Props);
-  const bool hdrEnabled = rootCompProps.contains("hdrPipeline")
-                              ? getBoolCI(rootCompProps, "hdrPipeline", true)
-                              : getBoolCI(project.compositions[0].props, "hdrPipeline", true);
+  const bool hdrEnabled =
+      !timing.forceSdrTargets &&
+      (rootCompProps.contains("hdrPipeline")
+           ? getBoolCI(rootCompProps, "hdrPipeline", true)
+           : getBoolCI(project.compositions[0].props, "hdrPipeline", true));
   impl_->ensureRenderTargets(
       compCount,
       width,
@@ -5622,26 +5628,38 @@ iota::rhi::RenderTargetHandle SceneRenderer::renderFrame(const iota::model::Proj
   // Per-composition FBO dimensions: root uses (rootW, rootH); nested comps with custom dims use their own dimensions.
   const float rootNaturalW = static_cast<float>(std::max(16, iota::model::effectiveCompositionWidth(project, rootCompIdx)));
   const float previewScaleRatio = std::clamp(static_cast<float>(rootW) / rootNaturalW, 0.25f, 2.0f);
+  const float precompScale =
+      timing.isExporting ? 1.0f : std::clamp(timing.precompResolutionScale, 0.25f, 1.0f);
   std::vector<int> compWidths(static_cast<size_t>(compCount), rootW);
   std::vector<int> compHeights(static_cast<size_t>(compCount), rootH);
   for (int ci : compOrder) {
     if (ci == rootCompIdx) continue;
     const auto& c = project.compositions[static_cast<size_t>(ci)];
+    int cw = rootW;
+    int ch = rootH;
     if (c.width >= 16 && c.height >= 16) {
-      const int cw = timing.isExporting
-                         ? c.width
-                         : std::max(16, static_cast<int>(std::lround(static_cast<float>(c.width) * previewScaleRatio)));
-      const int ch = timing.isExporting
-                         ? c.height
-                         : std::max(16, static_cast<int>(std::lround(static_cast<float>(c.height) * previewScaleRatio)));
+      cw = timing.isExporting
+               ? c.width
+               : std::max(16, static_cast<int>(std::lround(static_cast<float>(c.width) * previewScaleRatio)));
+      ch = timing.isExporting
+               ? c.height
+               : std::max(16, static_cast<int>(std::lround(static_cast<float>(c.height) * previewScaleRatio)));
+    }
+    if (precompScale < 0.999f) {
+      cw = std::max(16, (static_cast<int>(std::lround(static_cast<float>(cw) * precompScale)) + 1) & ~1);
+      ch = std::max(16, (static_cast<int>(std::lround(static_cast<float>(ch) * precompScale)) + 1) & ~1);
+    }
+    if (cw != rootW || ch != rootH) {
       compWidths[static_cast<size_t>(ci)] = cw;
       compHeights[static_cast<size_t>(ci)] = ch;
       impl_->device->resizeRenderTarget(impl_->compTargets[static_cast<size_t>(ci)], cw, ch);
     }
   }
 
+  ++impl_->renderFrameCounter;
   if (static_cast<int>(impl_->compCubemaps.size()) < compCount) {
     impl_->compCubemaps.resize(static_cast<size_t>(compCount));
+    impl_->compCubemapLastRenderFrame.resize(static_cast<size_t>(compCount), 0);
   }
 
   for (int compIdx : compOrder) {
@@ -5675,14 +5693,25 @@ iota::rhi::RenderTargetHandle SceneRenderer::renderFrame(const iota::model::Proj
 
     auto rt = impl_->compTargets[static_cast<size_t>(compIdx)];
     if (comp.environmentMode == "Cubemap360") {
-      const int faceSz = std::clamp(comp.cubemapFaceSize, 128, 2048);
+      int faceSz = std::clamp(comp.cubemapFaceSize, 128, 2048);
+      if (!timing.isExporting && timing.cubemapMaxFaceSize >= 128) {
+        faceSz = std::min(faceSz, timing.cubemapMaxFaceSize);
+      }
       auto& cm = impl_->compCubemaps[static_cast<size_t>(compIdx)];
+      bool cubemapDirty = false;
       if (!cm || impl_->device->cubemapFaceSize(cm) != faceSz ||
           impl_->device->cubemapFormat(cm) != impl_->workingFormat) {
         if (cm) impl_->device->destroyCubemapRenderTarget(cm);
         cm = impl_->device->createCubemapRenderTarget(faceSz, iota::rhi::TextureFilter::Linear, impl_->workingFormat);
+        cubemapDirty = true;
       }
-      if (cm) {
+      const int interval = timing.isExporting ? 1 : std::max(1, timing.cubemapUpdateInterval);
+      auto& lastRendered = impl_->compCubemapLastRenderFrame[static_cast<size_t>(compIdx)];
+      const bool shouldRenderCubemap =
+          cubemapDirty || interval <= 1 || lastRendered == 0 ||
+          (impl_->renderFrameCounter - lastRendered >= static_cast<uint64_t>(interval));
+      if (cm && shouldRenderCubemap) {
+        lastRendered = impl_->renderFrameCounter;
         const int savedW = impl_->width;
         const int savedH = impl_->height;
         impl_->width = faceSz;

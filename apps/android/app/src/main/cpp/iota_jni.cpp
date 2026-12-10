@@ -38,6 +38,7 @@
 #include <span>
 #include <sstream>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace {
@@ -92,6 +93,13 @@ struct AndroidEngineState {
   int renderWidth = 1280;
   int renderHeight = 720;
   int maxRenderEdge = 1280;  // 1280 = 720p, 1920 = 1080p, 0 = Native surface resolution
+  int targetFps = 60;        // 0 = uncapped, 30 or 60 = paced to reduce thermal throttling
+  bool fxaaEnabled = false;  // Disabled by default on high-PPI mobile screens
+  float precompScale = 0.75f;
+  bool forceSdrTargets = false;
+  int cubemapUpdateInterval = 6;
+  int cubemapMaxFaceSize = 256;
+  std::string lastLoggedError;
 
   std::chrono::steady_clock::time_point lastFrameTime{};
   std::chrono::steady_clock::time_point fpsWindowStart{};
@@ -445,12 +453,33 @@ Java_dev_vorlie_iotastudio_IotaNative_nativeSetRenderQuality(JNIEnv* /*env*/,
   gState.maxRenderEdge = std::max(0, static_cast<int>(maxEdge));
 }
 
+JNIEXPORT void JNICALL
+Java_dev_vorlie_iotastudio_IotaNative_nativeSetPerfOptions(JNIEnv* /*env*/,
+                                                           jobject /*thiz*/,
+                                                           jint targetFps,
+                                                           jboolean fxaa,
+                                                           jfloat precompScale,
+                                                           jboolean forceSdr,
+                                                           jint cubemapInterval,
+                                                           jint cubemapMaxFace) {
+  std::lock_guard<std::mutex> lock(gState.mutex);
+  gState.targetFps = std::clamp(static_cast<int>(targetFps), 0, 240);
+  gState.fxaaEnabled = (fxaa == JNI_TRUE);
+  gState.precompScale = std::clamp(static_cast<float>(precompScale), 0.25f, 1.0f);
+  gState.forceSdrTargets = (forceSdr == JNI_TRUE);
+  gState.cubemapUpdateInterval = std::clamp(static_cast<int>(cubemapInterval), 1, 60);
+  gState.cubemapMaxFaceSize = std::max(0, static_cast<int>(cubemapMaxFace));
+}
+
 JNIEXPORT jfloatArray JNICALL
 Java_dev_vorlie_iotastudio_IotaNative_nativeRenderFrame(JNIEnv* env, jobject /*thiz*/) {
   float telemetry[8] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
+  const auto frameStart = std::chrono::steady_clock::now();
+  int frameCapFps = 0;
 
   {
     std::lock_guard<std::mutex> lock(gState.mutex);
+    frameCapFps = gState.targetFps;
     if (!gState.glReady || !gState.device || !gState.renderer || !gState.audio) {
       jfloatArray arr = env->NewFloatArray(8);
       if (arr) env->SetFloatArrayRegion(arr, 0, 8, telemetry);
@@ -529,13 +558,21 @@ Java_dev_vorlie_iotastudio_IotaNative_nativeRenderFrame(JNIEnv* env, jobject /*t
     timing.totalTimeSec = gState.totalTimeSec;
     timing.playAccumTimeSec = playTime;
     timing.isExporting = false;
-    timing.fxaaEnabled = true;
+    timing.fxaaEnabled = gState.fxaaEnabled;
     timing.fpsStat = gState.measuredFps;
+    timing.precompResolutionScale = gState.precompScale;
+    timing.cubemapUpdateInterval = gState.cubemapUpdateInterval;
+    timing.cubemapMaxFaceSize = gState.cubemapMaxFaceSize;
+    timing.forceSdrTargets = gState.forceSdrTargets;
 
     iota::engine::RenderFrameStats stats;
     gState.device->beginFrame();
     const auto finalRt = gState.renderer->renderFrame(
         gState.project, *gState.audio, timing, renderW, renderH, {}, &stats);
+    if (!stats.lastError.empty() && stats.lastError != gState.lastLoggedError) {
+      gState.lastLoggedError = stats.lastError;
+      IOTA_LOGE("SceneRenderer error: %s", stats.lastError.c_str());
+    }
 
     gState.device->bindRenderTarget({}, gState.surfaceWidth, gState.surfaceHeight);
     gState.device->setScissor(false);
@@ -560,6 +597,16 @@ Java_dev_vorlie_iotastudio_IotaNative_nativeRenderFrame(JNIEnv* env, jobject /*t
     telemetry[5] = gState.playing ? 1.0f : 0.0f;
     telemetry[6] = static_cast<float>(renderW);
     telemetry[7] = static_cast<float>(renderH);
+  }
+
+  // Optional FPS cap outside the mutex to prevent thermal throttling on 120 Hz mobile displays.
+  if (frameCapFps > 0) {
+    const auto targetDur = std::chrono::microseconds(1000000 / frameCapFps);
+    const auto deadline = frameStart + targetDur;
+    const auto afterRender = std::chrono::steady_clock::now();
+    if (afterRender < deadline) {
+      std::this_thread::sleep_until(deadline);
+    }
   }
 
   jfloatArray arr = env->NewFloatArray(8);

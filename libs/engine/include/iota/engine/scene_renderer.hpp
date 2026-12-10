@@ -63,6 +63,10 @@ struct FrameTiming {
   bool fxaaEnabled = true;
   float fpsStat = 60.0f;
   std::string targetCompositionId;  // Empty = project's main composition (or compositions[0])
+  float precompResolutionScale = 1.0f;  // Optional non-main precomp FBO scale (0.25..1.0)
+  int cubemapUpdateInterval = 1;        // Re-render 360° cubemaps every N frames (1 = every frame)
+  int cubemapMaxFaceSize = 0;           // Optional cap on 360° cubemap face size (0 = unlimited)
+  bool forceSdrTargets = false;         // Optional RGBA8 fast mode (halves FBO bandwidth on mobile)
 };
 
 struct RenderFrameStats {

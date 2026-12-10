@@ -8,6 +8,14 @@ object IotaNative {
     external fun nativeInit(): Boolean
     external fun nativeResize(width: Int, height: Int)
     external fun nativeSetRenderQuality(maxEdge: Int)
+    external fun nativeSetPerfOptions(
+        targetFps: Int,
+        fxaa: Boolean,
+        precompScale: Float,
+        forceSdr: Boolean,
+        cubemapInterval: Int,
+        cubemapMaxFace: Int,
+    )
 
     /**
      * Renders one frame and returns 8 floats:

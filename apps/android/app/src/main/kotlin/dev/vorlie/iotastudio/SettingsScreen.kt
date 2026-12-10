@@ -52,14 +52,34 @@ private val SetMuted = Color(0xFF94A3B8)
 
 data class AppSettings(
     val qualityIndex: Int = 0,
+    val fpsCapIndex: Int = 1,          // 0=30, 1=60, 2=Max
+    val precompScaleIndex: Int = 1,    // 0=0.5x, 1=0.75x, 2=1.0x
+    val fxaaEnabled: Boolean = false,
+    val fastSdrMode: Boolean = false,
     val showFps: Boolean = true,
     val keepScreenOn: Boolean = true,
     val pauseAudioInBackground: Boolean = true,
-)
+) {
+    fun resolvedTargetFps(): Int = when (fpsCapIndex) {
+        0 -> 30
+        1 -> 60
+        else -> 0
+    }
+
+    fun resolvedPrecompScale(): Float = when (precompScaleIndex) {
+        0 -> 0.5f
+        1 -> 0.75f
+        else -> 1.0f
+    }
+}
 
 object SettingsStore {
     private const val PREFS_NAME = "iota_studio_prefs"
     private const val KEY_QUALITY = "quality_index"
+    private const val KEY_FPS_CAP = "fps_cap_index"
+    private const val KEY_PRECOMP_SCALE = "precomp_scale_index"
+    private const val KEY_FXAA = "fxaa_enabled"
+    private const val KEY_FAST_SDR = "fast_sdr_mode"
     private const val KEY_SHOW_FPS = "show_fps"
     private const val KEY_KEEP_SCREEN_ON = "keep_screen_on"
     private const val KEY_PAUSE_BG = "pause_audio_bg"
@@ -68,6 +88,10 @@ object SettingsStore {
         val p = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         return AppSettings(
             qualityIndex = p.getInt(KEY_QUALITY, 0).coerceIn(0, 3),
+            fpsCapIndex = p.getInt(KEY_FPS_CAP, 1).coerceIn(0, 2),
+            precompScaleIndex = p.getInt(KEY_PRECOMP_SCALE, 1).coerceIn(0, 2),
+            fxaaEnabled = p.getBoolean(KEY_FXAA, false),
+            fastSdrMode = p.getBoolean(KEY_FAST_SDR, false),
             showFps = p.getBoolean(KEY_SHOW_FPS, true),
             keepScreenOn = p.getBoolean(KEY_KEEP_SCREEN_ON, true),
             pauseAudioInBackground = p.getBoolean(KEY_PAUSE_BG, true),
@@ -77,6 +101,10 @@ object SettingsStore {
     fun save(context: Context, settings: AppSettings) {
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
             .putInt(KEY_QUALITY, settings.qualityIndex)
+            .putInt(KEY_FPS_CAP, settings.fpsCapIndex)
+            .putInt(KEY_PRECOMP_SCALE, settings.precompScaleIndex)
+            .putBoolean(KEY_FXAA, settings.fxaaEnabled)
+            .putBoolean(KEY_FAST_SDR, settings.fastSdrMode)
             .putBoolean(KEY_SHOW_FPS, settings.showFps)
             .putBoolean(KEY_KEEP_SCREEN_ON, settings.keepScreenOn)
             .putBoolean(KEY_PAUSE_BG, settings.pauseAudioInBackground)
@@ -198,6 +226,77 @@ fun SettingsScreen(
                     }
 
                     HorizontalDivider(color = SetBorder, thickness = 1.dp)
+
+                    Text("Frame Rate Cap (Thermal Control)", color = SetText, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        val fpsLabels = listOf("30 FPS", "60 FPS", "Max")
+                        fpsLabels.forEachIndexed { idx, label ->
+                            val selected = settings.fpsCapIndex == idx
+                            Surface(
+                                onClick = { onSettingsChanged(settings.copy(fpsCapIndex = idx)) },
+                                color = if (selected) SetAccent.copy(alpha = 0.18f) else SetBg,
+                                shape = RoundedCornerShape(8.dp),
+                                border = BorderStroke(1.dp, if (selected) SetAccent else SetBorder),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text(
+                                    text = label,
+                                    color = if (selected) SetAccent else SetMuted,
+                                    fontFamily = FontFamily.Monospace,
+                                    fontSize = 11.sp,
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                    modifier = Modifier.padding(vertical = 8.dp, horizontal = 4.dp),
+                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                                )
+                            }
+                        }
+                    }
+
+                    Text("Nested Precomp Resolution", color = SetText, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        val scaleLabels = listOf("0.5× Fast", "0.75× Balanced", "1.0× Full")
+                        scaleLabels.forEachIndexed { idx, label ->
+                            val selected = settings.precompScaleIndex == idx
+                            Surface(
+                                onClick = { onSettingsChanged(settings.copy(precompScaleIndex = idx)) },
+                                color = if (selected) SetAccent.copy(alpha = 0.18f) else SetBg,
+                                shape = RoundedCornerShape(8.dp),
+                                border = BorderStroke(1.dp, if (selected) SetAccent else SetBorder),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text(
+                                    text = label,
+                                    color = if (selected) SetAccent else SetMuted,
+                                    fontSize = 10.sp,
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                    modifier = Modifier.padding(vertical = 8.dp, horizontal = 4.dp),
+                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                                )
+                            }
+                        }
+                    }
+
+                    HorizontalDivider(color = SetBorder, thickness = 1.dp)
+
+                    SettingsToggleRow(
+                        title = "Fast SDR Mode (RGBA8)",
+                        subtitle = "Halves GPU memory bandwidth across multi-comp projects (disables HDR bloom)",
+                        checked = settings.fastSdrMode,
+                        onCheckedChange = { onSettingsChanged(settings.copy(fastSdrMode = it)) }
+                    )
+
+                    SettingsToggleRow(
+                        title = "FXAA Anti-Aliasing",
+                        subtitle = "Extra fullscreen pass (off by default on high-DPI phones)",
+                        checked = settings.fxaaEnabled,
+                        onCheckedChange = { onSettingsChanged(settings.copy(fxaaEnabled = it)) }
+                    )
 
                     SettingsToggleRow(
                         title = "Show FPS Counter",
